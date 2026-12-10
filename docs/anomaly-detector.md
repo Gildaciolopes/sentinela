@@ -73,9 +73,16 @@ Details the sections above leave open, as implemented in `core/` (see
 - The baseline variance is the population variance (`M2 / n`), floored at `1e-4` before the square
   root. The calibration threshold uses the population standard deviation of the calibration scores.
 - Calibration length is `L / 2` by default and can be set separately. A window with a non-finite
-  band value is dropped and not counted.
+  band value is dropped and not counted, and it resets both run counters: any window that breaks
+  a run (a quiet window, a loud window or a corrupt one) resets that run's counter.
 - The raise and clear events carry the score and `top_band` of the window that completed the run;
   `score_x100` and `threshold_x100` are rounded and saturate at 65535.
+- Events found while processing a chunk of samples are stamped with the chunk's `now_ms`, not with
+  the instant of the window that completed the run. Callers should feed at most about 1 s of
+  samples per call so the timestamp error stays within a second.
+- A relearn request while the detector is in ANOMALY returns a clear transition (score of the last
+  window, current threshold) before restarting from LEARNING; the device emits it as an
+  `ANOMALY_EVENT` clear so the server can close the alarm. There is no remote command yet.
 - Samples must arrive contiguously. A gap (sensor off) is not detected: the partial frame simply
   continues with the next sample.
 - Offline scoring (`sentinela-anomaly`) cuts each WAV file into windows separately and scores each

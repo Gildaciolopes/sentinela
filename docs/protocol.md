@@ -178,8 +178,11 @@ Alarm events are at-least-once, deduplicated by the server:
 3. On (re)connect the device sends `HELLO` and then every queued event immediately, in order.
 4. `ACK(boot_id, event_id)` removes that event. An `ACK` for an unknown event is ignored and
    counted.
-5. If the outbox is full, the oldest event is dropped and `outbox_overflows` is incremented. The
-   device keeps the current alarm state in `TELEMETRY.active_alarms`, so the server still sees an
+5. If the outbox is full, an event is lost and `outbox_overflows` is incremented. Alarm events
+   are never displaced by `ANOMALY_EVENT`s: the oldest queued `ANOMALY_EVENT` is evicted first
+   (`outbox_anomaly_evictions`); with none queued, a new alarm event evicts the oldest alarm
+   event; and a new `ANOMALY_EVENT` that finds the outbox full of alarm events is itself dropped
+   (`outbox_anomaly_drops`). The device keeps the current alarm state in `TELEMETRY.active_alarms`, so the server still sees an
    alarm that is raised even if its event was lost.
 6. The server stores an event once per `(device, boot_id, event_id)` and acknowledges duplicates
    again without re-applying them.

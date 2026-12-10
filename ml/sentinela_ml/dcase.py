@@ -81,6 +81,28 @@ def download(info: DatasetFile, dest: Path) -> None:
         raise RuntimeError(f"{dest} has {dest.stat().st_size} bytes, expected {info.size}")
 
 
+def unpack(zip_path: Path, root: Path) -> None:
+    """Extract into a temporary sibling directory, then rename it to `root` once complete.
+
+    A directory that exists at `root` is therefore always complete; an interrupted extraction
+    only leaves a `.partial` directory, which the next call discards.
+    """
+    partial = root.with_name(root.name + ".partial")
+    shutil.rmtree(partial, ignore_errors=True)
+    partial.mkdir(parents=True)
+    try:
+        with zipfile.ZipFile(zip_path) as z:
+            for member in z.namelist():
+                target = (partial / member).resolve()
+                if not target.is_relative_to(partial.resolve()):
+                    raise RuntimeError(f"unsafe path in zip: {member}")
+            z.extractall(partial)
+        partial.rename(root)
+    except BaseException:
+        shutil.rmtree(partial, ignore_errors=True)
+        raise
+
+
 def fetch(machine: str, data_dir: Path = DATA_DIR) -> tuple[Path, Path, str]:
     """Return (zip path, unpacked machine dir, sha256 of the zip), downloading when needed."""
     if machine not in FILES:
@@ -95,19 +117,14 @@ def fetch(machine: str, data_dir: Path = DATA_DIR) -> tuple[Path, Path, str]:
         raise RuntimeError(f"MD5 mismatch for {zip_path}: {got} != {info.md5}")
     sha256 = sha256_of(zip_path)
     if not root.exists():
-        root.mkdir(parents=True)
-        with zipfile.ZipFile(zip_path) as z:
-            for member in z.namelist():
-                target = (root / member).resolve()
-                if not target.is_relative_to(root.resolve()):
-                    raise RuntimeError(f"unsafe path in zip: {member}")
-            z.extractall(root)
+        unpack(zip_path, root)
     return zip_path, root, sha256
 
 
 def remove(machine: str, data_dir: Path = DATA_DIR) -> None:
     """Delete the zip and the unpacked files of one machine type."""
     shutil.rmtree(data_dir / "dcase2020" / machine, ignore_errors=True)
+    shutil.rmtree(data_dir / "dcase2020" / f"{machine}.partial", ignore_errors=True)
     (data_dir / FILES[machine].name).unlink(missing_ok=True)
 
 

@@ -204,6 +204,17 @@ void Device::emit_anomaly(std::uint8_t channel, const AnomalyTransition& tr,
   ++stats_.anomaly_events;
 }
 
+void Device::relearn_anomaly(std::uint8_t channel, std::uint32_t now_ms) noexcept {
+  if (channel >= kAnomalyChannels || !cfg_.anomaly_enabled[channel]) {
+    return;
+  }
+  if (const MaybeAnomaly t = anomaly_[channel].relearn()) {
+    emit_anomaly(channel, *t, now_ms);
+    flush(now_ms);
+  }
+  sync_stats();
+}
+
 template <class T>
 void Device::feed_anomaly(std::uint8_t channel, const T* samples, std::size_t count,
                           std::uint32_t now_ms) noexcept {
@@ -426,6 +437,8 @@ void Device::on_bytes(const std::uint8_t* data, std::size_t len, std::uint32_t n
 void Device::sync_stats() noexcept {
   stats_.unknown_acks = outbox_.counters().unknown_acks + other_boot_acks_;
   stats_.outbox_overflows = outbox_.counters().overflows;
+  stats_.outbox_anomaly_evictions = outbox_.counters().anomaly_evictions;
+  stats_.outbox_anomaly_drops = outbox_.counters().anomaly_drops;
   stats_.outbox_depth = static_cast<std::uint32_t>(outbox_.size());
   const ParserCounters& pc = parser_.counters();
   stats_.rx_discarded_bytes = pc.discarded_bytes;

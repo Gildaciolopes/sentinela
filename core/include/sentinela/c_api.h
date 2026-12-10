@@ -2,7 +2,12 @@
  * never throws. Memory: no heap. Devices live in a static pool of SENTINELA_MAX_DEVICES slots
  * (default 4, override at build time with -DSENTINELA_MAX_DEVICES=n for the library); create
  * returns NULL when every slot is taken. The pool is not thread-safe: create, destroy and use
- * of one device must come from one thread (or be serialised by the caller). */
+ * of one device must come from one thread (or be serialised by the caller).
+ *
+ * Memory: a device with both anomaly detectors is about 43 KB (about 20 KB of state per
+ * detector). A device must never live on a task stack; the pool is static. Firmware builds
+ * should compile the library with -DSENTINELA_MAX_DEVICES=1 (one device, ~43 KB of .bss);
+ * the default of 4 is meant for host tools and tests. */
 #ifndef SENTINELA_C_API_H
 #define SENTINELA_C_API_H
 
@@ -73,6 +78,9 @@ typedef struct sentinela_stats {
   uint32_t rx_frames, rx_ignored, rx_bad_length, rx_discarded_bytes, rx_bad_version,
       rx_oversized, rx_bad_crc;
   uint32_t configs_applied, configs_rejected, configs_stale;
+  /* Of outbox_overflows: anomaly events evicted to make room / new anomaly events dropped
+   * because the outbox was full of alarms. Alarm events are never displaced by anomaly events. */
+  uint32_t outbox_anomaly_evictions, outbox_anomaly_drops;
 } sentinela_stats;
 
 void sentinela_config_defaults(sentinela_config* cfg);
@@ -100,6 +108,12 @@ sentinela_status sentinela_device_on_samples(sentinela_device* dev, uint8_t chan
 sentinela_status sentinela_device_on_samples_f32(sentinela_device* dev, uint8_t channel,
                                                  const float* samples, size_t count,
                                                  uint32_t now_ms);
+/* Restarts the detector of `channel` from LEARNING. If it was in ANOMALY, an ANOMALY_EVENT clear
+ * (score of the last window, current threshold) is queued first so the server can close the
+ * alarm. A disabled detector queues nothing. channel > 1 -> SENTINELA_ERR_INVALID. There is no
+ * remote command for this yet. */
+sentinela_status sentinela_device_relearn_anomaly(sentinela_device* dev, uint8_t channel,
+                                                  uint32_t now_ms);
 sentinela_status sentinela_device_poll(sentinela_device* dev, uint32_t now_ms);
 sentinela_status sentinela_device_on_bytes(sentinela_device* dev, const uint8_t* data, size_t len,
                                            uint32_t now_ms);

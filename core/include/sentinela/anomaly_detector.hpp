@@ -128,10 +128,12 @@ class AnomalyDetector {
   std::uint16_t clear_run() const noexcept { return clear_run_; }
   const AnomalyConfig& config() const noexcept { return cfg_; }
 
-  /// Restarts from LEARNING (a relearn request).
-  void relearn() noexcept;
+  /// Restarts from LEARNING (a relearn request). From ANOMALY it returns a clear transition
+  /// (last window score, current threshold) so the alarm can be closed; otherwise nullopt.
+  MaybeAnomaly relearn() noexcept;
 
  private:
+  void reset_learning() noexcept;
   void freeze_baseline() noexcept;
 
   AnomalyConfig cfg_;

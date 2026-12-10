@@ -19,7 +19,7 @@ signals on the host (simulated), not from a real machine.
 | `time.hpp` | wrap-safe helpers for the injected 32-bit millisecond clock |
 | `temperature_alarm.hpp`, `probe_health.hpp`, `door_alarm.hpp`, `power_alarm.hpp` | the four alarm machines; each has `on_reading`/`on_input` and `poll(now)` returning an optional event |
 | `fft.hpp`, `bands.hpp`, `anomaly_detector.hpp` | the anomaly detector: real FFT (radix-2, N up to 1024), 32 triangular mel or linear bands, `FeatureExtractor` (samples to windows) and `AnomalyDetector` (learn, calibrate, score, hysteresis). See [Anomaly detector](#anomaly-detector) |
-| `outbox.hpp` | fixed outbox of 32 events (`ALARM_EVENT` and `ANOMALY_EVENT` share it): retry schedule 5, 10, 20, 40, 60, 60... s, ACK removal, overflow drops the oldest |
+| `outbox.hpp` | fixed outbox of 32 events (`ALARM_EVENT` and `ANOMALY_EVENT` share it): retry schedule 5, 10, 20, 40, 60, 60... s, ACK removal, overflow evicts the oldest anomaly event first (alarms are never displaced by anomaly events); a new anomaly event is dropped when the outbox is full of alarms |
 | `device.hpp`, `transport.hpp` | `Device`: machines + detectors + telemetry timer + outbox over an injected `Transport`; applies `CONFIG` frames fed to `on_bytes`; `on_samples` feeds the detectors |
 | `format.hpp` | one human-readable line per frame, e.g. `ALARM_EVENT seq=3 boot=1A2B3C4D id=1 TEMP_HIGH ch=0 raise value=9.12C threshold=8.00C` |
 | `c_api.h` | opaque `sentinela_device*` for C and Swift; NULL-safe, no C++ types; `sentinela_device_on_samples` (int16) and `sentinela_device_on_samples_f32` feed the detectors |
@@ -30,6 +30,17 @@ only, with fixed-size state: `sizeof(AnomalyDetector)` is about 20 KB per channe
 `Device` is about 43 KB on a 64-bit host, 41 KB of it the two detectors), `-Wall -Wextra -Wpedantic -Wconversion
 -Wsign-conversion -Werror`, time and transport injected. The C API keeps its devices in a static
 pool (`SENTINELA_MAX_DEVICES`, default 4); it is not thread-safe.
+
+Memory: a `Device` with both detectors is about 43 KB, so it must never live on a task stack
+(use static storage). Firmware builds should compile the library with
+`-DSENTINELA_MAX_DEVICES=1` (one device, about 43 KB of `.bss`); keep the default of 4 for host
+tools and tests. Outbox priority: when the 32-entry outbox is full, the oldest `ANOMALY_EVENT` is
+evicted first (`outbox_anomaly_evictions`); a new alarm event with no anomaly event queued evicts
+the oldest alarm; a new `ANOMALY_EVENT` with only alarms queued is dropped
+(`outbox_anomaly_drops`). `Device::relearn_anomaly(channel, now_ms)` (C:
+`sentinela_device_relearn_anomaly`) restarts a detector and, when it was in ANOMALY, queues a
+clear event first so the server can close the alarm. Feed at most about 1 s of samples per
+`on_samples` call: every event raised in a call is stamped with that call's `now_ms`.
 
 Conventions worth knowing when writing a platform adapter:
 

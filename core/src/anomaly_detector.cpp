@@ -107,11 +107,20 @@ bool AnomalyDetector::init(const AnomalyConfig& cfg) noexcept {
     return false;
   }
   ok_ = true;
-  relearn();
+  reset_learning();
   return true;
 }
 
-void AnomalyDetector::relearn() noexcept {
+MaybeAnomaly AnomalyDetector::relearn() noexcept {
+  MaybeAnomaly out;
+  if (ok_ && state_ == AnomalyState::anomaly) {
+    out = AnomalyTransition{AlarmKind::clear, last_score_, threshold_, kNoBand};
+  }
+  reset_learning();
+  return out;
+}
+
+void AnomalyDetector::reset_learning() noexcept {
   state_ = AnomalyState::learning;
   windows_ = 0;
   learned_ = 0;
@@ -181,7 +190,9 @@ MaybeAnomaly AnomalyDetector::on_window(const float* f) noexcept {
   }
   for (std::size_t b = 0; b < kBands; ++b) {
     if (!std::isfinite(f[b])) {
-      return std::nullopt;  // a corrupt window is dropped, it does not count
+      raise_run_ = 0;  // a corrupt window is dropped and breaks any run in progress
+      clear_run_ = 0;
+      return std::nullopt;
     }
   }
   ++windows_;

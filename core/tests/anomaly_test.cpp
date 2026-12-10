@@ -465,6 +465,32 @@ TEST(AnomalyDetectorTest, RelearnRestartsFromLearning) {
   EXPECT_EQ(d.learned_windows(), 0U);
 }
 
+TEST(AnomalyDetectorTest, RelearnFromNormalReturnsNothing) {
+  AnomalyDetector d(small_config());
+  learn_and_calibrate(d);
+  EXPECT_FALSE(d.relearn().has_value());
+}
+
+TEST(AnomalyDetectorTest, RelearnFromAnomalyReturnsAClearThenRestarts) {
+  AnomalyDetector d(small_config());
+  learn_and_calibrate(d);
+  float hi[kBands];
+  fill(hi, 5.0F + 3.0F);
+  d.on_window(hi);
+  d.on_window(hi);
+  ASSERT_TRUE(d.on_window(hi).has_value());
+  ASSERT_EQ(d.state(), AnomalyState::anomaly);
+  const float score = d.last_score();
+  const float thr = d.threshold();
+  const MaybeAnomaly t = d.relearn();
+  ASSERT_TRUE(t.has_value());
+  EXPECT_EQ(t->kind, AlarmKind::clear);
+  EXPECT_FLOAT_EQ(t->score, score);
+  EXPECT_FLOAT_EQ(t->threshold, thr);
+  EXPECT_EQ(d.state(), AnomalyState::learning);
+  EXPECT_FALSE(d.relearn().has_value());  // already learning: nothing to close
+}
+
 TEST(AnomalyDetectorTest, NonFiniteWindowsAreDropped) {
   AnomalyDetector d(small_config());
   float f[kBands];
@@ -472,6 +498,29 @@ TEST(AnomalyDetectorTest, NonFiniteWindowsAreDropped) {
   f[3] = NAN;
   EXPECT_FALSE(d.on_window(f).has_value());
   EXPECT_EQ(d.windows(), 0U);
+}
+
+TEST(AnomalyDetectorTest, NonFiniteWindowBreaksTheRaiseAndClearRuns) {
+  AnomalyDetector d(small_config());
+  learn_and_calibrate(d);
+  float hi[kBands], bad[kBands], lo[kBands];
+  fill(hi, 5.0F + 3.0F);
+  fill(bad, 1.0F);
+  bad[0] = NAN;
+  fill(lo, 5.0F);
+  d.on_window(hi);
+  d.on_window(hi);
+  ASSERT_EQ(d.raise_run(), 2U);
+  EXPECT_FALSE(d.on_window(bad).has_value());
+  EXPECT_EQ(d.raise_run(), 0U);
+  d.on_window(hi);
+  d.on_window(hi);
+  ASSERT_TRUE(d.on_window(hi).has_value());  // needs three fresh windows after the corrupt one
+  d.on_window(lo);
+  d.on_window(lo);
+  ASSERT_EQ(d.clear_run(), 2U);
+  EXPECT_FALSE(d.on_window(bad).has_value());
+  EXPECT_EQ(d.clear_run(), 0U);
 }
 
 TEST(AnomalyDetectorTest, SameInputGivesTheSameOutput) {

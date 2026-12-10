@@ -148,6 +148,75 @@ TEST(AnomalyOutbox, SharesTheQueueTheScheduleAndTheAck) {
   EXPECT_TRUE(box.empty());
 }
 
+namespace {
+AlarmEvent alarm_ev(std::uint32_t id) {
+  AlarmEvent a;
+  a.boot_id = kBoot;
+  a.event_id = id;
+  return a;
+}
+AnomalyEvent anomaly_ev(std::uint32_t id, std::uint8_t kind = 1) {
+  AnomalyEvent n = sample_event();
+  n.event_id = id;
+  n.kind = kind;
+  return n;
+}
+}  // namespace
+
+TEST(AnomalyOutbox, FullOfAnomaliesAnAlarmEvictsTheOldestAnomaly) {
+  Outbox box;
+  for (std::uint32_t i = 1; i <= Outbox::kCapacity; ++i) {
+    EXPECT_FALSE(box.push(anomaly_ev(i)));
+  }
+  EXPECT_TRUE(box.push(alarm_ev(100)));
+  ASSERT_EQ(box.size(), Outbox::kCapacity);
+  EXPECT_EQ(box.at(0).anomaly.event_id, 2U);  // event 1 evicted
+  EXPECT_FALSE(box.at(Outbox::kCapacity - 1).is_anomaly);
+  EXPECT_EQ(box.at(Outbox::kCapacity - 1).event.event_id, 100U);
+  EXPECT_EQ(box.counters().overflows, 1U);
+  EXPECT_EQ(box.counters().anomaly_evictions, 1U);
+  EXPECT_EQ(box.counters().anomaly_drops, 0U);
+}
+
+TEST(AnomalyOutbox, AlarmsAreNeverDisplacedByAnomalies) {
+  Outbox box;
+  for (std::uint32_t i = 1; i <= 3; ++i) {
+    box.push(alarm_ev(i));
+  }
+  for (std::uint32_t i = 10; i < 10 + Outbox::kCapacity - 3; ++i) {
+    box.push(anomaly_ev(i));
+  }
+  ASSERT_EQ(box.size(), Outbox::kCapacity);
+  EXPECT_TRUE(box.push(alarm_ev(50)));  // evicts the oldest anomaly (10), keeps alarms 1-3
+  EXPECT_EQ(box.at(0).event.event_id, 1U);
+  EXPECT_EQ(box.at(3).anomaly.event_id, 11U);
+  EXPECT_TRUE(box.push(anomaly_ev(60)));  // evicts the oldest anomaly again
+  EXPECT_EQ(box.at(0).event.event_id, 1U);
+  EXPECT_EQ(box.at(1).event.event_id, 2U);
+  EXPECT_EQ(box.at(2).event.event_id, 3U);
+  EXPECT_EQ(box.counters().anomaly_evictions, 2U);
+}
+
+TEST(AnomalyOutbox, FullOfAlarmsANewAnomalyIsDroppedAndAnAlarmEvictsTheOldestAlarm) {
+  Outbox box;
+  for (std::uint32_t i = 1; i <= Outbox::kCapacity; ++i) {
+    box.push(alarm_ev(i));
+  }
+  EXPECT_TRUE(box.push(anomaly_ev(99)));
+  ASSERT_EQ(box.size(), Outbox::kCapacity);
+  EXPECT_EQ(box.at(0).event.event_id, 1U);
+  for (std::size_t i = 0; i < box.size(); ++i) {
+    EXPECT_FALSE(box.at(i).is_anomaly);
+  }
+  EXPECT_EQ(box.counters().anomaly_drops, 1U);
+  EXPECT_EQ(box.counters().anomaly_evictions, 0U);
+  EXPECT_EQ(box.counters().overflows, 1U);
+  EXPECT_TRUE(box.push(alarm_ev(200)));  // alarm vs alarm: oldest alarm goes
+  EXPECT_EQ(box.at(0).event.event_id, 2U);
+  EXPECT_EQ(box.counters().overflows, 2U);
+  EXPECT_EQ(box.counters().anomaly_drops, 1U);
+}
+
 // ---- device ----
 
 namespace {
@@ -238,6 +307,34 @@ TEST(AnomalyDevice, FaultBecomesAnAnomalyEventThatIsAckedLikeAnAlarm) {
   EXPECT_TRUE(d.outbox().empty());
   d.poll(t + 100000);
   EXPECT_EQ(tp.count(kTypeAnomalyEvent), 2U);  // nothing more once acknowledged
+}
+
+TEST(AnomalyDevice, RelearnFromAnomalyQueuesAClearThenLearnsAgain) {
+  CaptureTransport tp;
+  Device d(vib_config(), tp);
+  d.on_connect(0);
+  synth::Machine m(1, 11);
+  std::uint32_t t = 0;
+  feed_vibration(d, m, t, 40);
+  feed_vibration(d, m, t, 8, synth::Fault::imbalance);
+  ASSERT_EQ(d.anomaly_detector(1)->state(), AnomalyState::anomaly);
+  ASSERT_EQ(tp.count(kTypeAnomalyEvent), 1U);
+  d.relearn_anomaly(kAnomalyChannelVibration, t + 10);
+  EXPECT_EQ(d.anomaly_detector(1)->state(), AnomalyState::learning);
+  ASSERT_EQ(tp.count(kTypeAnomalyEvent), 2U);
+  const Frame f = tp.decode(tp.last_of(kTypeAnomalyEvent));
+  AnomalyEvent e;
+  ASSERT_EQ(decode(f.payload, f.len, e), DecodeStatus::ok);
+  EXPECT_EQ(e.kind, 2);  // clear
+  EXPECT_EQ(e.channel, 1);
+  EXPECT_EQ(e.event_id, 2U);
+  EXPECT_GT(e.threshold_x100, 0);
+  EXPECT_EQ(d.stats().anomaly_events, 2U);
+  // Relearning while learning, a disabled or an unknown channel queues nothing.
+  d.relearn_anomaly(kAnomalyChannelVibration, t + 20);
+  d.relearn_anomaly(kAnomalyChannelSound, t + 20);
+  d.relearn_anomaly(7, t + 20);
+  EXPECT_EQ(tp.count(kTypeAnomalyEvent), 2U);
 }
 
 TEST(AnomalyDevice, SharesTheEventIdSequenceWithAlarms) {
@@ -372,6 +469,13 @@ TEST(AnomalyCApi, SamplesInEventOutAndArgumentChecks) {
   char buf[256];
   ASSERT_GT(sentinela_format_frame(sink.frames[1].data(), sink.frames[1].size(), buf, sizeof buf), 0U);
   EXPECT_EQ(std::string(buf).rfind("ANOMALY_EVENT seq=1 boot=CAFE0002 id=1 vibration raise score=", 0), 0U)
+      << buf;
+  EXPECT_EQ(sentinela_device_relearn_anomaly(nullptr, 1, t), SENTINELA_ERR_NULL);
+  EXPECT_EQ(sentinela_device_relearn_anomaly(d, 2, t), SENTINELA_ERR_INVALID);
+  ASSERT_EQ(sentinela_device_relearn_anomaly(d, 1, t + 5), SENTINELA_OK);
+  ASSERT_EQ(sink.frames.size(), 3U);  // the clear that closes the raised alarm
+  ASSERT_GT(sentinela_format_frame(sink.frames[2].data(), sink.frames[2].size(), buf, sizeof buf), 0U);
+  EXPECT_EQ(std::string(buf).rfind("ANOMALY_EVENT seq=2 boot=CAFE0002 id=2 vibration clear score=", 0), 0U)
       << buf;
   sentinela_device_destroy(d);
 }

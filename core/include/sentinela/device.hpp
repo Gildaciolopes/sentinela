@@ -59,7 +59,9 @@ struct DeviceStats {
   std::uint32_t anomaly_events = 0;    // of which ANOMALY_EVENTs
   std::uint32_t acks_applied = 0;      // ACKs that removed a queued event
   std::uint32_t unknown_acks = 0;      // ACKs for events not queued
-  std::uint32_t outbox_overflows = 0;
+  std::uint32_t outbox_overflows = 0;          // events lost to a full outbox
+  std::uint32_t outbox_anomaly_evictions = 0;  // of which queued anomaly events evicted
+  std::uint32_t outbox_anomaly_drops = 0;      // of which new anomaly events dropped (full of alarms)
   std::uint32_t outbox_depth = 0;
   std::uint32_t rx_frames = 0;         // valid inbound frames
   std::uint32_t rx_ignored = 0;        // valid frames of an unknown or unexpected type
@@ -88,12 +90,18 @@ class Device {
   /// Audio (channel 0, +-32768 full scale) or accelerometer magnitude (channel 1) samples, in
   /// order and without gaps, for the anomaly detector of that channel. `now_ms` is the time of
   /// the last sample of the chunk. Transitions become ANOMALY_EVENTs in the same outbox as the
-  /// alarms. Unknown or disabled channels are ignored.
+  /// alarms. Unknown or disabled channels are ignored. Every event raised inside one call is
+  /// stamped with that call's `now_ms`, so feed at most ~1 s of samples per call to keep the
+  /// timestamps within a second of the signal.
   void on_samples(std::uint8_t channel, const std::int16_t* samples, std::size_t count,
                   std::uint32_t now_ms) noexcept;
   /// Same with float samples (full scale +-1.0).
   void on_samples(std::uint8_t channel, const float* samples, std::size_t count,
                   std::uint32_t now_ms) noexcept;
+  /// Restarts the detector of a channel from LEARNING (no remote command yet). If it was in
+  /// ANOMALY, an ANOMALY_EVENT clear (last window score, current threshold) is queued first so
+  /// the server can close the alarm. Unknown or disabled channels are ignored.
+  void relearn_anomaly(std::uint8_t channel, std::uint32_t now_ms) noexcept;
   /// The detector of a channel (nullptr when the channel is out of range), for diagnostics.
   const AnomalyDetector* anomaly_detector(std::uint8_t channel) const noexcept {
     return channel < kAnomalyChannels ? &anomaly_[channel] : nullptr;
