@@ -227,6 +227,87 @@ closes it. Server-generated events use boot id 0 and a per-device sequence.
 the site, like every other link). They are read through the policy service by their site: another
 tenant's device or alarm is `404`, one in a site outside an ADMIN's assignments is `403`.
 
+## Alerts
+
+```mermaid
+flowchart LR
+    I["ingest worker\n(alarm opens / closes)"] -- "after commit" --> E[["alarm-events\n(job id open-/close-<alarm>)"]]
+    I -- "pub/sub alarms:<tenant>" --> R[(Redis)]
+    E --> P["planner\n(recipients, notification rows)"]
+    S[["sweeps: reminders 5 min,\ndigest hourly"]] --> P
+    P -- "job id = notification id" --> M[["mail\n(rate limited, prioritised)"]]
+    M --> B{"daily budget\n(Redis, UTC day)"}
+    B --> SMTP["SMTP (Mailpit / Gmail)"]
+    R --> API["api: GET /api/alarms/stream (SSE)"]
+```
+
+**Pipeline.** When the ingestion store commits an alarm opening or closing (including
+`DEVICE_SILENT`), it queues an `alarm-events` job whose id is deterministic (`open-<alarmId>`,
+`close-<alarmId>`) and publishes the change on Redis. Nothing here can fail an alarm: the alarm is
+already stored, and a queue or Redis error is logged. The consumer resolves the recipients and
+inserts one `Notification` row per recipient and kind; the rows are unique per `(alarm, recipient,
+kind, sequence)`, so a re-delivered event, a restarted worker or a duplicate sweep creates nothing
+new, and each row becomes one `mail` job whose id is the notification id. A row left `QUEUED` by a
+crash between the two steps is queued again by the next delivery or by the sweep. Alarms never
+wait for e-mail, the AI or the network (AGENTS.md rule 6).
+
+**Recipients** (resolved when the notifications are created, not when the alarm opened): the
+tenant's active owners, its active admins assigned to the alarm's site, and the employees linked to
+the site. Every query carries the alarm's `tenantId`, so nobody from another site or tenant is
+told. One address gets one e-mail per transition: recipients are de-duplicated by lower-cased
+e-mail and a user wins over an employee (one e-mail, one acknowledgement link). A suspended tenant
+still gets its alarm e-mails; only the dashboard is gated.
+
+**Schedule.** `OPEN` at opening, `CLOSE` at closing (to the recipients of that moment, saying who
+acknowledged or that nobody did), and `REMINDER k` for an open, unacknowledged alarm once
+`now - openedAt >= k x REMINDER_INTERVAL_MIN`, for `k` up to `REMINDER_MAX` (defaults 30 minutes
+and 3). A repeatable sweep every 5 minutes plans them; after a long pause it plans only the
+latest due reminder, not a burst. An acknowledgement stops them (a reminder already queued is
+skipped at send time). The same sweep recovers transitions whose `alarm-events` job was lost (alarms
+without an `OPEN`/`CLOSE` notification in the last 30 minutes) and queues notifications left
+`QUEUED` for more than 2 minutes again.
+
+**Daily digest.** A repeatable job runs hourly. A recipient is an active owner or an admin (users
+only). Their digest follows the site with the smallest id among the sites they cover: it is created
+once the local time in that site's time zone is between 07:00 and 10:59 (a four-hour grace so a
+restarted worker still sends it) and summarises that zone's previous local day for all their
+sites together (opened, closed, still open, who acknowledged). One row per `(recipient, date)`
+(unique); a day without alarms sends nothing. The message is built when it is sent.
+
+**Mail budget.** The `mail` queue has a global limiter (`MAIL_RATE_PER_MINUTE`, default 20) and job
+priority `OPEN` (1) > `CLOSE` (2) > `REMINDER` (3) > `DIGEST` (4). A Redis counter per UTC day
+(`mail:sent:<day>`, reserved atomically before sending and given back if the send fails) enforces
+`MAIL_DAILY_CAP` (default 450, under Gmail's 500): while fewer than 90% of the cap went out
+everything is sent; from 90% `REMINDER` and `DIGEST` are marked `SKIPPED` (`budget`); `OPEN` and
+`CLOSE` go on until the cap itself, after which everything is `SKIPPED` (`daily-cap`). Skips are
+counted (`mail:skipped:<day>:<kind>`) and logged. SMTP errors are retried 3 times with exponential
+backoff; after the last the row is `FAILED`. E-mail is plain text plus minimal HTML (no external
+images or styles), pt-BR with an English line, with the site, device, alarm, value and limit with
+units, the time in the site's time zone, the dashboard link and, for `OPEN` and `REMINDER`, the
+personal acknowledgement link.
+
+**Acknowledgement links.** One `AckToken` per `(alarm, recipient)`: 32 random bytes, only their
+SHA-256 stored, valid for 72 hours, single use, bound to that alarm and that person. Every `OPEN`
+or `REMINDER` e-mail replaces the stored hash and restarts the 72 hours, so only the newest link
+in the mailbox works (older ones answer 404). `GET /api/ack/<token>` only shows the alarm (mail
+scanners and link previews issue GETs); `POST` acknowledges as that person with channel
+`EMAIL_LINK` and spends the token with a conditional update. An unknown, expired or used token is
+always the same 404; both routes are throttled per client address. The token row is found with the
+system client (the caller has no tenant yet) and everything after is tenant-scoped. Acknowledging
+a closed alarm is allowed (late acknowledgement); a second acknowledgement keeps the first. In the
+dashboard `POST /api/alarms/:id/ack` (`alarm:ack`, optional note) follows the usual scope rules
+(other tenant 404, out-of-scope site 403) and is audited; link acknowledgements by users are audited
+too, employees' are recorded on the alarm itself (the audit log records a role, employees have none).
+
+**Live updates.** The worker and the API publish `{ type, alarmId }` on Redis channel
+`alarms:<tenantId>` (opened, closed, acknowledged). `GET /api/alarms/stream` (`alarm:read`) is a
+Server-Sent Events endpoint: for each signal it loads the alarm through the scoped query and sends
+`event: alarm` only if the caller's scope includes its site (an ADMIN sees only assigned sites; the
+assignment list is read when the connection opens, so a change applies after a reconnect). It
+sends a heartbeat comment every 15 seconds, answers `Cache-Control: no-cache, no-transform` and
+`X-Accel-Buffering: no`, and releases its subscription when the client disconnects. A reverse
+proxy in front must not buffer it.
+
 ## Billing
 
 One subscription per tenant and one invoice per month. The price follows the **number of devices**,

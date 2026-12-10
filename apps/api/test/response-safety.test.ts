@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
+import type { AlarmBus } from '../src/alerts/alarm-bus.js';
 import { AlarmsController } from '../src/alarms/alarms.controller.js';
 import type { AlarmsService } from '../src/alarms/alarms.service.js';
 import type { Actor } from '../src/auth/actor.js';
@@ -21,6 +22,7 @@ const goodAlarm = {
   closedAt: null,
   peakValue: 9,
   threshold: 8,
+  ack: null,
 };
 
 describe('list responses survive one bad stored row', () => {
@@ -34,7 +36,7 @@ describe('list responses survive one bad stored row', () => {
           { ...goodAlarm, id: 'a4' },
         ]),
     } as unknown as AlarmsService;
-    const controller = new AlarmsController(service);
+    const controller = new AlarmsController(service, {} as AlarmBus);
     const res = await controller.list(actor, {});
     expect(res.alarms.map((a) => a.id)).toEqual(['a1', 'a4']);
   });

@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { AlertsRuntime } from './alerts/alerts.runtime.js';
 import { loadWorkerConfig } from './config.js';
 import { MqttIngestService } from './ingest/mqtt-ingest.service.js';
 import { SilentScheduler } from './ingest/silent-scheduler.js';
@@ -26,6 +27,7 @@ async function bootstrap(): Promise<void> {
     try {
       await app.get(MqttIngestService).stop();
       await app.get(SilentScheduler).stop();
+      await app.get(AlertsRuntime).stop();
       await app.close();
     } catch (error) {
       logger.error(error instanceof Error ? error.message : 'shutdown failed');
@@ -35,7 +37,7 @@ async function bootstrap(): Promise<void> {
   };
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
-  logger.log('ingestion worker running');
+  logger.log('worker running (ingestion, alerts, mail)');
 }
 
 void bootstrap();

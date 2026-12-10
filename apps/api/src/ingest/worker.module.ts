@@ -1,6 +1,16 @@
 import { Global, Module } from '@nestjs/common';
-import { CONFIG, loadWorkerConfig } from '../config.js';
+import { AlarmBus } from '../alerts/alarm-bus.js';
+import { AlarmChangeSink, AlertsRuntime, MailQueue } from '../alerts/alerts.runtime.js';
+import { DigestPlanner, PrismaDigestStore } from '../alerts/digest.js';
+import { RedisMailBudget } from '../alerts/mail-budget.js';
+import { AlertPlanner } from '../alerts/planner.js';
+import { PrismaPlannerStore } from '../alerts/prisma-planner-store.js';
+import { PrismaMailSenderStore, PrismaMessageLoader } from '../alerts/prisma-mail.js';
+import { RecipientsService } from '../alerts/recipients.js';
+import { SweepDirectory } from '../alerts/sweep-directory.js';
+import { CONFIG, loadWorkerConfig, type WorkerConfig } from '../config.js';
 import { DbModule } from '../db/db.module.js';
+import { MailerService } from '../notifications/mailer.service.js';
 import { DeviceDirectory } from './device-directory.js';
 import { MqttIngestService } from './mqtt-ingest.service.js';
 import { PrismaIngestStore } from './prisma-ingest-store.js';
@@ -13,9 +23,41 @@ import { SilentScheduler } from './silent-scheduler.js';
 })
 class WorkerConfigModule {}
 
-/** The ingestion process: no controllers, no HTTP, no auth. */
+/** The worker process: device ingestion, the alert pipeline and the mail sender. No HTTP, no auth. */
 @Module({
   imports: [WorkerConfigModule, DbModule],
-  providers: [DeviceDirectory, PrismaIngestStore, MqttIngestService, SilentScheduler],
+  providers: [
+    DeviceDirectory,
+    AlarmBus,
+    AlarmChangeSink,
+    PrismaIngestStore,
+    MqttIngestService,
+    SilentScheduler,
+    // Alert pipeline
+    RecipientsService,
+    SweepDirectory,
+    PrismaPlannerStore,
+    PrismaDigestStore,
+    PrismaMailSenderStore,
+    MailerService,
+    RedisMailBudget,
+    MailQueue,
+    {
+      provide: AlertPlanner,
+      inject: [PrismaPlannerStore, MailQueue, CONFIG],
+      useFactory: (store: PrismaPlannerStore, queue: MailQueue, config: WorkerConfig) =>
+        new AlertPlanner(store, queue, {
+          reminderIntervalMin: config.reminderIntervalMin,
+          reminderMax: config.reminderMax,
+        }),
+    },
+    {
+      provide: DigestPlanner,
+      inject: [PrismaDigestStore, MailQueue],
+      useFactory: (store: PrismaDigestStore, queue: MailQueue) => new DigestPlanner(store, queue),
+    },
+    PrismaMessageLoader,
+    AlertsRuntime,
+  ],
 })
 export class WorkerModule {}

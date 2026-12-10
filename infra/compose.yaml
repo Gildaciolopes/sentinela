@@ -138,8 +138,19 @@ services:
       MQTT_INGEST_PASSWORD: ${MQTT_INGEST_PASSWORD:-sentinela-dev-mqtt-ingest}
       DEVICE_SILENT_AFTER_S: ${DEVICE_SILENT_AFTER_S:-600}
       DEVICE_SILENT_CHECK_S: ${DEVICE_SILENT_CHECK_S:-30}
+      # Alerts: the worker sends the e-mails (Mailpit in development and CI).
+      WEB_URL: ${WEB_URL:-http://localhost:3000}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      MAIL_FROM: ${MAIL_FROM:-Sentinela <no-reply@sentinela.local>}
+      REMINDER_INTERVAL_MIN: ${REMINDER_INTERVAL_MIN:-30}
+      REMINDER_MAX: ${REMINDER_MAX:-3}
+      MAIL_RATE_PER_MINUTE: ${MAIL_RATE_PER_MINUTE:-20}
+      MAIL_DAILY_CAP: ${MAIL_DAILY_CAP:-450}
       NODE_ENV: development
     depends_on:
+      mailpit:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:
