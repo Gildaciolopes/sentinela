@@ -421,7 +421,7 @@
       "parts": {
         "enclosure": {
           "name": "Enclosure",
-          "text": "A sealed box, designed for cold and humid places."
+          "text": "Designed as a sealed box, for cold and humid places (planned)."
         },
         "board": {
           "name": "Board",
@@ -429,7 +429,7 @@
         },
         "probes": {
           "name": "Two probes",
-          "text": "Waterproof temperature probes: cold room and freezer."
+          "text": "Planned: waterproof temperature probes, one for the cold room and one for the freezer."
         },
         "door": {
           "name": "Door sensor",
@@ -441,7 +441,7 @@
         },
         "microphone": {
           "name": "Microphone",
-          "text": "Listens to the compressor. Raw audio never leaves the device."
+          "text": "Planned to listen to the compressor. The design keeps raw audio on the device."
         }
       }
     },
@@ -532,7 +532,7 @@
       "q2": "Does it need Wi-Fi?",
       "a2": "Yes, the device sends its data over Wi-Fi. A metal cold room can block the signal, and we will test that in pilots before promising anything. If the device stops sending data, that is an alarm too.",
       "q3": "Does artificial intelligence decide when there is an alarm?",
-      "a3": "No. Alarms come from fixed, tested rules. The AI comes in later, once per event, only to explain in plain language what happened. Raw compressor audio never leaves the device.",
+      "a3": "No. Alarms come from fixed, tested rules. The AI comes in later, once per event, only to explain in plain language what happened. In the device design (not built yet), raw compressor audio stays on the device.",
       "q4": "How much will it cost?",
       "a4": "There is no price yet. We will only charge after validating with real shop owners. If you want to help set it, join the waitlist and tell us about your business.",
       "q5": "What about WhatsApp alerts?",
@@ -547,12 +547,12 @@
       "submit": "Join the list",
       "sending": "Sending…",
       "successTitle": "You are on the list.",
-      "successText": "If the address is correct, you will get a confirmation in a moment."
+      "successText": "We sent an e-mail with a confirmation link. Open it and confirm to join the list. If it does not arrive within a few minutes, check your spam folder."
     },
     "contact": {
       "label": "07 · Contact",
       "title": "Would you rather talk?",
-      "intro": "A question, a criticism or an invitation to a ten-minute chat about your business. I read everything.",
+      "intro": "A question, a criticism or an invitation to a ten-minute chat about your business. We read everything.",
       "submit": "Send message",
       "sending": "Sending…",
       "successTitle": "Message sent.",
@@ -609,20 +609,34 @@
     "whatTitle": "What we store",
     "what1": "What you type in the forms: name, e-mail, type of business, number of equipment, city (if you give it) and the contact message.",
     "what2": "The page language, the version of this text you accepted and the date you sent it.",
-    "what3": "A code computed from your IP address (a salted hash, not the IP itself) and the browser family, only to limit abuse and repeated submissions.",
+    "what3": "A pseudonymised code of your IP address: an HMAC-SHA256 under a secret key held by the server, computed over the IP (or over the /64 prefix for IPv6). The IP itself is not stored. With it goes the browser family, without a version. They exist to limit repeated submissions (at most 30 a day per origin). Because whoever holds the key can test a known IP against the code, it is pseudonymised, not anonymous.",
+    "what4": "Waitlist only: whether you confirmed your e-mail, the SHA-256 digest of the confirmation code, its expiry and the date of the last confirmation e-mail we sent.",
     "whatNot": "We use no tracking cookies, visit analytics or ads. Your browser keeps only your light or dark theme choice, on your device. The calculator runs in your browser and sends nothing.",
     "whyTitle": "What we use it for",
-    "why1": "To answer your message and to tell you about Sentinela, including when there is something to test.",
+    "why1": "To answer your contact message (no automatic confirmation e-mail is sent) and, only for those who confirmed the waitlist e-mail, to tell you about Sentinela when there is something to test.",
     "why2": "To learn what kinds of business are interested and how much equipment they have, so we can decide what to build.",
-    "why3": "We do not sell or share this data. It lives in the project's own database, with no third-party form or marketing service, and the e-mail notice goes out through the project's own mail server.",
+    "why3": "We do not sell or share this data. It lives in the project's own database, with no third-party form or marketing service, and e-mails go out through the project's own mail server.",
     "keepTitle": "For how long",
-    "keep": "While the project is in validation, at most 24 months from submission, or until you ask for deletion, whichever comes first.",
+    "keep": "At most 24 months from submission, or until you ask for deletion, whichever comes first. Waitlist entries nobody confirms by e-mail are deleted after 30 days. A daily job deletes whatever is past its deadline.",
     "rightsTitle": "How to ask for deletion, correction or a copy",
-    "rights": "Send a message through the site's contact form, using the same e-mail as your sign-up, and say what you want. We reply within 15 days and delete the data when asked.",
+    "rights": "Send a message through the site's contact form, using the same e-mail as your sign-up, and say what you want. We reply within 15 days and, when you ask for deletion, we delete every record of that address (waitlist and contact messages).",
     "contactLink": "Go to the contact form",
     "lawTitle": "Legal basis",
-    "law": "Consent (Brazilian LGPD, art. 7, I), given when you tick the agreement box. You can withdraw it at any time.",
+    "law": "Consent (Brazilian LGPD, art. 7, I), given when you tick the agreement box. For the waitlist it is confirmed in two steps: we only write to you after you open the e-mailed link and confirm. You can withdraw consent at any time.",
     "sourceTitle": "Open source",
     "source": "The code of the site and of the API that stores this data is public, so you can check what it does."
+  },
+  "WaitlistConfirm": {
+    "title": "Confirm the waitlist",
+    "intro": "To join the Sentinela waitlist, confirm that this e-mail address is yours.",
+    "button": "Confirm my e-mail",
+    "sending": "Confirming…",
+    "successTitle": "Done, you are on the list.",
+    "successText": "We will write when pilot spots open. You can ask for deletion at any time through the contact form.",
+    "invalidTitle": "Invalid or expired link",
+    "invalidText": "This link is no longer valid (it lasts 7 days). Fill in the waitlist again to get a new one.",
+    "errorText": "We could not confirm right now. Try again in a moment.",
+    "missingToken": "This address has no confirmation code. Open the link straight from the e-mail.",
+    "home": "Back to the start"
   }
 }

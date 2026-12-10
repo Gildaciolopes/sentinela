@@ -81,9 +81,9 @@ describe('stepSpring', () => {
   });
 });
 
-describe('sentinela-device.glb', () => {
+describe('sentinela-device.v1.glb', () => {
   const file = readFileSync(
-    path.resolve(import.meta.dirname, '../public/models/sentinela-device.glb'),
+    path.resolve(import.meta.dirname, '../public/models/sentinela-device.v1.glb'),
   );
   const jsonLength = file.readUInt32LE(12);
   const gltf = JSON.parse(file.subarray(20, 20 + jsonLength).toString('utf8')) as {

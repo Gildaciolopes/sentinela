@@ -1,6 +1,6 @@
 'use client';
 
-import { CONSENT_VERSION } from '@sentinela/schemas';
+import { CONSENT_VERSION, HONEYPOT_FIELD } from '@sentinela/schemas';
 import { useLocale, useTranslations } from 'next-intl';
 import NextLink from 'next/link';
 import { useId, type ComponentProps } from 'react';
@@ -18,7 +18,8 @@ export function useFieldError() {
 
 /**
  * Bot trap: a field real visitors never see or fill. Visually hidden, out of the tab order and
- * hidden from assistive technology, with autocomplete off so browsers do not fill it.
+ * hidden from assistive technology, with autocomplete off so browsers do not fill it. The name
+ * (`fax_only`) is not one that autofill or password managers target, unlike `website` or `url`.
  */
 export function Honeypot({
   value,
@@ -34,11 +35,11 @@ export function Honeypot({
       data-testid="honeypot"
       className="pointer-events-none absolute -left-[9999px] size-px overflow-hidden opacity-0"
     >
-      <label htmlFor={id}>Website</label>
+      <label htmlFor={id}>Leave this field empty</label>
       <input
         id={id}
         type="text"
-        name="website"
+        name={HONEYPOT_FIELD}
         tabIndex={-1}
         autoComplete="off"
         value={value}

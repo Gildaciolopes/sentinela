@@ -42,7 +42,18 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@sentinela/schemas'],
   poweredByHeader: false,
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      {
+        // The file name carries a version (`.v1.`): a new model gets a new name, so the old URL can
+        // be cached for good.
+        source: '/models/:file*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=31536000, immutable' },
+          { key: 'Content-Type', value: 'model/gltf-binary' },
+        ],
+      },
+    ];
   },
 };
 

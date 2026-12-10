@@ -7,7 +7,7 @@ import type { Group, Object3D } from 'three';
 
 import { PARTS, partOffset, stepSpring, type SpringState } from '@/lib/exploded';
 
-export const MODEL_URL = '/models/sentinela-device.glb';
+export const MODEL_URL = '/models/sentinela-device.v1.glb';
 
 export interface SceneState {
   /** Explosion progress 0..1, written by the scroll handler, read every frame. */

@@ -27,7 +27,7 @@ export interface WaitlistValues {
   units: string;
   city: string;
   consent: boolean;
-  website: string;
+  fax_only: string;
 }
 
 export interface ContactValues {
@@ -35,7 +35,7 @@ export interface ContactValues {
   email: string;
   message: string;
   consent: boolean;
-  website: string;
+  fax_only: string;
 }
 
 export type Validation<T, K extends string> =
@@ -94,7 +94,7 @@ export function validateWaitlist(
     locale,
     consent: values.consent,
     consentVersion: CONSENT_VERSION,
-    website: values.website === '' ? undefined : values.website,
+    fax_only: values.fax_only === '' ? undefined : values.fax_only,
   });
   if (parsed.success && Object.keys(errors).length === 0) return { ok: true, data: parsed.data };
   const fromSchema = parsed.success ? {} : mapIssues(parsed.error, WAITLIST_FIELDS);
@@ -118,7 +118,7 @@ export function validateContact(
     locale,
     consent: values.consent,
     consentVersion: CONSENT_VERSION,
-    website: values.website === '' ? undefined : values.website,
+    fax_only: values.fax_only === '' ? undefined : values.fax_only,
   });
   if (parsed.success && Object.keys(errors).length === 0) return { ok: true, data: parsed.data };
   const fromSchema = parsed.success ? {} : mapIssues(parsed.error, CONTACT_FIELDS);
@@ -132,9 +132,10 @@ export type SubmitOutcome<K extends string> =
   | { kind: 'error' };
 
 /**
- * Field errors out of a 422 body. The API is not fixed on one shape, so accept the two usual
- * ones: `{ issues: [{ path: ['email'], ... }] }` and `{ fields: { email: '...' } }`. Anything
- * unrecognised yields an empty object (the form then shows its general "check the fields" error).
+ * Field errors out of a 422 body: `{ issues: [{ path: 'email', message }] }`, the API's contract
+ * (`ApiErrorSchema`). Paths are dotted (`city`, `items.0.name`), so the first segment is the field.
+ * Anything unrecognised yields an empty object (the form then shows its general "check the
+ * fields" error).
  */
 export function fieldErrorsFromBody<K extends string>(
   body: unknown,
@@ -142,18 +143,16 @@ export function fieldErrorsFromBody<K extends string>(
 ): FieldErrors<K> {
   const out: FieldErrors<K> = {};
   if (typeof body !== 'object' || body === null) return out;
-  const b = body as { issues?: unknown; fields?: unknown };
-  const mark = (field: unknown) => {
-    const name = Array.isArray(field) ? field[0] : field;
-    if (typeof name === 'string' && (known as readonly string[]).includes(name)) {
-      out[name as K] = name === 'consent' ? 'consent' : name === 'email' ? 'email' : 'invalid';
-    }
-  };
-  if (Array.isArray(b.issues)) {
-    for (const issue of b.issues) mark((issue as { path?: unknown } | null)?.path);
-  }
-  if (typeof b.fields === 'object' && b.fields !== null) {
-    for (const key of Object.keys(b.fields)) mark(key);
+  const issues = (body as { issues?: unknown }).issues;
+  if (!Array.isArray(issues)) return out;
+  for (const issue of issues) {
+    const path = (issue as { path?: unknown } | null)?.path;
+    if (typeof path !== 'string') continue;
+    // `consentVersion` failing means the consent text changed under an open page.
+    const head = path.split('.')[0] ?? '';
+    const name = head === 'consentVersion' ? 'consent' : head;
+    if (!(known as readonly string[]).includes(name) || out[name as K]) continue;
+    out[name as K] = name === 'consent' ? 'consent' : name === 'email' ? 'email' : 'invalid';
   }
   return out;
 }
@@ -194,6 +193,35 @@ export async function submitLead<K extends string>(
     return outcomeFromStatus(response.status, body, known);
   } catch {
     return { kind: 'error' };
+  }
+}
+
+export type ConfirmOutcome = 'success' | 'invalid' | 'rateLimited' | 'error';
+
+/** The API answers 404 for an unknown or expired token and 422 for a malformed one. */
+export function confirmOutcomeFromStatus(status: number): ConfirmOutcome {
+  if (status >= 200 && status < 300) return 'success';
+  if (status === 404 || status === 422 || status === 400) return 'invalid';
+  if (status === 429) return 'rateLimited';
+  return 'error';
+}
+
+/**
+ * Confirms a waitlist address. Only ever called from the confirmation page's button (a POST, never
+ * on page load: mail scanners and prefetchers open links). Never throws.
+ */
+export async function confirmWaitlist(token: string): Promise<ConfirmOutcome> {
+  try {
+    const response = await fetch('/api/public/waitlist/confirm', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    return confirmOutcomeFromStatus(response.status);
+  } catch {
+    return 'error';
   }
 }
 

@@ -1,9 +1,10 @@
-import { CONSENT_VERSION } from '@sentinela/schemas';
+import { CONSENT_VERSION, HONEYPOT_FIELD } from '@sentinela/schemas';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CONTACT_FIELDS,
   WAITLIST_FIELDS,
+  confirmOutcomeFromStatus,
   fieldErrorsFromBody,
   outcomeFromStatus,
   submitLead,
@@ -20,14 +21,14 @@ const waitlist: WaitlistValues = {
   units: '3',
   city: '',
   consent: true,
-  website: '',
+  fax_only: '',
 };
 const contact: ContactValues = {
   name: 'Ana Souza',
   email: 'ana@padaria.example',
   message: 'Quero entender como funciona.',
   consent: true,
-  website: '',
+  fax_only: '',
 };
 
 describe('validateWaitlist', () => {
@@ -88,7 +89,7 @@ describe('validateWaitlist', () => {
   });
 
   it('does not submit a filled honeypot (the schema allows only an empty value)', () => {
-    const r = validateWaitlist({ ...waitlist, website: 'http://spam.example' }, 'en');
+    const r = validateWaitlist({ ...waitlist, fax_only: 'http://spam.example' }, 'en');
     expect(r.ok).toBe(false);
   });
 });
@@ -127,17 +128,57 @@ describe('response mapping', () => {
     expect(outcomeFromStatus(404, null, WAITLIST_FIELDS)).toEqual({ kind: 'error' });
   });
 
-  it('reads field errors from `issues` and `fields` bodies, ignoring unknown fields', () => {
+  it('reads field errors from the API `issues` (dotted string paths), ignoring unknown fields', () => {
     expect(
-      fieldErrorsFromBody({ issues: [{ path: ['email'] }, { path: ['nope'] }] }, CONTACT_FIELDS),
+      fieldErrorsFromBody(
+        {
+          issues: [
+            { path: 'email', message: 'x' },
+            { path: 'nope', message: 'y' },
+          ],
+        },
+        CONTACT_FIELDS,
+      ),
     ).toEqual({ email: 'email' });
-    expect(fieldErrorsFromBody({ fields: { message: 'x', consent: 'y' } }, CONTACT_FIELDS)).toEqual(
-      {
-        message: 'invalid',
-        consent: 'consent',
-      },
-    );
+    expect(
+      fieldErrorsFromBody(
+        {
+          issues: [
+            { path: 'message', message: 'x' },
+            { path: 'consentVersion', message: 'y' },
+            { path: 'message.0', message: 'again' },
+          ],
+        },
+        CONTACT_FIELDS,
+      ),
+    ).toEqual({ message: 'invalid', consent: 'consent' });
+    // The old `fields` shape and array paths are not part of the contract any more.
+    expect(fieldErrorsFromBody({ fields: { message: 'x' } }, CONTACT_FIELDS)).toEqual({});
+    expect(fieldErrorsFromBody({ issues: [{ path: ['email'] }] }, CONTACT_FIELDS)).toEqual({});
     expect(fieldErrorsFromBody('garbage', CONTACT_FIELDS)).toEqual({});
+  });
+});
+
+describe('honeypot', () => {
+  it('is called fax_only, not a name browsers autofill', () => {
+    expect(HONEYPOT_FIELD).toBe('fax_only');
+    expect(HONEYPOT_FIELD).not.toMatch(/website|url|email|name/i);
+  });
+
+  it('an empty trap is left out of the payload, a filled one is not accepted', () => {
+    const ok = validateContact(contact, 'en');
+    expect(ok.ok && ok.data.fax_only).toBeFalsy();
+    expect(validateContact({ ...contact, fax_only: 'x' }, 'en').ok).toBe(false);
+  });
+});
+
+describe('confirmOutcomeFromStatus', () => {
+  it('maps the confirm route statuses', () => {
+    expect(confirmOutcomeFromStatus(200)).toBe('success');
+    expect(confirmOutcomeFromStatus(404)).toBe('invalid');
+    expect(confirmOutcomeFromStatus(422)).toBe('invalid');
+    expect(confirmOutcomeFromStatus(429)).toBe('rateLimited');
+    expect(confirmOutcomeFromStatus(500)).toBe('error');
   });
 });
 

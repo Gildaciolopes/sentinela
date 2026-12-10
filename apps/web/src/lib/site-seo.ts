@@ -16,11 +16,14 @@ export function siteOrigin(env: NodeJS.ProcessEnv = process.env): string {
   }
 }
 
-export type SitePage = 'home' | 'privacy';
+export type SitePage = 'home' | 'privacy' | 'waitlistConfirm';
 
 /** Path of a public page per locale (pt-BR has no prefix; the privacy slug is translated). */
 export function sitePath(page: SitePage, locale: Locale): string {
   if (page === 'home') return locale === 'en' ? '/en' : '/';
+  if (page === 'waitlistConfirm') {
+    return locale === 'en' ? '/en/waitlist/confirm' : '/lista-de-espera/confirmar';
+  }
   return locale === 'en' ? '/en/privacy' : '/privacidade';
 }
 
@@ -35,12 +38,27 @@ export function alternatesFor(page: SitePage, locale: Locale) {
   };
 }
 
-export function sitemapEntries(origin: string, now = new Date()): MetadataRoute.Sitemap {
+/** Date of the last change to the public pages' content. Bump it when the copy changes. */
+export const SITE_CONTENT_DATE = '2026-12-11';
+
+/**
+ * `lastModified` of the sitemap: a fixed date (the `SITE_UPDATED_AT` env var, else the content
+ * date above), never `now`, which would tell crawlers every page changed on every request.
+ */
+export function siteUpdatedAt(env: NodeJS.ProcessEnv = process.env): Date {
+  const fromEnv = env.SITE_UPDATED_AT ? new Date(env.SITE_UPDATED_AT) : null;
+  return fromEnv && !Number.isNaN(fromEnv.getTime()) ? fromEnv : new Date(SITE_CONTENT_DATE);
+}
+
+export function sitemapEntries(
+  origin: string,
+  lastModified: Date = siteUpdatedAt(),
+): MetadataRoute.Sitemap {
   const pages: SitePage[] = ['home', 'privacy'];
   return pages.flatMap((page) =>
     (['pt-BR', 'en'] as const).map((locale) => ({
       url: `${origin}${sitePath(page, locale)}`,
-      lastModified: now,
+      lastModified,
       changeFrequency: 'monthly' as const,
       priority: page === 'home' ? 1 : 0.3,
       alternates: {
@@ -65,6 +83,8 @@ export const DISALLOWED_PATHS = [
   '/en/ack',
   '/status',
   '/en/status',
+  '/lista-de-espera/',
+  '/en/waitlist/',
   '/api/',
 ] as const;
 

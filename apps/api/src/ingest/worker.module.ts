@@ -11,6 +11,8 @@ import { SweepDirectory } from '../alerts/sweep-directory.js';
 import { CONFIG, loadWorkerConfig, type WorkerConfig } from '../config.js';
 import { DbModule } from '../db/db.module.js';
 import { MailerService } from '../notifications/mailer.service.js';
+import { LeadRetentionScheduler } from '../leads/lead-retention.scheduler.js';
+import { LeadsStore } from '../leads/leads.store.js';
 import { BullConfigJobs } from '../devices/config-jobs.js';
 import { ConfigScheduler } from './config-scheduler.js';
 import { DeviceDirectory } from './device-directory.js';
@@ -39,6 +41,8 @@ class WorkerConfigModule {}
     MqttIngestService,
     SilentScheduler,
     ConfigScheduler,
+    LeadsStore,
+    LeadRetentionScheduler,
     // Alert pipeline
     RecipientsService,
     SweepDirectory,

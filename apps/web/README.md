@@ -14,7 +14,7 @@ account screens and the dashboard.
     toggle, language switcher and a sign-in link; header and gutters respect the safe-area insets.
     All copy is in `messages/*.json` (`Landing`, `Forms`, `Privacy`, `SiteMeta`), identical keys.
   - **3D hero** (`components/site/hero-story.tsx`, `device-canvas.tsx`): React Three Fiber and drei
-    show `public/models/sentinela-device.glb` in an exploded view driven by scroll (enclosure, board,
+    show `public/models/sentinela-device.v1.glb` in an exploded view driven by scroll (enclosure, board,
     two probes, door sensor, accelerometer, microphone; one text block per part, parts move along
     their axes with a damped spring, `src/lib/exploded.ts`). The model is a concept render made of
     simple named meshes, labelled as such in the caption. Regenerate it with

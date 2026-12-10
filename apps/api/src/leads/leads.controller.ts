@@ -1,5 +1,16 @@
-import { Body, Controller, Get, Header, HttpCode, Inject, Post, Query, Req } from '@nestjs/common';
-import { LeadAcceptedSchema, LeadListSchema } from '@sentinela/schemas';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { LeadAcceptedSchema, LeadDeleteResultSchema, LeadListSchema } from '@sentinela/schemas';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { type Actor, CurrentActor, Public, RequirePermission } from '../auth/actor.js';
@@ -13,6 +24,7 @@ const ListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
 const CsvQuerySchema = ListQuerySchema.pick({ kind: true });
+const DeleteQuerySchema = z.object({ email: z.email().max(254) });
 const CSV_MAX_ROWS = 10_000;
 
 /** The origin check (global guard) stays on these POSTs: only the web app's own pages may submit. */
@@ -25,6 +37,14 @@ export class PublicLeadsController {
   @HttpCode(200)
   async waitlist(@Req() req: Request, @Body() body: unknown): Promise<{ ok: true }> {
     return LeadAcceptedSchema.parse(await this.leads.waitlist(req, body));
+  }
+
+  /** Never a GET: link scanners and prefetchers open links, and must not confirm anything. */
+  @Post('waitlist/confirm')
+  @Public()
+  @HttpCode(200)
+  async confirm(@Req() req: Request, @Body() body: unknown): Promise<{ ok: true }> {
+    return LeadAcceptedSchema.parse(await this.leads.confirm(req, body));
   }
 
   @Post('contact')
@@ -65,5 +85,18 @@ export class PlatformLeadsController {
       action: 'lead.export',
     });
     return leadsToCsv(leads);
+  }
+
+  /**
+   * Privacy request: deletes every lead of an address (the privacy page promises this route's
+   * effect). Audited as `lead.delete` with the count only.
+   */
+  @Delete('leads')
+  @RequirePermission('tenant:manage')
+  async remove(@CurrentActor() actor: Actor, @Query() query: unknown) {
+    const { email } = parse(DeleteQuerySchema, query);
+    return LeadDeleteResultSchema.parse({
+      deleted: await this.store.deleteByEmail(actor, email.toLowerCase()),
+    });
   }
 }

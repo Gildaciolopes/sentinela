@@ -27,10 +27,15 @@ export const ErrorCodeSchema = z.enum([
   'RATE_LIMITED',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
+/** One validation problem: dotted field path (`message`, `items.0.name`) and a generic message. */
+export const ApiErrorIssueSchema = z.object({ path: z.string(), message: z.string() });
+export type ApiErrorIssue = z.infer<typeof ApiErrorIssueSchema>;
 export const ApiErrorSchema = z.object({
   statusCode: z.number().int(),
   code: ErrorCodeSchema,
   message: z.string(),
+  /** Only on VALIDATION (422). Paths and messages, never the submitted values. */
+  issues: z.array(ApiErrorIssueSchema).optional(),
 });
 export type ApiError = z.infer<typeof ApiErrorSchema>;
 

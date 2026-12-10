@@ -421,7 +421,7 @@
       "parts": {
         "enclosure": {
           "name": "Caixa",
-          "text": "Caixa vedada, pensada para lugares frios e úmidos."
+          "text": "Projetada como uma caixa vedada, para lugares frios e úmidos (planejado)."
         },
         "board": {
           "name": "Placa",
@@ -429,7 +429,7 @@
         },
         "probes": {
           "name": "Duas sondas",
-          "text": "Sondas de temperatura à prova d'água: câmara e freezer."
+          "text": "Planejadas: sondas de temperatura à prova d'água, uma para a câmara e outra para o freezer."
         },
         "door": {
           "name": "Sensor de porta",
@@ -441,7 +441,7 @@
         },
         "microphone": {
           "name": "Microfone",
-          "text": "Ouve o som do compressor. O áudio bruto não sai do aparelho."
+          "text": "Planejado para ouvir o som do compressor. O projeto prevê que o áudio bruto fique no aparelho."
         }
       }
     },
@@ -532,7 +532,7 @@
       "q2": "Precisa de Wi-Fi?",
       "a2": "Sim, o aparelho envia os dados pelo Wi-Fi. Câmara fria de metal pode bloquear o sinal, e vamos testar isso em pilotos antes de prometer qualquer coisa. Se o aparelho parar de enviar dados, isso também vira alarme.",
       "q3": "A inteligência artificial decide quando há alarme?",
-      "a3": "Não. O alarme vem de regras fixas e testadas. A IA entra depois, uma vez por evento, só para explicar em linguagem simples o que aconteceu. O áudio bruto do compressor não sai do aparelho.",
+      "a3": "Não. O alarme vem de regras fixas e testadas. A IA entra depois, uma vez por evento, só para explicar em linguagem simples o que aconteceu. No projeto do aparelho (ainda não construído), o áudio bruto do compressor fica no aparelho.",
       "q4": "Quanto vai custar?",
       "a4": "Ainda não há preço. Só vamos cobrar depois de validar com lojistas de verdade. Se você quer ajudar a definir, entre na lista de espera e conte como é o seu negócio.",
       "q5": "E o aviso por WhatsApp?",
@@ -547,12 +547,12 @@
       "submit": "Entrar na lista",
       "sending": "Enviando…",
       "successTitle": "Você está na lista.",
-      "successText": "Se o e-mail estiver correto, você vai receber uma confirmação em instantes."
+      "successText": "Enviamos um e-mail com um link de confirmação. Abra o link e confirme para entrar na lista. Se ele não chegar em alguns minutos, olhe a caixa de spam."
     },
     "contact": {
       "label": "07 · Contato",
       "title": "Prefere conversar?",
-      "intro": "Dúvida, crítica ou convite para uma conversa de dez minutos sobre o seu negócio. Eu leio tudo.",
+      "intro": "Dúvida, crítica ou convite para uma conversa de dez minutos sobre o seu negócio. Nós lemos tudo.",
       "submit": "Enviar mensagem",
       "sending": "Enviando…",
       "successTitle": "Mensagem enviada.",
@@ -609,20 +609,34 @@
     "whatTitle": "O que guardamos",
     "what1": "O que você digita nos formulários: nome, e-mail, tipo de negócio, número de equipamentos, cidade (se informar) e a mensagem de contato.",
     "what2": "O idioma da página, a versão deste texto que você aceitou e a data do envio.",
-    "what3": "Um código calculado a partir do seu endereço de IP (hash com sal, sem o IP em si) e o tipo de navegador, só para limitar abusos e envios repetidos.",
+    "what3": "Um código pseudonimizado do seu endereço de IP: um HMAC-SHA256 com uma chave secreta do servidor, calculado sobre o IP (ou sobre o prefixo /64, no IPv6). O IP em si não é guardado. Junto vai a família do navegador, sem versão. Servem para limitar envios repetidos (no máximo 30 por dia por origem). Como quem tem a chave pode testar um IP conhecido contra o código, ele é pseudonimizado, não anônimo.",
+    "what4": "Só na lista de espera: se você confirmou o e-mail, o resumo (SHA-256) do código de confirmação, a validade dele e a data do último e-mail de confirmação enviado.",
     "whatNot": "Não usamos cookies de rastreamento, análise de visitas nem anúncios. O navegador guarda apenas a sua escolha de tema claro ou escuro, no seu aparelho. A calculadora roda no seu navegador e não envia nada.",
     "whyTitle": "Para que usamos",
-    "why1": "Responder a sua mensagem e avisar você sobre o Sentinela, inclusive quando houver algo para testar.",
+    "why1": "Responder a sua mensagem de contato (sem e-mail de confirmação automático) e, só para quem confirmou o e-mail da lista de espera, avisar sobre o Sentinela quando houver algo para testar.",
     "why2": "Entender que tipo de negócio se interessa e quantos equipamentos tem, para decidir o que construir.",
-    "why3": "Não vendemos nem compartilhamos esses dados. Eles ficam no banco de dados do próprio projeto, sem serviço de formulário ou de marketing de terceiros, e o aviso por e-mail sai pelo servidor de e-mail do projeto.",
+    "why3": "Não vendemos nem compartilhamos esses dados. Eles ficam no banco de dados do próprio projeto, sem serviço de formulário ou de marketing de terceiros, e os e-mails saem pelo servidor de e-mail do projeto.",
     "keepTitle": "Por quanto tempo",
-    "keep": "Enquanto o projeto estiver em validação, no máximo 24 meses desde o envio, ou até você pedir a exclusão, o que vier primeiro.",
+    "keep": "No máximo 24 meses desde o envio, ou até você pedir a exclusão, o que vier primeiro. Entradas da lista de espera que ninguém confirmar por e-mail são apagadas em 30 dias. Uma rotina diária apaga o que passou do prazo.",
     "rightsTitle": "Como pedir exclusão, correção ou uma cópia",
-    "rights": "Envie uma mensagem pelo formulário de contato do site, usando o mesmo e-mail do cadastro, e escreva o que deseja. Respondemos em até 15 dias e apagamos os dados quando pedido.",
+    "rights": "Envie uma mensagem pelo formulário de contato do site, com o mesmo e-mail do cadastro, dizendo o que deseja. Respondemos em até 15 dias e, quando você pede a exclusão, apagamos todos os registros desse endereço (lista de espera e mensagens de contato).",
     "contactLink": "Ir para o formulário de contato",
     "lawTitle": "Base legal",
-    "law": "Consentimento (LGPD, art. 7º, I), dado quando você marca a caixa de autorização. Você pode retirá-lo a qualquer momento.",
+    "law": "Consentimento (LGPD, art. 7º, I), dado ao marcar a caixa de autorização. Na lista de espera ele é confirmado em duas etapas: só passamos a avisar você depois que abrir o link enviado por e-mail e confirmar. Você pode retirar o consentimento a qualquer momento.",
     "sourceTitle": "Código aberto",
     "source": "O código do site e da API que guarda esses dados é público, e você pode conferir o que ele faz."
+  },
+  "WaitlistConfirm": {
+    "title": "Confirmar a lista de espera",
+    "intro": "Para entrar na lista de espera do Sentinela, confirme que este e-mail é seu.",
+    "button": "Confirmar meu e-mail",
+    "sending": "Confirmando…",
+    "successTitle": "Pronto, você está na lista.",
+    "successText": "Escreveremos quando abrirem vagas de piloto. Você pode pedir a exclusão a qualquer momento pelo formulário de contato.",
+    "invalidTitle": "Link inválido ou vencido",
+    "invalidText": "O link não vale mais (ele dura 7 dias). Preencha a lista de espera de novo para receber um link novo.",
+    "errorText": "Não foi possível confirmar agora. Tente de novo em instantes.",
+    "missingToken": "Este endereço não tem o código de confirmação. Abra o link direto do e-mail.",
+    "home": "Voltar ao início"
   }
 }

@@ -5,17 +5,19 @@ import {
   type ArgumentsHost,
   type ExceptionFilter,
 } from '@nestjs/common';
-import type { ErrorCode } from '@sentinela/schemas';
+import type { ApiErrorIssue, ErrorCode } from '@sentinela/schemas';
 import type { Response } from 'express';
 import { ZodError } from 'zod';
 import { TenantScopeError } from '../db/tenant-scope.js';
 import { ApiError } from './api-error.js';
-import { summarize } from './parse.js';
+import { issuesOf, summarize } from './parse.js';
 
 export interface ErrorBody {
   statusCode: number;
   code: ErrorCode | 'INTERNAL';
   message: string;
+  /** VALIDATION only: which fields failed, without the submitted values. */
+  issues?: ApiErrorIssue[];
 }
 
 const BY_STATUS: Record<number, ErrorCode> = {
@@ -31,10 +33,20 @@ export function toErrorBody(
   log: (message: string, stack?: string) => void,
 ): ErrorBody {
   if (exception instanceof ApiError) {
-    return { statusCode: exception.getStatus(), code: exception.code, message: exception.message };
+    return {
+      statusCode: exception.getStatus(),
+      code: exception.code,
+      message: exception.message,
+      ...(exception.issues ? { issues: exception.issues } : {}),
+    };
   }
   if (exception instanceof ZodError) {
-    return { statusCode: 422, code: 'VALIDATION', message: summarize(exception) };
+    return {
+      statusCode: 422,
+      code: 'VALIDATION',
+      message: summarize(exception),
+      issues: issuesOf(exception),
+    };
   }
   if (exception instanceof TenantScopeError) {
     // A bug in our own query, never data for the client.

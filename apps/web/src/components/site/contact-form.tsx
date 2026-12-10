@@ -15,7 +15,7 @@ import {
   type FieldErrors,
 } from '@/lib/lead-forms';
 
-const EMPTY: ContactValues = { name: '', email: '', message: '', consent: false, website: '' };
+const EMPTY: ContactValues = { name: '', email: '', message: '', consent: false, fax_only: '' };
 
 type Phase = 'idle' | 'sending' | 'success';
 
@@ -133,7 +133,7 @@ export function ContactForm() {
         error={message(errors.message)}
         maxLength={4000}
       />
-      <Honeypot value={values.website} onChange={(v) => set('website', v)} />
+      <Honeypot value={values.fax_only} onChange={(v) => set('fax_only', v)} />
       <ConsentField
         checked={values.consent}
         onChange={(v) => set('consent', v)}

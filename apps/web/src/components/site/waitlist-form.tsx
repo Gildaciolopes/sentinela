@@ -23,7 +23,7 @@ const EMPTY: WaitlistValues = {
   units: '1',
   city: '',
   consent: false,
-  website: '',
+  fax_only: '',
 };
 
 type Phase = 'idle' | 'sending' | 'success';
@@ -175,7 +175,7 @@ export function WaitlistForm() {
         />
       </div>
 
-      <Honeypot value={values.website} onChange={(v) => set('website', v)} />
+      <Honeypot value={values.fax_only} onChange={(v) => set('fax_only', v)} />
       <ConsentField
         checked={values.consent}
         onChange={(v) => set('consent', v)}

@@ -46,7 +46,7 @@ export async function PrivacyContent({ locale }: { locale: Locale }) {
           <h2 id="p-what" className="text-xl font-semibold">
             {t('whatTitle')}
           </h2>
-          {list(['what1', 'what2', 'what3'])}
+          {list(['what1', 'what2', 'what3', 'what4'])}
           <p className="mt-3 text-muted-foreground">{t('whatNot')}</p>
         </section>
 

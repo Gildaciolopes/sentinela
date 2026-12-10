@@ -58,49 +58,44 @@ export function buildLeadNotification(lead: LeadMailInput): Message {
   };
 }
 
-/** Confirmation to the visitor, in their language: what was received and what happens next. */
-export function buildLeadConfirmation(lead: LeadMailInput): Message {
-  const name = oneLine(lead.name);
-  if (lead.locale === 'en') {
-    return lead.kind === 'WAITLIST'
-      ? {
-          subject: 'You are on the Sentinela waitlist',
-          text: [
-            `Hi ${name},`,
-            ``,
-            `We received your request to join the Sentinela waitlist.`,
-            `Sentinela is still in validation. We will write to you once from this address when pilot spots open, and we will not share your e-mail.`,
-            `If you did not ask for this, ignore this message and nothing more will be sent.`,
-          ].join('\n'),
-        }
-      : {
-          subject: 'We received your message',
-          text: [
-            `Hi ${name},`,
-            ``,
-            `We received your message and will answer by e-mail, usually within a few business days.`,
-            `If you did not send it, ignore this message.`,
-          ].join('\n'),
-        };
+/** Waitlist confirmation link. Locale-specific path: the page is `/lista-de-espera/confirmar` in pt-BR. */
+export function confirmationLink(webUrl: string, locale: string, token: string): string {
+  const path = locale === 'en' ? '/en/waitlist/confirm' : '/lista-de-espera/confirmar';
+  return `${webUrl}${path}?token=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Double opt-in e-mail to the visitor. Fixed wording plus the link, nothing the visitor typed (no
+ * name, no free text): the form is public, so anything echoed here would let a stranger make us
+ * send arbitrary text to a third party's address. Contact messages get no confirmation at all.
+ */
+export function buildWaitlistConfirmation(locale: string, link: string): Message {
+  if (locale === 'en') {
+    return {
+      subject: 'Confirm your place on the Sentinela waitlist',
+      text: [
+        'Hello,',
+        '',
+        'Someone asked to add this address to the Sentinela waitlist. To confirm that it was you, open the link below and press the confirm button (valid for 7 days):',
+        '',
+        link,
+        '',
+        'Sentinela is still in validation. After you confirm we will write to you when pilot spots open, and we do not share your e-mail.',
+        'If it was not you, ignore this message: nothing is sent unless you confirm, and unconfirmed requests are deleted after 30 days.',
+      ].join('\n'),
+    };
   }
-  return lead.kind === 'WAITLIST'
-    ? {
-        subject: 'Você está na lista de espera do Sentinela',
-        text: [
-          `Olá, ${name},`,
-          ``,
-          `Recebemos seu pedido para entrar na lista de espera do Sentinela.`,
-          `O Sentinela ainda está em validação. Escreveremos uma vez para este endereço quando abrirem vagas de piloto, e não compartilhamos seu e-mail.`,
-          `Se você não pediu isso, ignore esta mensagem e nada mais será enviado.`,
-        ].join('\n'),
-      }
-    : {
-        subject: 'Recebemos sua mensagem',
-        text: [
-          `Olá, ${name},`,
-          ``,
-          `Recebemos sua mensagem e responderemos por e-mail, em geral em alguns dias úteis.`,
-          `Se não foi você quem enviou, ignore esta mensagem.`,
-        ].join('\n'),
-      };
+  return {
+    subject: 'Confirme sua vaga na lista de espera do Sentinela',
+    text: [
+      'Olá,',
+      '',
+      'Alguém pediu para incluir este endereço na lista de espera do Sentinela. Para confirmar que foi você, abra o link abaixo e use o botão de confirmar (válido por 7 dias):',
+      '',
+      link,
+      '',
+      'O Sentinela ainda está em validação. Depois que você confirmar, escreveremos quando abrirem vagas de piloto, e não compartilhamos seu e-mail.',
+      'Se não foi você, ignore esta mensagem: nada é enviado sem a sua confirmação, e pedidos não confirmados são apagados após 30 dias.',
+    ].join('\n'),
+  };
 }

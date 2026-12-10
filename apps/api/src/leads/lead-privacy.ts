@@ -1,8 +1,14 @@
-import { createHash } from 'node:crypto';
+import { createHmac } from 'node:crypto';
+import { ipKey } from '../common/client-ip.js';
 
-/** Salted SHA-256 of the client address: enough to spot repeats, useless to recover the address. */
-export function hashIp(ip: string, salt: string): string {
-  return createHash('sha256').update(`${salt}:${ip}`).digest('hex');
+/**
+ * Pseudonymised client address: HMAC-SHA256 keyed with the secret `LEADS_IP_SALT`, over the IPv4
+ * address or the IPv6 /64 prefix. It is stored on the lead row and used for the per-address daily
+ * cap. It is pseudonymous, not anonymous: whoever holds the secret can test a known address
+ * against it, so the secret stays in the server environment and is rotated if it leaks.
+ */
+export function hashIp(ip: string, secret: string): string {
+  return createHmac('sha256', secret).update(ipKey(ip)).digest('hex');
 }
 
 /** Browser name only (no version, no OS): coarse on purpose. */

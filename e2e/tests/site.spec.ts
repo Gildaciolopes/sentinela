@@ -290,12 +290,63 @@ async function mails(query: string): Promise<MailSummary[]> {
   return ((await res.json()) as { messages: MailSummary[] }).messages;
 }
 
+async function mailText(id: string): Promise<string> {
+  const res = await mailpit.get(`${env.mailpitUrl}/api/v1/message/${id}`);
+  return ((await res.json()) as { Text: string }).Text;
+}
+
 const fresh = () => randomUUID().slice(0, 8);
 
-test.describe('waitlist and contact forms', () => {
-  test.describe.configure({ mode: 'serial' });
+/**
+ * A client address of its own per test, so the API's per-minute and per-day limits (5 and 30 per
+ * address) never couple one test to another. This works only in a test setup: the web proxy
+ * forwards the LAST entry of `x-forwarded-for` and Next keeps the header a client sends when it
+ * runs without a reverse proxy. Behind a real proxy the header is the proxy's, and a visitor
+ * cannot choose its address (that is what the limits rely on).
+ */
+const uniqueIp = () =>
+  `10.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}.${1 + Math.floor(Math.random() * 254)}`;
 
-  test('a visitor joins the waitlist; the team and the visitor get e-mails', async ({ page }) => {
+async function waitForMail(query: string, count = 1): Promise<MailSummary[]> {
+  await expect
+    .poll(async () => (await mails(query)).length, { timeout: 30_000, intervals: [1_000] })
+    .toBeGreaterThanOrEqual(count);
+  return mails(query);
+}
+
+/**
+ * The team notification: a message to LEADS_NOTIFY_EMAIL (compose default leads@sentinela.local)
+ * whose body carries the visitor's unique token. Searches the recipient's mailbox and reads each
+ * body, instead of trusting Mailpit's free-text index, and polls until it shows up.
+ */
+async function teamNotification(token: string): Promise<MailSummary> {
+  let found: MailSummary | undefined;
+  await expect
+    .poll(
+      async () => {
+        const inbox = await mails(`to:${env.leadsNotifyEmail}`);
+        for (const m of inbox) {
+          if ((await mailText(m.ID)).includes(token)) {
+            found = m;
+            return true;
+          }
+        }
+        return false;
+      },
+      { timeout: 30_000, intervals: [1_000] },
+    )
+    .toBe(true);
+  return found!;
+}
+
+test.describe('waitlist and contact forms', () => {
+  let ip: string;
+  test.beforeEach(async ({ context }) => {
+    ip = uniqueIp();
+    await context.setExtraHTTPHeaders({ 'x-forwarded-for': ip });
+  });
+
+  test('waitlist: pending, e-mailed link, confirm button, then confirmed', async ({ page }) => {
     const token = fresh();
     const email = `lead-${token}@visitor.example`;
     await page.goto('/#waitlist');
@@ -317,45 +368,77 @@ test.describe('waitlist and contact forms', () => {
     await expect(page.getByTestId('waitlist-success')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(ptBR.Landing.waitlist.successTitle)).toBeVisible();
 
-    // Notification to the team (mentions the visitor) and confirmation to the visitor.
-    await expect
-      .poll(async () => (await mails(`to:${email}`)).length, {
-        timeout: 30_000,
-        intervals: [1_000],
-      })
-      .toBeGreaterThanOrEqual(1);
-    await expect
-      .poll(
-        async () =>
-          (await mails(token)).filter((m) => !m.To.some((t) => t.Address === email)).length,
-        { timeout: 30_000, intervals: [1_000] },
-      )
-      .toBeGreaterThanOrEqual(1);
+    // The visitor gets the confirmation link, with fixed wording: no name, no city.
+    const [confirmation] = await waitForMail(`to:${email}`);
+    const body = await mailText(confirmation!.ID);
+    expect(confirmation!.Subject + body).not.toContain(token);
+    expect(body).not.toContain('E2E Lead');
+    expect(body).not.toContain('Curitiba');
+    const link = body.match(/https?:\/\/\S+\/lista-de-espera\/confirmar\?token=[\w-]+/)?.[0];
+    expect(link).toBeTruthy();
 
-    // The same address again: still a success, and the page does not reveal it was known.
+    // The team is told about the sign-up (the notification mentions the visitor).
+    await teamNotification(token);
+
+    // Opening the link (a GET) confirms nothing: it only shows the button.
+    const target = new URL(link!);
+    await page.goto(`${target.pathname}${target.search}`);
+    await expect(page.getByTestId('waitlist-confirm-button')).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('waitlist-confirm-button')).toBeVisible();
+    await expect(page.getByTestId('waitlist-confirm-success')).toHaveCount(0);
+
+    await page.getByTestId('waitlist-confirm-button').click();
+    await expect(page.getByTestId('waitlist-confirm-success')).toBeVisible({ timeout: 15_000 });
+
+    // The same address again: still a success, and no second confirmation e-mail inside 24 h.
     await page.goto('/#waitlist');
-    await page.getByTestId('waitlist-name').fill(`E2E Lead ${token}`);
+    await page.getByTestId('waitlist-name').fill('Someone Else');
     await page.getByTestId('waitlist-email').fill(email.toUpperCase());
     await page.getByTestId('waitlist-business').selectOption('bakery');
     await page.getByTestId('waitlist-units').fill('3');
     await page.getByTestId('waitlist-form').getByTestId('consent').check();
     await page.getByTestId('waitlist-submit').click();
     await expect(page.getByTestId('waitlist-success')).toBeVisible({ timeout: 15_000 });
+    await new Promise((r) => setTimeout(r, 3_000));
+    expect(await mails(`to:${email}`)).toHaveLength(1);
   });
 
-  test('English visitors see the English confirmation', async ({ page }) => {
+  test('a wrong confirmation token is refused', async ({ page }) => {
+    await page.goto(`/lista-de-espera/confirmar?token=${'x'.repeat(43)}`);
+    await page.getByTestId('waitlist-confirm-button').click();
+    await expect(page.getByTestId('waitlist-confirm-invalid')).toBeVisible({ timeout: 15_000 });
+    // No token at all.
+    await page.goto('/en/waitlist/confirm');
+    await expect(page.getByTestId('waitlist-confirm-invalid')).toBeVisible();
+    await expect(page.getByTestId('waitlist-confirm-button')).toHaveCount(0);
+  });
+
+  test('English visitors get the English confirmation page and e-mail', async ({ page }) => {
     const token = fresh();
+    const email = `lead-${token}@visitor.example`;
     await page.goto('/en#waitlist');
     await page.getByTestId('waitlist-name').fill(`E2E Lead ${token}`);
-    await page.getByTestId('waitlist-email').fill(`lead-${token}@visitor.example`);
+    await page.getByTestId('waitlist-email').fill(email);
     await page.getByTestId('waitlist-business').selectOption('restaurant');
     await page.getByTestId('waitlist-units').fill('2');
     await page.getByTestId('waitlist-form').getByTestId('consent').check();
     await page.getByTestId('waitlist-submit').click();
     await expect(page.getByText(en.Landing.waitlist.successTitle)).toBeVisible({ timeout: 15_000 });
+
+    const [confirmation] = await waitForMail(`to:${email}`);
+    expect(confirmation!.Subject).toContain('Confirm');
+    const link = (await mailText(confirmation!.ID)).match(
+      /https?:\/\/\S+\/en\/waitlist\/confirm\?token=[\w-]+/,
+    )?.[0];
+    expect(link).toBeTruthy();
+    const target = new URL(link!);
+    await page.goto(`${target.pathname}${target.search}`);
+    await page.getByTestId('waitlist-confirm-button').click();
+    await expect(page.getByTestId('waitlist-confirm-success')).toBeVisible({ timeout: 15_000 });
   });
 
-  test('a visitor sends a contact message; the team gets an e-mail', async ({ page }) => {
+  test('a contact message notifies the team and sends the visitor nothing', async ({ page }) => {
     const token = fresh();
     const email = `contact-${token}@visitor.example`;
     await page.goto('/#contact');
@@ -366,9 +449,10 @@ test.describe('waitlist and contact forms', () => {
     await page.getByTestId('contact-submit').click();
 
     await expect(page.getByTestId('contact-success')).toBeVisible({ timeout: 15_000 });
-    await expect
-      .poll(async () => (await mails(token)).length, { timeout: 30_000, intervals: [1_000] })
-      .toBeGreaterThanOrEqual(1);
+    const note = await teamNotification(token);
+    expect(note.To.some((t) => t.Address === env.leadsNotifyEmail)).toBe(true);
+    await new Promise((r) => setTimeout(r, 3_000));
+    expect(await mails(`to:${email}`)).toHaveLength(0);
   });
 
   test('a form without consent is not sent', async ({ page }) => {
@@ -397,13 +481,14 @@ test.describe('waitlist and contact forms', () => {
     const input = trap.locator('input');
     await expect(input).toHaveAttribute('tabindex', '-1');
     await expect(input).toHaveAttribute('autocomplete', 'off');
-    await expect(input).toHaveAttribute('name', 'website');
+    await expect(input).toHaveAttribute('name', 'fax_only');
     await expect(input).not.toBeInViewport();
   });
 
   test('a request that fills the honeypot is answered ok but sends no e-mail', async () => {
     const token = fresh();
     const res = await anon.post('/api/public/waitlist', {
+      headers: { 'x-forwarded-for': ip },
       data: {
         name: `Bot ${token}`,
         email: `bot-${token}@spam.example`,
@@ -412,7 +497,7 @@ test.describe('waitlist and contact forms', () => {
         locale: 'pt-BR',
         consent: true,
         consentVersion: CONSENT_VERSION,
-        website: 'http://spam.example',
+        fax_only: 'http://spam.example',
       },
     });
     expect(res.status()).toBe(200);
@@ -420,6 +505,46 @@ test.describe('waitlist and contact forms', () => {
     // Give the mailer time to prove it stays silent.
     await new Promise((r) => setTimeout(r, 4_000));
     expect(await mails(token)).toHaveLength(0);
+  });
+
+  test('the real API answers 422 with issues that name the field', async () => {
+    const res = await anon.post('/api/public/contact', {
+      headers: { 'x-forwarded-for': ip },
+      data: {
+        name: 'Short Message',
+        email: 'short@visitor.example',
+        message: 'curto',
+        locale: 'pt-BR',
+        consent: true,
+        consentVersion: CONSENT_VERSION,
+      },
+    });
+    expect(res.status()).toBe(422);
+    const body = (await res.json()) as {
+      code: string;
+      issues: { path: string; message: string }[];
+    };
+    expect(body.code).toBe('VALIDATION');
+    expect(body.issues[0]?.path).toBe('message');
+    expect(JSON.stringify(body)).not.toContain('curto');
+  });
+
+  test('a 422 from the real API marks the field it names in the form', async ({ page }) => {
+    // The page's own validation passes; the request is shortened in flight so the API itself
+    // rejects it. No mocked response: the 422 body is the API's.
+    await page.route('**/api/public/contact', async (route) => {
+      const data = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
+      await route.continue({ postData: JSON.stringify({ ...data, message: 'curto' }) });
+    });
+    await page.goto('/#contact');
+    await page.getByTestId('contact-name').fill('Mensagem Curta');
+    await page.getByTestId('contact-email').fill('curta@visitor.example');
+    await page.getByTestId('contact-message').fill('Mensagem longa o bastante para valer.');
+    await page.getByTestId('contact-form').getByTestId('consent').check();
+    await page.getByTestId('contact-submit').click();
+    await expect(page.getByTestId('contact-message')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByTestId('contact-error')).toBeVisible();
+    await expect(page.getByTestId('contact-success')).toHaveCount(0);
   });
 
   test('a 429 from the API shows the "try later" message and keeps the form', async ({ page }) => {
@@ -435,20 +560,6 @@ test.describe('waitlist and contact forms', () => {
     await expect(page.getByTestId('contact-error')).toContainText(/Muitas tentativas/);
     await expect(page.getByTestId('contact-name')).toHaveValue('Muitas Tentativas');
     await expect(page.getByTestId('contact-submit')).toBeEnabled();
-  });
-
-  test('a 422 marks the fields the API names', async ({ page }) => {
-    await page.route('**/api/public/waitlist', (route) =>
-      route.fulfill({ status: 422, json: { code: 'VALIDATION', issues: [{ path: ['email'] }] } }),
-    );
-    await page.goto('/#waitlist');
-    await page.getByTestId('waitlist-name').fill('Ana Souza');
-    await page.getByTestId('waitlist-email').fill('ana@visitor.example');
-    await page.getByTestId('waitlist-business').selectOption('market');
-    await page.getByTestId('waitlist-units').fill('1');
-    await page.getByTestId('waitlist-form').getByTestId('consent').check();
-    await page.getByTestId('waitlist-submit').click();
-    await expect(page.getByTestId('waitlist-email')).toHaveAttribute('aria-invalid', 'true');
   });
 
   test('no double submit: a slow API receives one request', async ({ page }) => {
@@ -467,4 +578,11 @@ test.describe('waitlist and contact forms', () => {
     await expect(page.getByTestId('contact-success')).toBeVisible({ timeout: 10_000 });
     expect(calls).toBe(1);
   });
+});
+
+test('the 3D model is cached as immutable glTF binary', async ({ request: api }) => {
+  const res = await api.get('/models/sentinela-device.v1.glb');
+  expect(res.status()).toBe(200);
+  expect(res.headers()['cache-control']).toBe('public, max-age=31536000, immutable');
+  expect(res.headers()['content-type']).toBe('model/gltf-binary');
 });

@@ -21,6 +21,7 @@ const COLUMNS = [
   'city',
   'message',
   'locale',
+  'confirmedAt',
   'createdAt',
 ] as const;
 

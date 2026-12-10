@@ -7,8 +7,10 @@ import {
   alternatesFor,
   jsonLd,
   robotsRules,
+  SITE_CONTENT_DATE,
   siteOrigin,
   sitePath,
+  siteUpdatedAt,
   sitemapEntries,
 } from '../src/lib/site-seo';
 
@@ -28,6 +30,8 @@ describe('paths and alternates', () => {
     expect(sitePath('home', 'en')).toBe('/en');
     expect(sitePath('privacy', 'pt-BR')).toBe('/privacidade');
     expect(sitePath('privacy', 'en')).toBe('/en/privacy');
+    expect(sitePath('waitlistConfirm', 'pt-BR')).toBe('/lista-de-espera/confirmar');
+    expect(sitePath('waitlistConfirm', 'en')).toBe('/en/waitlist/confirm');
   });
 
   it('declares both languages and x-default (pt-BR) with a self canonical', () => {
@@ -60,6 +64,29 @@ describe('sitemap', () => {
 
   it('never lists the app, the API or the status page', () => {
     for (const u of urls) expect(u).not.toMatch(/dashboard|login|api|status|invite|ack/);
+  });
+
+  it('never lists the one-off confirmation link', () => {
+    for (const u of urls) expect(u).not.toMatch(/confirm|lista-de-espera|waitlist/);
+    for (const p of ['/lista-de-espera/', '/en/waitlist/']) {
+      expect(DISALLOWED_PATHS).toContain(p);
+    }
+  });
+
+  it('uses a fixed lastModified, not the request time', () => {
+    expect(entries.every((e) => e.lastModified instanceof Date)).toBe(true);
+    const a = sitemapEntries('https://sentinela.example');
+    expect(a[0]!.lastModified).toEqual(new Date(SITE_CONTENT_DATE));
+    expect(sitemapEntries('https://sentinela.example')[0]!.lastModified).toEqual(
+      a[0]!.lastModified,
+    );
+    expect(siteUpdatedAt({ SITE_UPDATED_AT: '2027-01-02T00:00:00Z' } as never)).toEqual(
+      new Date('2027-01-02T00:00:00Z'),
+    );
+    expect(siteUpdatedAt({ SITE_UPDATED_AT: 'garbage' } as never)).toEqual(
+      new Date(SITE_CONTENT_DATE),
+    );
+    expect(siteUpdatedAt({} as never)).toEqual(new Date(SITE_CONTENT_DATE));
   });
 
   it('is served by the route handler from WEB_URL', () => {

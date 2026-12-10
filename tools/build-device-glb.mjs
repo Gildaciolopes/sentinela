@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Generates apps/web/public/models/sentinela-device.glb: a CONCEPT model of the Sentinela device
+ * Generates apps/web/public/models/sentinela-device.v1.glb: a CONCEPT model of the Sentinela device
  * (the hardware is not built yet) made of simple, named meshes with PBR materials. The landing
  * page moves the named nodes along their axes for the scroll-driven exploded view; the node
  * names and axes are mirrored in apps/web/src/lib/exploded.ts (keep them in sync).
@@ -217,7 +217,7 @@ scene.add(enclosureBottom, enclosureTop, pcb, probeA, probeB, accelerometer, mic
 const exporter = new GLTFExporter();
 const glb = await exporter.parseAsync(scene, { binary: true });
 
-const out = path.join(root, 'apps/web/public/models/sentinela-device.glb');
+const out = path.join(root, 'apps/web/public/models/sentinela-device.v1.glb');
 mkdirSync(path.dirname(out), { recursive: true });
 writeFileSync(out, Buffer.from(glb));
 console.log(`wrote ${path.relative(root, out)} (${(statSync(out).size / 1024).toFixed(1)} KB)`);
