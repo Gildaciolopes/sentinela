@@ -1,0 +1,15 @@
+# Someone leaves the cold room door open for 9 minutes.
+# Expected: DOOR_OPEN raise at t=360 s (open at 60 s + 5 min), DOOR_OPEN clear at t=600 s.
+device id=sim-door-01 probes=1 door=yes telemetry=30
+temp 0 high=8.0 low=off hyst=1.0 raise=900 clear=60
+door max_open=300
+power delay=30
+fault delay=120
+at 0 temp 0 3.5
+at 0 door closed
+at 0 power mains
+at 60 door open
+ramp 60 600 temp 0 3.5 6.5
+at 600 door closed
+ramp 600 900 temp 0 6.5 3.8
+end 720

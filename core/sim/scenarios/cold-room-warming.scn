@@ -1,0 +1,12 @@
+# The compressor slowly fails: the room drifts from 3.5 to 12 °C over 30 minutes.
+# Expected: TEMP_HIGH raise at about t=2153 s (8 °C crossed near 1253 s + 15 min), no clear.
+device id=sim-warming-01 probes=1 door=yes telemetry=60
+temp 0 high=8.0 low=off hyst=1.0 raise=900 clear=60
+door max_open=300
+power delay=30
+fault delay=120
+at 0 temp 0 3.5
+at 0 door closed
+at 0 power mains
+ramp 300 2100 temp 0 3.5 12.0
+end 2700

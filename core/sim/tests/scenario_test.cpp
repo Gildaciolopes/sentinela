@@ -1,0 +1,249 @@
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+#include "headless.hpp"
+#include "mqtt_link.hpp"
+#include "scenario.hpp"
+#include "sentinela/frame.hpp"
+#include "sentinela/messages.hpp"
+
+using namespace sentinela;
+using namespace sentinela::sim;
+
+namespace {
+
+const char* kHeader =
+    "device id=sim-test-01 probes=2 door=yes telemetry=30\n"
+    "temp 0 high=8.0 low=-2.0 hyst=0.5 raise=600 clear=90\n"
+    "door max_open=120\n"
+    "power delay=15\n"
+    "fault delay=45\n";
+
+Scenario parse_ok(const std::string& body) {
+  Scenario s;
+  std::string err;
+  EXPECT_TRUE(parse_scenario(std::string(kHeader) + body, s, err)) << err;
+  return s;
+}
+
+std::string parse_error(const std::string& text) {
+  Scenario s;
+  std::string err;
+  EXPECT_FALSE(parse_scenario(text, s, err));
+  return err;
+}
+
+}  // namespace
+
+TEST(ScenarioParse, ReadsConfigAndComments) {
+  Scenario s = parse_ok("# a comment\nat 0 temp 0 3.5   # trailing comment\nend 100\n");
+  EXPECT_EQ(s.device_id, "sim-test-01");
+  EXPECT_EQ(s.config.probe_count, 2);
+  EXPECT_TRUE(s.config.has_door);
+  EXPECT_EQ(s.config.telemetry_interval_ms, 30000U);
+  EXPECT_EQ(s.config.temp[0].high, 800);
+  EXPECT_TRUE(s.config.temp[0].low_enabled);
+  EXPECT_EQ(s.config.temp[0].low, -200);
+  EXPECT_EQ(s.config.temp[0].hysteresis, 50);
+  EXPECT_EQ(s.config.temp[0].raise_delay_ms, 600000U);
+  EXPECT_EQ(s.config.temp[0].clear_delay_ms, 90000U);
+  EXPECT_EQ(s.config.door.max_open_ms, 120000U);
+  EXPECT_EQ(s.config.power.loss_delay_ms, 15000U);
+  EXPECT_EQ(s.config.fault_delay_ms, 45000U);
+  EXPECT_EQ(s.end_ms, 100000U);
+}
+
+TEST(ScenarioParse, LowOffDisablesTheLowLimit) {
+  Scenario s = parse_ok("temp 0 low=off\nend 10\n");
+  EXPECT_FALSE(s.config.temp[0].low_enabled);
+}
+
+TEST(ScenarioParse, ErrorsCarryLineNumbers) {
+  EXPECT_EQ(parse_error("device id=sim-a probes=1\nbogus 1\nend 5\n"),
+            "line 2: unknown directive 'bogus'");
+  EXPECT_EQ(parse_error("# c\ntemp 0 high=8\n"), "line 2: 'temp' before the 'device' line");
+  EXPECT_EQ(parse_error("device id=Bad_ID\n"), "line 1: device id must match [a-z0-9-]{3,32}");
+  EXPECT_EQ(parse_error("device id=sim-a probes=9\n"), "line 1: probes must be 1..4");
+  EXPECT_EQ(parse_error("device id=sim-a probes=1\nat 0 temp 3 1.0\nend 5\n"),
+            "line 2: probe index '3' out of range (device has 1 probes)");
+  EXPECT_EQ(parse_error("device id=sim-a probes=1 door=no\nat 5 door open\nend 5\n"),
+            "line 2: device has door=no");
+  EXPECT_EQ(parse_error("device id=sim-a\nat x temp 0 1\nend 5\n"), "line 2: bad time 'x'");
+  EXPECT_EQ(parse_error("device id=sim-a\nramp 10 5 temp 0 1 2\nend 5\n"),
+            "line 2: ramp end must be after its start");
+  EXPECT_EQ(parse_error("device id=sim-a\ntemp 0 high=oops\nend 5\n"),
+            "line 2: bad high limit 'oops'");
+  EXPECT_EQ(parse_error("device id=sim-a\ntemp 0 hyst=0\nend 5\n"), "line 2: bad hysteresis '0'");
+  EXPECT_EQ(parse_error("device id=sim-a\ntemp 0 colour=red\nend 5\n"),
+            "line 2: unknown temp key 'colour'");
+  EXPECT_EQ(parse_error("device id=sim-a\ntemp 0 high=2 low=1 hyst=1\nend 5\n"),
+            "line 2: invalid temperature config (hyst must be > 0 and low < high - 2*hyst)");
+  EXPECT_EQ(parse_error("device id=sim-a\ndoor max=5\nend 5\n"),
+            "line 2: expected: door max_open=SECONDS (positive)");
+  EXPECT_EQ(parse_error("device id=sim-a\n"), "no 'end' line");
+  EXPECT_EQ(parse_error("end 5\n"), "line 1: 'end' before the 'device' line");
+  EXPECT_EQ(parse_error(""), "no 'device' line");
+  EXPECT_EQ(parse_error("device id=sim-a\nend 5\nend 6\n"), "line 3: duplicate 'end' line");
+}
+
+TEST(ScenarioParse, LoadReportsMissingFile) {
+  Scenario s;
+  std::string err;
+  EXPECT_FALSE(load_scenario("/nonexistent/x.scn", s, err));
+  EXPECT_EQ(err, "/nonexistent/x.scn: cannot open file");
+}
+
+TEST(ScenarioReadings, RampInterpolatesThenHolds) {
+  Scenario s = parse_ok("at 0 temp 0 1.0\nramp 100 200 temp 0 2.0 6.0\nend 300\n");
+  EXPECT_EQ(s.readings_at(0).temp_c[0], 100);
+  EXPECT_EQ(s.readings_at(99000).temp_c[0], 100);      // before the ramp: earlier `at`
+  EXPECT_EQ(s.readings_at(100000).temp_c[0], 200);     // ramp start
+  EXPECT_EQ(s.readings_at(125000).temp_c[0], 300);     // 25%
+  EXPECT_EQ(s.readings_at(150000).temp_c[0], 400);     // 50%
+  EXPECT_EQ(s.readings_at(175000).temp_c[0], 500);
+  EXPECT_EQ(s.readings_at(200000).temp_c[0], 600);     // ramp end
+  EXPECT_EQ(s.readings_at(299000).temp_c[0], 600);     // holds B
+}
+
+TEST(ScenarioReadings, LaterStepsOverrideEarlierOnes) {
+  Scenario s = parse_ok(
+      "at 0 temp 0 1.0\nat 50 temp 0 4.0\nat 50 temp 0 5.0\nramp 100 200 temp 0 5.0 7.0\n"
+      "at 150 temp 0 none\nend 300\n");
+  EXPECT_EQ(s.readings_at(60000).temp_c[0], 500);  // same time: the later line wins
+  EXPECT_EQ(s.readings_at(120000).temp_c[0], 540);
+  EXPECT_EQ(s.readings_at(150000).temp_c[0], kNoReading);
+  EXPECT_EQ(s.readings_at(250000).temp_c[0], kNoReading);  // `at` after the ramp end wins
+}
+
+TEST(ScenarioReadings, UnsetProbeHasNoReadingAndDefaults) {
+  Scenario s = parse_ok("at 0 temp 0 3.0\nend 10\n");
+  Readings r = s.readings_at(0);
+  EXPECT_EQ(r.temp_c[1], kNoReading);
+  EXPECT_EQ(r.door, kDoorClosed);
+  EXPECT_EQ(r.power, kPowerMains);
+}
+
+TEST(ScenarioReadings, DoorAndPowerFollowTheirSteps) {
+  Scenario s = parse_ok(
+      "at 10 door open\nat 20 door closed\nat 30 power battery\nat 40 power mains\nend 100\n");
+  EXPECT_EQ(s.readings_at(9000).door, kDoorClosed);
+  EXPECT_EQ(s.readings_at(10000).door, kDoorOpen);
+  EXPECT_EQ(s.readings_at(20000).door, kDoorClosed);
+  EXPECT_EQ(s.readings_at(29000).power, kPowerMains);
+  EXPECT_EQ(s.readings_at(30000).power, kPowerBattery);
+  EXPECT_EQ(s.readings_at(40000).power, kPowerMains);
+}
+
+TEST(ScenarioReadings, NoDoorSensorReportsNone) {
+  Scenario s;
+  std::string err;
+  ASSERT_TRUE(parse_scenario("device id=sim-nodoor door=no\nend 5\n", s, err)) << err;
+  EXPECT_EQ(s.readings_at(0).door, kDoorNone);
+}
+
+TEST(BrokerUrl, Parses) {
+  BrokerAddress a;
+  std::string err;
+  ASSERT_TRUE(parse_broker_url("mqtt://mosquitto:1884", a, err));
+  EXPECT_EQ(a.host, "mosquitto");
+  EXPECT_EQ(a.port, 1884);
+  ASSERT_TRUE(parse_broker_url("mqtt://broker.local", a, err));
+  EXPECT_EQ(a.port, 1883);
+  ASSERT_TRUE(parse_broker_url("localhost:1999", a, err));
+  EXPECT_EQ(a.host, "localhost");
+  EXPECT_FALSE(parse_broker_url("http://x:1", a, err));
+  EXPECT_FALSE(parse_broker_url("mqtt://x:99999", a, err));
+  EXPECT_FALSE(parse_broker_url("mqtt://:1883", a, err));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Headless runs of the shipped scenarios.
+
+namespace {
+
+struct Event {
+  std::uint8_t code;
+  std::uint8_t kind;
+  std::uint8_t channel;
+  std::uint32_t uptime_s;
+};
+
+struct ScenarioRun {
+  std::vector<Event> events;  // first transmission of every event, in event_id order
+  std::size_t telemetry = 0;
+  std::size_t acks = 0;
+};
+
+ScenarioRun run_scenario(const std::string& name) {
+  Scenario s;
+  std::string err;
+  EXPECT_TRUE(load_scenario(std::string(SENTINELA_SCENARIO_DIR) + "/" + name, s, err)) << err;
+  ScenarioRun run;
+  std::uint32_t seen = 0;
+  run_headless(s, 0xC0FFEE, 1700000000U,
+               [&](std::uint32_t, bool to_server, const std::uint8_t* f, std::size_t n) {
+                 Frame fr;
+                 ASSERT_EQ(decode_frame(f, n, fr), FrameStatus::ok);
+                 if (!to_server) {
+                   ++run.acks;
+                   return;
+                 }
+                 if (fr.type == kTypeTelemetry) {
+                   ++run.telemetry;
+                 } else if (fr.type == kTypeAlarmEvent) {
+                   AlarmEvent e;
+                   ASSERT_EQ(decode(fr.payload, fr.len, e), DecodeStatus::ok);
+                   if (e.event_id > seen) {
+                     seen = e.event_id;
+                     run.events.push_back({e.code, e.kind, e.channel, e.uptime_s});
+                   }
+                 }
+               });
+  return run;
+}
+
+void expect_event(const ScenarioRun& run, std::size_t i, AlarmCode code, AlarmKind kind,
+                  std::uint8_t channel, std::uint32_t expected_s) {
+  ASSERT_LT(i, run.events.size());
+  const Event& e = run.events[i];
+  EXPECT_EQ(e.code, static_cast<std::uint8_t>(code)) << "event " << i;
+  EXPECT_EQ(e.kind, static_cast<std::uint8_t>(kind)) << "event " << i;
+  EXPECT_EQ(e.channel, channel) << "event " << i;
+  EXPECT_NEAR(static_cast<double>(e.uptime_s), static_cast<double>(expected_s), 5.0)
+      << "event " << i;
+}
+
+}  // namespace
+
+TEST(Scenarios, NormalRaisesNothing) {
+  ScenarioRun run = run_scenario("normal.scn");
+  EXPECT_TRUE(run.events.empty());
+  EXPECT_GT(run.telemetry, 30U);  // 2400 s at one per 60 s
+  EXPECT_EQ(run.acks, 0U);
+}
+
+TEST(Scenarios, DoorLeftOpen) {
+  ScenarioRun run = run_scenario("door-left-open.scn");
+  ASSERT_EQ(run.events.size(), 2U);
+  expect_event(run, 0, AlarmCode::door_open, AlarmKind::raise, 0, 360);
+  expect_event(run, 1, AlarmCode::door_open, AlarmKind::clear, 0, 600);
+  EXPECT_EQ(run.acks, 2U);
+}
+
+TEST(Scenarios, ColdRoomWarming) {
+  ScenarioRun run = run_scenario("cold-room-warming.scn");
+  ASSERT_EQ(run.events.size(), 1U);
+  expect_event(run, 0, AlarmCode::temp_high, AlarmKind::raise, 0, 2153);
+}
+
+TEST(Scenarios, PowerOutage) {
+  ScenarioRun run = run_scenario("power-outage.scn");
+  ASSERT_EQ(run.events.size(), 4U);
+  expect_event(run, 0, AlarmCode::power_loss, AlarmKind::raise, 0, 150);
+  expect_event(run, 1, AlarmCode::temp_high, AlarmKind::raise, 0, 2820);
+  expect_event(run, 2, AlarmCode::power_loss, AlarmKind::clear, 0, 3120);
+  expect_event(run, 3, AlarmCode::temp_high, AlarmKind::clear, 0, 3820);
+}

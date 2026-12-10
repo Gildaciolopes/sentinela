@@ -22,9 +22,10 @@ diagnoses written by a language model.
 ## Roadmap
 
 **Phase 1: platform, no hardware needed**
-- [ ] C++ core: telemetry protocol, alarm state machines (temperature with hysteresis, door, power),
+- [x] C++ core: telemetry protocol, alarm state machines (temperature with hysteresis, door, power),
       injected clock, host tests with fault injection
-- [ ] Device simulator publishing over MQTT (the core running on the host)
+- [x] Device simulator publishing over MQTT (the core running on the host), scenario results
+      simulated
 - [ ] Multi-tenant accounts: tenants with several sites, one owner per tenant, admins scoped to
       assigned sites, employees as contacts without login (alerts and one-click acknowledgement),
       shared permission matrix, isolation proven by API and Playwright tests
@@ -75,6 +76,7 @@ make up                # build and start the stack, wait until healthy
 
 ```bash
 make lint typecheck test   # static checks and unit tests of every package
+make core                  # C++ core: host build and tests, then GCC in Docker
 make e2e-install           # once: Playwright browser
 make e2e                   # stack checks and browser tests against the running stack
 make down                  # stop (make clean also deletes the database volume)
@@ -101,6 +103,8 @@ docs/              architecture, feasibility, visual identity
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Telemetry protocol](docs/protocol.md) and [alarm state machines](docs/state-machines.md)
+- [Core and device simulator](core/README.md)
 - [Feasibility study: costs, risks, what can be proven without hardware](docs/feasibility.md)
 - [Visual identity](docs/brand.md)
 

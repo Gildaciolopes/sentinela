@@ -8,8 +8,8 @@
   },
   "scripts": {
     "build": "pnpm -r --filter=!e2e build",
-    "lint": "eslint . && prettier --check . --ignore-path .gitignore --ignore-path .prettierignore --ignore-path .git/info/exclude",
-    "format": "prettier --write . --ignore-path .gitignore --ignore-path .prettierignore --ignore-path .git/info/exclude && eslint . --fix",
+    "lint": "eslint apps packages e2e eslint.config.mjs && prettier --check . --ignore-path .gitignore --ignore-path .prettierignore --ignore-path .git/info/exclude",
+    "format": "prettier --write . --ignore-path .gitignore --ignore-path .prettierignore --ignore-path .git/info/exclude && eslint apps packages e2e eslint.config.mjs --fix",
     "typecheck": "pnpm --filter @sentinela/schemas build && pnpm -r typecheck",
     "test": "pnpm --filter @sentinela/schemas build && pnpm -r --filter=!e2e test",
     "e2e": "pnpm --filter e2e test"

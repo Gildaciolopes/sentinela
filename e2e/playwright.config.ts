@@ -20,12 +20,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['stack'],
     },
+    { name: 'simulator', testMatch: /simulator\.spec\.ts/, dependencies: ['stack'] },
     {
       // Stops a dependency on purpose, so it runs after everything else.
       name: 'degraded',
       testMatch: /degraded\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
-      dependencies: ['browser'],
+      dependencies: ['browser', 'simulator'],
     },
   ],
 });
