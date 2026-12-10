@@ -8,3 +8,4 @@ export * from './dashboard.js';
 export * from './device-config.js';
 export * from './reports.js';
 export * from './leads.js';
+export * from './ai.js';
