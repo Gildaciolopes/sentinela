@@ -50,7 +50,9 @@ diagnoses written by a language model.
       [ml/results](ml/results/2026-12-10-dcase2020-pump.md). Recall needs work before relying on it.
 
 **Phase 3: AI diagnosis**
-- [ ] Diagnosis per anomaly event, weekly report, questions about a machine (Claude, in a worker)
+- [x] Diagnosis per anomaly event, weekly report, questions about a machine (Claude, in a worker);
+      tested in CI with hand-authored fixtures. The live evaluation and the measured cost are still to
+      be run.
 
 **Billing (built and tested against the gateway sandbox; live only with customers)**
 - [ ] One subscription per tenant priced by device count (volume tiers) with a per-site breakdown,
