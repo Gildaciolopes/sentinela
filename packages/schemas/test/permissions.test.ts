@@ -87,3 +87,22 @@ describe('accounts schemas', () => {
     ).toBe(true);
   });
 });
+
+describe('devices schemas', () => {
+  it('normalises alarm state filters and caps reading queries', async () => {
+    const { AlarmQuerySchema, ReadingQuerySchema, ClaimDeviceSchema } =
+      await import('../src/index.js');
+    expect(AlarmQuerySchema.parse({ state: 'open' }).state).toBe('OPEN');
+    expect(AlarmQuerySchema.parse({}).limit).toBe(100);
+    expect(ReadingQuerySchema.safeParse({ limit: '5000' }).success).toBe(false);
+    expect(ReadingQuerySchema.parse({ limit: '10' }).limit).toBe(10);
+    expect(
+      ClaimDeviceSchema.safeParse({
+        deviceId: 'Bad Id',
+        claimCode: 'CLAIM-X1',
+        siteId: 's',
+        name: 'n',
+      }).success,
+    ).toBe(false);
+  });
+});

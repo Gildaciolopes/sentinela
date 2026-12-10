@@ -47,7 +47,12 @@ class MqttLink final : public Transport {
   /// Transport: publish one frame (QoS 1). False when not connected or refused.
   bool write(const std::uint8_t* frame, std::size_t len) noexcept override;
 
+  /// Username/password for CONNECT; call before start(). Empty username = anonymous.
+  void set_credentials(std::string username, std::string password);
+
   bool connected() const { return connected_.load(); }
+  /// True once the broker answered CONNACK with bad credentials or "not authorized".
+  bool auth_failed() const { return auth_failed_.load(); }
   const std::string& up_topic() const { return up_topic_; }
 
  private:
@@ -65,6 +70,9 @@ class MqttLink final : public Transport {
   struct mosquitto* mosq_ = nullptr;
   std::atomic<bool> connected_{false};
   std::atomic<bool> stopped_{false};
+  std::atomic<bool> auth_failed_{false};
+  std::string username_;
+  std::string password_;
   std::atomic<int> in_flight_{0};
   bool started_ = false;
 };

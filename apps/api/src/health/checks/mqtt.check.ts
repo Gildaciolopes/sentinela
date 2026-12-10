@@ -16,6 +16,8 @@ export class MqttCheck implements HealthCheck, OnModuleDestroy {
     // One long-lived client; the library reconnects on its own while the broker is down.
     this.client = mqtt.connect(config.mqttUrl, {
       clientId: `sentinela-api-${instanceId}`,
+      username: config.mqttHealthUsername,
+      password: config.mqttHealthPassword,
       reconnectPeriod: 2000,
       connectTimeout: 1500,
       // Detect a dead broker within seconds instead of the 60 s default.

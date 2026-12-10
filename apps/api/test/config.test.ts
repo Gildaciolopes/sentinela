@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '../src/config.js';
+import { loadConfig, loadWorkerConfig } from '../src/config.js';
 
 const valid = {
   DATABASE_URL: 'postgresql://user:secret@localhost:5432/db',
   REDIS_URL: 'redis://localhost:6379',
   MQTT_URL: 'mqtt://localhost:1883',
+  MQTT_ADMIN_USERNAME: 'admin',
+  MQTT_ADMIN_PASSWORD: 'admin-pass',
+  MQTT_HEALTH_USERNAME: 'health',
+  MQTT_HEALTH_PASSWORD: 'health-pass',
   BETTER_AUTH_SECRET: 'test-only-secret-0123456789abcdef-0123456789',
   WEB_URL: 'http://localhost:3000',
   SMTP_HOST: 'localhost',
@@ -18,6 +22,10 @@ describe('loadConfig', () => {
       databaseUrl: valid.DATABASE_URL,
       redisUrl: valid.REDIS_URL,
       mqttUrl: valid.MQTT_URL,
+      mqttAdminUsername: 'admin',
+      mqttAdminPassword: 'admin-pass',
+      mqttHealthUsername: 'health',
+      mqttHealthPassword: 'health-pass',
       betterAuthSecret: valid.BETTER_AUTH_SECRET,
       webUrl: 'http://localhost:3000',
       smtpHost: 'localhost',
@@ -96,5 +104,51 @@ describe('loadConfig', () => {
     const c = loadConfig({ ...valid, SMTP_USER: 'u', SMTP_PASSWORD: 'p', SMTP_SECURE: 'true' });
     expect(c).toMatchObject({ smtpUser: 'u', smtpPassword: 'p', smtpSecure: true });
     expect(loadConfig(valid).smtpUser).toBeUndefined();
+  });
+});
+
+describe('loadWorkerConfig', () => {
+  const worker = {
+    DATABASE_URL: valid.DATABASE_URL,
+    REDIS_URL: valid.REDIS_URL,
+    MQTT_URL: valid.MQTT_URL,
+    MQTT_INGEST_USERNAME: 'ingest',
+    MQTT_INGEST_PASSWORD: 'ingest-pass',
+  };
+
+  it('needs no HTTP-only variables and applies the defaults', () => {
+    expect(loadWorkerConfig(worker)).toEqual({
+      databaseUrl: valid.DATABASE_URL,
+      redisUrl: valid.REDIS_URL,
+      mqttUrl: valid.MQTT_URL,
+      mqttUsername: 'ingest',
+      mqttPassword: 'ingest-pass',
+      queueLimit: 1000,
+      silentAfterS: 600,
+      silentCheckS: 30,
+      production: false,
+    });
+  });
+
+  it('reads the silence limits and the queue limit', () => {
+    const cfg = loadWorkerConfig({
+      ...worker,
+      DEVICE_SILENT_AFTER_S: '90',
+      DEVICE_SILENT_CHECK_S: '5',
+      INGEST_QUEUE_LIMIT: '50',
+    });
+    expect([cfg.silentAfterS, cfg.silentCheckS, cfg.queueLimit]).toEqual([90, 5, 50]);
+  });
+
+  it('names a missing variable without echoing values', () => {
+    const { MQTT_INGEST_PASSWORD: _omit, ...rest } = worker;
+    const attempt = () => loadWorkerConfig(rest);
+    expect(attempt).toThrow(/MQTT_INGEST_PASSWORD/);
+    expect(attempt).not.toThrow(/ingest-pass/);
+  });
+
+  it('the API config requires the broker accounts', () => {
+    const { MQTT_ADMIN_PASSWORD: _a, ...rest } = valid;
+    expect(() => loadConfig(rest)).toThrow(/MQTT_ADMIN_PASSWORD/);
   });
 });

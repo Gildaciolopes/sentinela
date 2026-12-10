@@ -29,11 +29,17 @@ export default defineConfig({
       dependencies: ['stack'],
     },
     {
+      // Needs `make seed` and the sim image. Devices, readings, alarms through the worker.
+      name: 'ingestion',
+      testMatch: /ingestion\.spec\.ts/,
+      dependencies: ['accounts', 'simulator'],
+    },
+    {
       // Stops a dependency on purpose, so it runs after everything else.
       name: 'degraded',
       testMatch: /degraded\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
-      dependencies: ['browser', 'simulator', 'accounts'],
+      dependencies: ['browser', 'simulator', 'accounts', 'ingestion'],
     },
   ],
 });

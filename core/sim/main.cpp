@@ -37,18 +37,24 @@ struct Options {
   bool have_epoch = false;
   std::uint32_t epoch_start = 0;
   std::string device_id;
+  std::string username;  // default: the device id
+  std::string password;  // default: $SENTINELA_SIM_PASSWORD
 };
 
 void usage(std::FILE* out) {
   std::fputs(
       "usage: sentinela-sim --scenario FILE [--broker mqtt://host:port] [--speed N] [--loop]\n"
-      "                     [--epoch-start N] [--device-id ID] [--headless]\n"
+      "                     [--epoch-start N] [--device-id ID] [--username U] [--password P]\n"
+      "                     [--headless]\n"
       "  --scenario FILE    scenario to run (required)\n"
       "  --broker URL       MQTT broker (default mqtt://localhost:1883)\n"
       "  --speed N          simulated seconds per wall second (default 1)\n"
       "  --loop             restart the scenario (new boot id) when it ends\n"
       "  --epoch-start N    Unix seconds at scenario start (default: now)\n"
       "  --device-id ID     overrides the id in the scenario\n"
+      "  --username U       MQTT user name (default: the device id)\n"
+      "  --password P       MQTT password (default: $SENTINELA_SIM_PASSWORD; prefer the variable,\n"
+      "                     a flag is visible in the process list)\n"
       "  --headless         no MQTT: run as fast as possible and print the frames\n",
       out);
 }
@@ -71,6 +77,10 @@ bool parse_args(int argc, char** argv, Options& o, std::string& error) {
       if (!value(o.broker)) return false;
     } else if (a == "--device-id") {
       if (!value(o.device_id)) return false;
+    } else if (a == "--username") {
+      if (!value(o.username)) return false;
+    } else if (a == "--password") {
+      if (!value(o.password)) return false;
     } else if (a == "--speed") {
       if (!value(v)) return false;
       char* end = nullptr;
@@ -206,6 +216,14 @@ int run_mqtt_mode(const Scenario& scenario, const Options& o) {
 
   MqttLink link(scenario.device_id, broker, cb);
   link_ptr = &link;
+  {
+    std::string password = o.password;
+    if (password.empty()) {
+      const char* from_env = std::getenv("SENTINELA_SIM_PASSWORD");
+      if (from_env != nullptr) password = from_env;
+    }
+    link.set_credentials(o.username.empty() ? scenario.device_id : o.username, password);
+  }
   shared.runner = make_runner();
   std::printf("sentinela-sim: SIMULATED device %s, scenario end at %.0f s, speed x%g, broker %s:%d\n",
               scenario.device_id.c_str(), static_cast<double>(scenario.end_ms) / 1000.0, o.speed,
@@ -218,6 +236,14 @@ int run_mqtt_mode(const Scenario& scenario, const Options& o) {
   using Clock = std::chrono::steady_clock;
   Clock::time_point origin = Clock::now();
   while (g_stop == 0) {
+    if (link.auth_failed()) {
+      std::fprintf(stderr,
+                   "sentinela-sim: the broker refused the credentials (not authorized) for user "
+                   "'%s'; check --username/--password or SENTINELA_SIM_PASSWORD\n",
+                   o.username.empty() ? scenario.device_id.c_str() : o.username.c_str());
+      link.shutdown(0);
+      return 1;
+    }
     double wall_s = std::chrono::duration<double>(Clock::now() - origin).count();
     double sim_ms = wall_s * o.speed * 1000.0;
     std::uint32_t end_ms = scenario.end_ms;

@@ -1,7 +1,7 @@
 # apps/api
 
-NestJS API for Sentinela (ESM, Express platform, Prisma on PostgreSQL). Later phases add the BullMQ
-workers, MQTT ingest, alarms and notifications, AI diagnosis (Anthropic SDK in a worker) and PDF
+NestJS API for Sentinela (ESM, Express platform, Prisma on PostgreSQL) and its device ingestion
+worker. Later phases add alarm notifications, AI diagnosis (Anthropic SDK in a worker) and PDF
 reports.
 
 ## What exists now
@@ -19,6 +19,8 @@ reports.
   when they come back (clients reconnect in the background).
 - Accounts and multitenancy (below): sign-in, tenants, sites, users, invitations, employees,
   platform operations, all under `/api`.
+- Device ingestion (below): per-device broker credentials, claim, readings, alarms, the ingestion
+  worker and the silent device alarm.
 - Graceful shutdown on SIGTERM/SIGINT.
 
 ## Accounts and multitenancy
@@ -63,7 +65,8 @@ out. Errors always look like `{ "statusCode": 404, "code": "NOT_FOUND", "message
 
 `PrismaService.client` is the application client. A Prisma client extension runs
 `checkTenantScope(model, operation, args)` before every query; for `Site`, `SiteAssignment`,
-`Employee`, `EmployeeSite`, `Invitation`, `AuditLog` and `User` it throws `TenantScopeError` unless
+`Employee`, `EmployeeSite`, `Invitation`, `AuditLog`, `User`, `Device`, `Reading`, `AlarmEvent` and
+`Alarm` it throws `TenantScopeError` unless
 `where` restricts `tenantId` (top level or inside `AND`), `findUnique` carries `tenantId`, and
 creates carry `tenantId`. Changing a row's `tenantId` is refused. Raw SQL is not covered.
 
@@ -78,6 +81,49 @@ conditional update burns it inside the accepting transaction). The e-mail link i
 `${WEB_URL}/invite?token=...`. Accepting creates the user with a Better Auth credential account
 (the same scrypt hash Better Auth checks at sign-in), the site assignments and an audit row.
 
+## Device ingestion
+
+Design and data flow: `docs/architecture.md` (Device ingestion); wire protocol: `docs/protocol.md`.
+
+| Module     | Routes                                                                                                   |
+| ---------- | -------------------------------------------------------------------------------------------------------- |
+| `devices`  | `GET /api/devices?siteId=`, `GET/PATCH /api/devices/:id`, `POST /api/devices/claim`, `GET /api/devices/:id/readings?from=&to=&limit=` |
+| `alarms`   | `GET /api/alarms?state=open\|closed&siteId=&limit=`, `GET /api/alarms/:id` (with its events)            |
+| `devices`  | `POST /api/platform/devices` (PLATFORM: provisions a device, returns the MQTT password and claim code once) |
+| `sites`    | `GET /api/sites/:id` also lists the site's `devices`                                                     |
+
+Permissions: `device:read`, `device:configure` (rename), `device:claim`, `alarm:read`; provisioning
+needs `tenant:manage`. A device or alarm is reached through its site: another tenant's is `404`, one
+in a site outside an ADMIN's assignments is `403`. Bodies and responses are the zod schemas in
+`packages/schemas/src/devices.ts`.
+
+- **Broker admin** (`BrokerAdminService`): creates, re-keys, disables and deletes device clients
+  through the Mosquitto dynamic security plugin (`$CONTROL/dynamic-security/v1`) as the admin
+  account, one short-lived connection per command, with a timeout. Device clients get the `device`
+  role (ACL `%u`).
+- **Provisioning order**: the broker client first, then the inventory row; if the row fails the
+  broker client is deleted (or at least disabled). Only the SHA-256 of the claim code is stored.
+- **Claim**: constant-time code comparison; unknown id, wrong code and claimed-by-another-tenant are
+  an identical `404`, claimed by the same tenant is `409`; 20 attempts per user per minute.
+- **Worker** (`src/worker.ts`, built to `dist/worker.js`, compose service `worker`, same image):
+  MQTT as the `ingest` account with a persistent session (`clean: false`; the broker sets the client id to the
+  username, so run one worker instance), QoS 1 on `sentinela/v1/d/+/up` and `.../status`.
+  It stores readings, raw alarm events and the open/closed alarm state, acknowledges every valid
+  alarm event on the device's `down` topic, and runs the silent device check as a BullMQ repeatable
+  job. It needs no HTTP, auth or SMTP variables. Counters are logged every minute.
+- **Silent device**: a claimed device not heard from for `DEVICE_SILENT_AFTER_S` gets a
+  `DEVICE_SILENT` alarm; any later message closes it.
+- **Alarm ordering**: events of a boot apply by event id. A clear older than the raise that opened
+  the alarm is ignored; a raise that arrives after its clear is recorded as already closed.
+- **Data**: `Device`, `Reading`, `AlarmEvent` and `Alarm` are tenant-owned (covered by the safety
+  net, composite foreign keys to the site); `ProvisionedDevice` is the platform inventory. The
+  migration adds a partial unique index (one open alarm per device, code and channel) that Prisma
+  cannot express: keep it when creating later migrations with `migrate dev`.
+
+```bash
+node dist/worker.js        # ingestion worker (docker: command of the worker service)
+```
+
 ## Environment
 
 | Variable             | Default                                   | Notes                                                  |
@@ -88,10 +134,20 @@ conditional update burns it inside the accepting transaction). The e-mail link i
 | `MQTT_URL`           | none                                      | e.g. `mqtt://localhost:1883`                           |
 | `BETTER_AUTH_SECRET` | none                                      | at least 32 characters; `openssl rand -base64 48`      |
 | `WEB_URL`            | none                                      | public origin of the web app, e.g. `http://localhost:3000`; the cookie is `Secure` only when it is `https` |
+| `MQTT_ADMIN_USERNAME` / `MQTT_ADMIN_PASSWORD`   | none            | API: broker admin account (manages device clients; also the seed) |
+| `MQTT_HEALTH_USERNAME` / `MQTT_HEALTH_PASSWORD` | none            | API: account of the health check client (`sentinela/health/#`)    |
+| `MQTT_INGEST_USERNAME` / `MQTT_INGEST_PASSWORD` | none            | worker: the `ingest` account                                       |
+| `INGEST_QUEUE_LIMIT` | `1000`                                    | worker: messages held in memory; beyond it the newest are dropped |
+| `DEVICE_SILENT_AFTER_S` | `600`                                  | worker: silence before a `DEVICE_SILENT` alarm         |
+| `DEVICE_SILENT_CHECK_S` | `30`                                   | worker: how often the silent check runs                |
+| `SEED_DEVICE_PASSWORD` | `sentinela-dev-device`                  | seed only: MQTT password of the four simulator devices |
 | `SMTP_HOST`          | none                                      | Mailpit in development and CI                          |
 | `SMTP_PORT`          | none                                      | `1025` for Mailpit                                     |
 | `MAIL_FROM`          | `Sentinela <no-reply@sentinela.local>`    |                                                        |
 | `SEED_PASSWORD`      | `sentinela-dev-password`                  | seed only, development only                            |
+
+The API needs the admin and health accounts; the worker needs `DATABASE_URL`, `REDIS_URL`,
+`MQTT_URL` and the ingest account (`loadWorkerConfig`), and none of the HTTP-only variables.
 
 Invalid or missing values stop the process at startup with a message that names the variables but
 never prints their values. See `.env.example` at the repository root for local defaults.
@@ -118,6 +174,12 @@ DATABASE_URL=postgresql://sentinela:sentinela-dev@localhost:5432/sentinela \
   (ADMIN: Fábrica); two employees per site, one shared by Centro and Jardins.
 - Sorveteria Polar: site Loja Praia, `owner@polar.example` (OWNER), one employee.
 - `platform@sentinela.example` (PLATFORM, no tenant).
+
+- The four simulator devices (`sim-door-01`, `sim-normal-01`, `sim-power-01`, `sim-warming-01`):
+  broker clients with `SEED_DEVICE_PASSWORD` (created, or re-keyed if they exist; needs
+  `MQTT_URL` and the admin account), claim codes `CLAIM-<DEVICE ID IN UPPER CASE>`. door-01 is
+  claimed into Fresh / Padaria Centro, normal-01 into Fresh / Padaria Fábrica, power-01 into Polar /
+  Loja Praia; warming-01 stays unclaimed for the claim test.
 
 All seeded users sign in with `SEED_PASSWORD` (default `sentinela-dev-password`).
 

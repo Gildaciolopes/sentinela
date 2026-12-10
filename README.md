@@ -29,7 +29,8 @@ diagnoses written by a language model.
 - [x] Multi-tenant accounts: tenants with several sites, owners, admins scoped to assigned sites,
       employees as contacts without login, invitations by e-mail, shared permission matrix,
       isolation proven by API and Playwright tests
-- [ ] API: sites, devices, readings, alarms; device claim
+- [x] API: sites, devices, readings, alarms; device claim; per-device broker credentials and ingest
+      worker; silent-device alarm
 - [ ] Alerts: deduplicated e-mail (SMTP; Mailpit in development) and dashboard, one-click
       acknowledgement links for employees
 - [ ] Dashboard (Next.js, Tailwind CSS, shadcn/ui)
@@ -68,6 +69,10 @@ make install           # workspace dependencies
 make up                # build and start the stack, wait until healthy
 make seed              # development tenants and users (never in production)
 ```
+
+Every default password in `.env.example` and in the Compose file is for development only. Never
+reuse them on a machine other people can reach. The broker's `observer` account, which can read every
+device topic, exists only when `ENABLE_MQTT_OBSERVER=1` (set in `.env.example` for development and CI).
 
 The seed creates two tenants: *Panificadora Fresh* (three bakeries; `owner@fresh.example`,
 `admin.centro@fresh.example`, `admin.fabrica@fresh.example`) and *Sorveteria Polar*

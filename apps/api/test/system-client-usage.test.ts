@@ -26,6 +26,8 @@ const SYSTEM_SERVICE_ALLOWED = new Map([
   ['platform/platform.service.ts', 'PLATFORM routes cross tenants by design'],
   ['invitations/invitation-accept.service.ts', 'public token-based lookup and accept'],
   ['invitations/email-registry.ts', 'e-mail uniqueness spans tenants'],
+  ['devices/provisioned-inventory.ts', 'the platform device inventory is not tenant data'],
+  ['ingest/device-directory.ts', 'a device id in an MQTT topic is not tenant-scoped until mapped'],
 ]);
 
 describe('system (unscoped) Prisma client usage', () => {

@@ -1,4 +1,4 @@
-// Sentinela data model (F3a: accounts). Every tenant-owned table carries tenantId and every link
+// Sentinela data model (F3a accounts, F3b device ingestion). Every tenant-owned table carries tenantId and every link
 // between tenant-owned rows is a composite foreign key that includes it, so the database itself
 // rejects a row that points across tenants. The application safety net lives in src/db.
 
@@ -49,6 +49,10 @@ model Site {
   tenant        Tenant           @relation(fields: [tenantId], references: [id])
   assignments   SiteAssignment[]
   employeeSites EmployeeSite[]
+  devices       Device[]
+  readings      Reading[]
+  alarmEvents   AlarmEvent[]
+  alarms        Alarm[]
 
   @@unique([tenantId, id])
   @@index([tenantId])
@@ -202,4 +206,158 @@ model AuditLog {
 
   @@index([tenantId])
   @@index([createdAt])
+}
+
+// --- Devices, readings and alarms (F3b) -------------------------------------------------------
+
+enum AlarmCode {
+  TEMP_HIGH
+  TEMP_LOW
+  PROBE_FAULT
+  DOOR_OPEN
+  POWER_LOSS
+  DEVICE_SILENT
+  /// Raw event of a code this server does not know (newer firmware); kept for inspection only.
+  UNKNOWN
+}
+
+enum AlarmEventKind {
+  RAISE
+  CLEAR
+  /// Raw event with a kind this server does not know.
+  UNKNOWN
+}
+
+enum AlarmState {
+  OPEN
+  CLOSED
+}
+
+enum DoorState {
+  CLOSED
+  OPEN
+}
+
+enum PowerSource {
+  MAINS
+  BATTERY
+}
+
+/// Platform inventory of manufactured devices. NOT tenant-owned: it exists before any tenant
+/// claims the device. Only a hash of the claim code is stored (the MQTT password lives in the broker).
+model ProvisionedDevice {
+  id            String    @id @default(cuid())
+  deviceId      String    @unique
+  claimCodeHash String
+  probeCount    Int
+  hasDoor       Boolean
+  createdAt     DateTime  @default(now())
+  claimedAt     DateTime?
+
+  device Device?
+}
+
+model Device {
+  id            String    @id @default(cuid())
+  tenantId      String
+  siteId        String
+  provisionedId String    @unique
+  /// Denormalized from ProvisionedDevice: ingestion looks devices up by the id in the MQTT topic.
+  deviceId      String    @unique
+  name          String
+  online        Boolean   @default(false)
+  lastSeenAt    DateTime?
+  fwVersion     String?
+  /// u32 from HELLO; BigInt because it exceeds a Postgres int4.
+  bootId        BigInt?
+  createdAt     DateTime  @default(now())
+
+  provisioned ProvisionedDevice @relation(fields: [provisionedId], references: [id], onDelete: Restrict)
+  // (tenantId, siteId) must exist in Site(tenantId, id): a device can never point across tenants.
+  site        Site              @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Restrict)
+  readings    Reading[]
+  alarmEvents AlarmEvent[]
+  alarms      Alarm[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, siteId])
+  @@index([lastSeenAt])
+}
+
+model Reading {
+  id           BigInt      @id @default(autoincrement())
+  tenantId     String
+  siteId       String
+  deviceId     String
+  receivedAt   DateTime    @default(now())
+  /// From the device clock (epoch_s) when it was synced.
+  deviceTime   DateTime?
+  bootId       BigInt
+  counter      BigInt
+  /// Four slots in centi-degrees Celsius; -32768 = no reading (as sent by the device).
+  temps        Int[]
+  door         DoorState?
+  power        PowerSource
+  batteryMv    Int
+  activeAlarms Int
+
+  device Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
+  site   Site   @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([deviceId, bootId, counter])
+  @@index([deviceId, receivedAt])
+  @@index([tenantId])
+}
+
+/// Raw alarm events as received, stored once per (device, boot, event). Server-generated
+/// DEVICE_SILENT events use bootId 0 and a per-device sequence as eventId.
+model AlarmEvent {
+  id         String         @id @default(cuid())
+  tenantId   String
+  siteId     String
+  deviceId   String
+  bootId     BigInt
+  eventId    BigInt
+  code       AlarmCode
+  channel    Int
+  kind       AlarmEventKind
+  value      Float?
+  threshold  Float?
+  deviceTime DateTime?
+  receivedAt DateTime       @default(now())
+  /// Payload of an event this server could not interpret (UNKNOWN code or kind).
+  raw        Bytes?
+
+  device Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
+  site   Site   @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([deviceId, bootId, eventId])
+  @@index([deviceId, code, channel, receivedAt])
+  @@index([tenantId])
+}
+
+/// The state people act on. At most one OPEN row per (deviceId, code, channel): a partial unique
+/// index in the migration (Prisma cannot express it). Acknowledgement fields come in F4.
+model Alarm {
+  id           String     @id @default(cuid())
+  tenantId     String
+  siteId       String
+  deviceId     String
+  code         AlarmCode
+  channel      Int
+  state        AlarmState @default(OPEN)
+  openedAt     DateTime
+  closedAt     DateTime?
+  peakValue    Float?
+  threshold    Float?
+  /// Boot and event id of the raise that opened it (events are ordered by event_id within a boot).
+  openBootId   BigInt
+  openEventId  BigInt
+  closeEventId BigInt?
+
+  device Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
+  site   Site   @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([tenantId, state, openedAt])
+  @@index([deviceId, state])
 }

@@ -9,3 +9,4 @@ allowBuilds:
   '@parcel/watcher': false
   '@prisma/engines': true
   prisma: true
+  msgpackr-extract: false

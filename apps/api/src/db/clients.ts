@@ -23,4 +23,8 @@ export function createAppClient(databaseUrl: string) {
 }
 
 export type AppClient = ReturnType<typeof createAppClient>;
+/** The client handed to an interactive `$transaction` callback of the app client. */
+export type AppTx = Parameters<
+  Extract<Parameters<AppClient['$transaction']>[0], (...args: never[]) => unknown>
+>[0];
 export type { PrismaClient };

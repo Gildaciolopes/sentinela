@@ -5,6 +5,12 @@ const ConfigSchema = z.object({
   DATABASE_URL: z.url(),
   REDIS_URL: z.url(),
   MQTT_URL: z.url(),
+  /** Broker admin account: the API manages device credentials through dynamic security. */
+  MQTT_ADMIN_USERNAME: z.string().min(1),
+  MQTT_ADMIN_PASSWORD: z.string().min(1),
+  /** Account of the API health check client (publishes to sentinela/health/#). */
+  MQTT_HEALTH_USERNAME: z.string().min(1),
+  MQTT_HEALTH_PASSWORD: z.string().min(1),
   /** Signs and encrypts Better Auth data; at least 32 characters, never committed. */
   BETTER_AUTH_SECRET: z.string().min(32),
   /** Public origin of the web app (the web proxies /api to this API), e.g. https://app.example. */
@@ -27,11 +33,19 @@ const ConfigSchema = z.object({
     .transform((v) => v === 'true'),
 });
 
-export interface Config {
-  readonly port: number;
+/** What the database clients need; both the API and the worker config satisfy it. */
+export interface DbConfig {
   readonly databaseUrl: string;
+}
+
+export interface Config extends DbConfig {
+  readonly port: number;
   readonly redisUrl: string;
   readonly mqttUrl: string;
+  readonly mqttAdminUsername: string;
+  readonly mqttAdminPassword: string;
+  readonly mqttHealthUsername: string;
+  readonly mqttHealthPassword: string;
   readonly betterAuthSecret: string;
   /** Origin only (no trailing slash). */
   readonly webUrl: string;
@@ -47,7 +61,7 @@ export interface Config {
 }
 
 /**
- * Reads and validates the environment. Throws a readable error that names the offending
+ * Reads and validates the environment of the HTTP API. Throws a readable error that names the offending
  * variables but never echoes their values (they may carry credentials).
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -73,6 +87,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl: d.DATABASE_URL,
     redisUrl: d.REDIS_URL,
     mqttUrl: d.MQTT_URL,
+    mqttAdminUsername: d.MQTT_ADMIN_USERNAME,
+    mqttAdminPassword: d.MQTT_ADMIN_PASSWORD,
+    mqttHealthUsername: d.MQTT_HEALTH_USERNAME,
+    mqttHealthPassword: d.MQTT_HEALTH_PASSWORD,
     betterAuthSecret: d.BETTER_AUTH_SECRET,
     webUrl: new URL(d.WEB_URL).origin,
     smtpHost: d.SMTP_HOST,
@@ -84,6 +102,57 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(d.SMTP_USER ? { smtpUser: d.SMTP_USER } : {}),
     ...(d.SMTP_PASSWORD ? { smtpPassword: d.SMTP_PASSWORD } : {}),
     smtpSecure: d.SMTP_SECURE,
+  };
+}
+
+function describeIssues(error: z.ZodError): string {
+  const problems = error.issues
+    .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+    .join('; ');
+  return `Invalid configuration: ${problems}`;
+}
+
+const WorkerConfigSchema = z.object({
+  DATABASE_URL: z.url(),
+  REDIS_URL: z.url(),
+  MQTT_URL: z.url(),
+  MQTT_INGEST_USERNAME: z.string().min(1),
+  MQTT_INGEST_PASSWORD: z.string().min(1),
+  /** Messages held in memory while earlier ones are processed; beyond it the newest are dropped. */
+  INGEST_QUEUE_LIMIT: z.coerce.number().int().min(1).max(100_000).default(1000),
+  /** A claimed device silent for this long gets a DEVICE_SILENT alarm. */
+  DEVICE_SILENT_AFTER_S: z.coerce.number().int().min(10).max(604_800).default(600),
+  /** How often the silent check runs. */
+  DEVICE_SILENT_CHECK_S: z.coerce.number().int().min(1).max(3600).default(30),
+  NODE_ENV: z.string().optional(),
+});
+
+/** Configuration of the ingestion worker: no HTTP, auth or SMTP variables. */
+export interface WorkerConfig extends DbConfig {
+  readonly redisUrl: string;
+  readonly mqttUrl: string;
+  readonly mqttUsername: string;
+  readonly mqttPassword: string;
+  readonly queueLimit: number;
+  readonly silentAfterS: number;
+  readonly silentCheckS: number;
+  readonly production: boolean;
+}
+
+export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
+  const parsed = WorkerConfigSchema.safeParse(env);
+  if (!parsed.success) throw new Error(describeIssues(parsed.error));
+  const d = parsed.data;
+  return {
+    databaseUrl: d.DATABASE_URL,
+    redisUrl: d.REDIS_URL,
+    mqttUrl: d.MQTT_URL,
+    mqttUsername: d.MQTT_INGEST_USERNAME,
+    mqttPassword: d.MQTT_INGEST_PASSWORD,
+    queueLimit: d.INGEST_QUEUE_LIMIT,
+    silentAfterS: d.DEVICE_SILENT_AFTER_S,
+    silentCheckS: d.DEVICE_SILENT_CHECK_S,
+    production: d.NODE_ENV === 'production',
   };
 }
 

@@ -149,5 +149,48 @@
     "invalidTitle": "Convite inválido",
     "invalid": "Este convite é inválido, expirou ou já foi usado. Peça um novo ao administrador da conta.",
     "toLogin": "Ir para o login"
+  },
+  "Devices": {
+    "title": "Dispositivos",
+    "none": "Nenhum dispositivo nesta unidade.",
+    "online": "Online",
+    "offline": "Desconectado",
+    "seen": "visto {ago}",
+    "neverSeen": "nunca visto",
+    "door": "Porta",
+    "doorOpen": "aberta",
+    "doorClosed": "fechada",
+    "power": "Energia",
+    "powerMains": "rede",
+    "powerBattery": "bateria",
+    "openAlarms": "{count, plural, =0 {Sem alarmes} one {# alarme aberto} other {# alarmes abertos}}",
+    "claim": "Vincular dispositivo",
+    "deviceId": "ID do dispositivo",
+    "claimCode": "Código de ativação",
+    "deviceName": "Nome",
+    "claimSubmit": "Vincular",
+    "claiming": "Vinculando...",
+    "claimInvalid": "Código ou dispositivo inválido.",
+    "claimDuplicate": "Este dispositivo já está nesta conta.",
+    "claimForbidden": "Você não tem permissão para vincular dispositivos.",
+    "claimGeneric": "Não foi possível vincular agora. Tente novamente.",
+    "count": "{count, plural, one {# dispositivo} other {# dispositivos}}"
+  },
+  "Alarms": {
+    "title": "Alarmes abertos",
+    "none": "Nenhum alarme aberto. Tudo dentro do normal.",
+    "loadError": "Não foi possível carregar os alarmes agora.",
+    "probe": "sonda {n}",
+    "openedAt": "Aberto em",
+    "threshold": "limite",
+    "code": {
+      "TEMP_HIGH": "Temperatura alta",
+      "TEMP_LOW": "Temperatura baixa",
+      "PROBE_FAULT": "Falha na sonda",
+      "DOOR_OPEN": "Porta aberta",
+      "POWER_LOSS": "Queda de energia",
+      "DEVICE_SILENT": "Dispositivo sem sinal"
+    },
+    "count": "{count, plural, =0 {sem alarmes} one {# alarme aberto} other {# alarmes abertos}}"
   }
 }

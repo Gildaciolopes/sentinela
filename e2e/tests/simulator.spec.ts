@@ -7,15 +7,14 @@ import {
   decodeFrame,
   decodeMessage,
   deviceTopics,
-  encodeAck,
   type AlarmEvent,
   type DeviceMessage,
 } from '@sentinela/schemas';
-import { env } from '../support/env';
+import { env, simDevice } from '../support/env';
 
 const composeFile = fileURLToPath(new URL('../../infra/compose.yaml', import.meta.url));
 const envFile = fileURLToPath(new URL('../../.env', import.meta.url));
-const DEVICE_ID = 'sim-door-01';
+const DEVICE_ID = simDevice.deviceId;
 
 /** Runs one scenario in the simulator container and resolves with its exit code. */
 function runScenario(scenario: string, speed: number): Promise<number> {
@@ -43,19 +42,24 @@ function runScenario(scenario: string, speed: number): Promise<number> {
   });
 }
 
-test('the simulator publishes a door-left-open scenario that the server can decode and acknowledge', async () => {
+test('the simulator publishes a door-left-open scenario with its own credentials that an observer can decode', async () => {
   test.setTimeout(120_000);
   const topics = deviceTopics(DEVICE_ID);
-  const client = await mqtt.connectAsync(env.mqttUrl, { connectTimeout: 5_000 });
+  // The observer account is read-only: it cannot acknowledge. The ingest worker (a stack service)
+  // acknowledges and stores; exactly-once storage is asserted through the API elsewhere.
+  const client = await mqtt.connectAsync(env.mqttUrl, {
+    ...env.mqttObserver,
+    connectTimeout: 5_000,
+    reconnectPeriod: 0,
+  });
   const messages: DeviceMessage[] = [];
   const statuses: string[] = [];
-  const stored = new Map<string, AlarmEvent>();
-  let duplicates = 0;
-  let ackSeq = 0;
+  const events = new Map<string, AlarmEvent>();
 
-  client.on('message', (topic, payload) => {
+  client.on('message', (topic, payload, packet) => {
     if (topic === topics.status) {
-      statuses.push(payload.toString());
+      // Skip the retained value left by an earlier run: only this run's transitions count.
+      if (!packet.retain) statuses.push(payload.toString());
       return;
     }
     if (topic !== topics.up) return;
@@ -67,19 +71,13 @@ test('the simulator publishes a door-left-open scenario that the server can deco
     if (!decoded.ok) return;
     const message = decoded.message;
     messages.push(message);
+    // Retries repeat an event until it is acknowledged; keep one per (boot, event).
     if (message.type === 'alarm_event') {
-      // Play the server: store once per (boot, event), acknowledge every copy.
-      const key = `${message.bootId}:${message.eventId}`;
-      if (stored.has(key)) duplicates += 1;
-      else stored.set(key, message);
-      const ack = encodeAck({ bootId: message.bootId, eventId: message.eventId }, ackSeq++ & 0xff);
-      void client.publishAsync(topics.down, Buffer.from(ack), { qos: 1 });
+      events.set(`${message.bootId}:${message.eventId}`, message);
     }
   });
 
   try {
-    // Clear a retained status left by an earlier run, so 'online'/'offline' below come from this one.
-    await client.publishAsync(topics.status, '', { qos: 1, retain: true });
     await client.subscribeAsync([topics.up, topics.status], { qos: 1 });
     // 720 simulated seconds at 60x: about 12 s of wall time.
     const exitCode = await runScenario('door-left-open.scn', 60);
@@ -89,12 +87,12 @@ test('the simulator publishes a door-left-open scenario that the server can deco
     expect(hello, 'HELLO after connecting').toBeDefined();
     expect(messages.filter((m) => m.type === 'telemetry').length).toBeGreaterThan(5);
 
-    const events = [...stored.values()].sort((a, b) => a.eventId - b.eventId);
-    expect(events.map((e) => [e.code, e.kind])).toEqual([
+    const ordered = [...events.values()].sort((a, b) => a.eventId - b.eventId);
+    expect(ordered.map((e) => [e.code, e.kind])).toEqual([
       ['DOOR_OPEN', 'raise'],
       ['DOOR_OPEN', 'clear'],
     ]);
-    const [raise, clear] = events;
+    const [raise, clear] = ordered;
     // Scenario: door opens at 60 s, limit 5 min, closed at 600 s (5 s sampling).
     expect(raise!.uptimeS).toBeGreaterThanOrEqual(355);
     expect(raise!.uptimeS).toBeLessThanOrEqual(370);
@@ -103,11 +101,8 @@ test('the simulator publishes a door-left-open scenario that the server can deco
     expect(clear!.uptimeS).toBeLessThanOrEqual(610);
     expect(raise!.bootId).toBe(hello?.type === 'hello' ? hello.bootId : -1);
 
-    // At 60x the 5 s retry is ~83 ms of wall time, so a copy may cross its ACK; the server side
-    // must store each event once whatever arrives.
-    expect(duplicates).toBeLessThanOrEqual(events.length * 2);
     // This run went online, then published 'offline' when the scenario ended.
-    await expect.poll(() => statuses.filter((x) => x !== '')).toEqual(['online', 'offline']);
+    await expect.poll(() => statuses).toEqual(['online', 'offline']);
   } finally {
     await client.endAsync();
   }

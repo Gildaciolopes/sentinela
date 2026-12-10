@@ -142,6 +142,9 @@ describe('route annotations', () => {
       (await import('../src/employees/employees.controller.js')).EmployeesController,
       (await import('../src/platform/platform.controller.js')).PlatformController,
       (await import('../src/me/me.controller.js')).MeController,
+      (await import('../src/devices/devices.controller.js')).DevicesController,
+      (await import('../src/devices/devices.controller.js')).PlatformDevicesController,
+      (await import('../src/alarms/alarms.controller.js')).AlarmsController,
     ];
     for (const controller of controllers) {
       const handlers = Object.getOwnPropertyNames(controller.prototype).filter(
