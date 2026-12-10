@@ -13,7 +13,7 @@ PostgreSQL.
   - `mqtt`: one long-lived client; latency is a QoS 1 publish to `sentinela/health/<instanceId>`
     awaited until PUBACK.
   - Each check has a 1.5 s timeout and runs in parallel. A failed check reports `state: "down"`,
-    `latencyMs: null` and a short, credential-free `error`.
+    `latencyMs: null` and a coarse `error` reason (`timeout`, `connection refused`, `host not found`, `authentication failed`, `not connected`, `unavailable`); the detail goes to the server log only.
   - HTTP 200 when everything is up, 503 when degraded; the body is the status in both cases.
 - The API starts and serves `/health` even when every dependency is down, and recovers on its own
   when they come back (clients reconnect in the background).
