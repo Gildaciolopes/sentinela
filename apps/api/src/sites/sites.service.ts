@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { CreateSite, Site, SiteDetail, UpdateSite } from '@sentinela/schemas';
+import type { CreateSite, DeviceSummary, Site, SiteDetail, UpdateSite } from '@sentinela/schemas';
 import type { Actor } from '../auth/actor.js';
 import { auditAs, writeAudit } from '../audit/audit.js';
 import { conflict, notFound } from '../common/api-error.js';
 import { PrismaService } from '../db/prisma.service.js';
+import { DevicesService } from '../devices/devices.service.js';
 import { PolicyService } from '../policy/policy.service.js';
 
 interface SiteRow {
@@ -37,6 +38,7 @@ export class SitesService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PolicyService) private readonly policy: PolicyService,
+    @Inject(DevicesService) private readonly devices: DevicesService,
   ) {}
 
   async list(actor: Actor): Promise<Site[]> {
@@ -70,7 +72,7 @@ export class SitesService {
     });
   }
 
-  async get(actor: Actor, id: string): Promise<SiteDetail> {
+  async get(actor: Actor, id: string): Promise<SiteDetail & { devices: DeviceSummary[] }> {
     const site = await this.policy.assertSiteAccess(actor, id);
     const tenantId = tenantOf(actor);
     const links = await this.prisma.client.employeeSite.findMany({
@@ -84,8 +86,10 @@ export class SitesService {
             select: { user: { select: { id: true, name: true, email: true, active: true } } },
           })
         : [];
+    const devices = await this.devices.listForSite(tenantId, site.id);
     return {
       ...toSite(site),
+      devices,
       employees: links.map((l) => l.employee).sort((a, b) => a.name.localeCompare(b.name)),
       admins: admins
         .map((a) => ({ id: a.user.id, name: a.user.name, email: a.user.email }))
@@ -155,6 +159,10 @@ export class SitesService {
         throw conflict(
           'This site is the only one of some employees or admins: reassign them to another site first',
         );
+      }
+      // Devices and their history belong to the site; they are never deleted by accident.
+      if ((await tx.device.count({ where: { tenantId, siteId: site.id } })) > 0) {
+        throw conflict('This site has devices: remove or move them first');
       }
       await tx.site.delete({ where: { id: site.id, tenantId } });
       await writeAudit(

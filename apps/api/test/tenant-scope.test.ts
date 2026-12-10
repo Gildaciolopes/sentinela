@@ -185,16 +185,41 @@ describe('checkTenantScope: other cases', () => {
   it('covers every tenant-owned model', () => {
     expect([...TENANT_MODELS].sort()).toEqual(
       [
+        'Alarm',
+        'AlarmEvent',
         'AuditLog',
+        'Device',
         'Employee',
         'EmployeeSite',
         'Invitation',
+        'Reading',
         'Site',
         'SiteAssignment',
         'User',
       ].sort(),
     );
     for (const model of TENANT_MODELS) bad(model, 'findMany', {});
+  });
+
+  it('guards the device, reading and alarm models like any tenant-owned model', () => {
+    for (const model of ['Device', 'Reading', 'AlarmEvent', 'Alarm']) {
+      bad(model, 'findMany', { where: { siteId: 's1' } });
+      ok(model, 'findMany', { where: { tenantId: T, siteId: 's1' } });
+      bad(model, 'findUnique', { where: { id: 'x' } });
+      bad(model, 'create', { data: { deviceId: 'd1' } });
+      ok(model, 'create', { data: { tenantId: T, deviceId: 'd1' } });
+      bad(model, 'createMany', {
+        data: [{ tenantId: T }, { deviceId: 'd' }],
+        skipDuplicates: true,
+      });
+      ok(model, 'createMany', { data: [{ tenantId: T }], skipDuplicates: true });
+      bad(model, 'updateMany', { where: { id: 'x' }, data: { online: true } });
+      bad(model, 'update', { where: { id: 'x', tenantId: T }, data: { tenantId: 'other' } });
+      bad(model, 'deleteMany', {});
+      bad(model, 'findMany', { where: { OR: [{ tenantId: T }] } });
+    }
+    // the platform inventory is not tenant-owned
+    ok('ProvisionedDevice', 'findMany', {});
   });
 
   it('fails closed on operations it does not know', () => {

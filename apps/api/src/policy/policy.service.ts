@@ -14,6 +14,11 @@ export interface EmployeeScope {
   tenantId: string;
   sites?: { some: { siteId: { in: string[] } } };
 }
+/** Rows that belong to a site (devices, alarms): the tenant, narrowed to an ADMIN's sites. */
+export interface SiteDataScope {
+  tenantId: string;
+  siteId?: { in: string[] };
+}
 export interface UserScope {
   tenantId: string;
 }
@@ -38,6 +43,13 @@ export class PolicyService {
     if (!actor.tenantId || actor.role === 'PLATFORM') return { tenantId: NO_TENANT };
     if (actor.role === 'OWNER') return { tenantId: actor.tenantId };
     return { tenantId: actor.tenantId, sites: { some: { siteId: { in: [...actor.siteIds] } } } };
+  }
+
+  /** Devices, readings and alarms follow their site: same scope as the site list. */
+  scopeSiteData(actor: Actor): SiteDataScope {
+    if (!actor.tenantId || actor.role === 'PLATFORM') return { tenantId: NO_TENANT };
+    if (actor.role === 'OWNER') return { tenantId: actor.tenantId };
+    return { tenantId: actor.tenantId, siteId: { in: [...actor.siteIds] } };
   }
 
   /** Users are managed by the OWNER only; everyone else matches nothing. */
@@ -81,5 +93,20 @@ export class PolicyService {
       throw forbidden('A site is outside your scope');
     }
     return unique;
+  }
+
+  /**
+   * A device of the actor's tenant, or 404 (unknown or other tenant) / 403 (its site is outside
+   * an ADMIN's assignments): device access always goes through the device's site.
+   */
+  async assertDeviceAccess(actor: Actor, deviceId: string) {
+    if (!actor.tenantId || actor.role === 'PLATFORM') throw notFound();
+    const device = await this.prisma.client.device.findFirst({
+      where: { id: deviceId, tenantId: actor.tenantId },
+    });
+    if (!device) throw notFound();
+    if (!this.canReachSite(actor, device.siteId))
+      throw forbidden('This device is outside your scope');
+    return device;
   }
 }

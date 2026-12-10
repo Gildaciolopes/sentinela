@@ -109,7 +109,8 @@ Enforcement, in layers (all implemented in `apps/api`):
    its reach and are covered by review and the isolation tests. A second, unwrapped **system
    client** exists for the few places that cannot know the tenant yet: the Better Auth adapter,
    the session guard (it reads the user to learn the tenant), PLATFORM routes, token-based
-   invitation lookup and acceptance, the cross-tenant e-mail uniqueness check, and the seed. A
+   invitation lookup and acceptance, the cross-tenant e-mail uniqueness check, the device
+   inventory (not tenant data) and the ingestion worker's device lookup, and the seed. A
    test fails the build if any other file imports it.
 5. **Database constraints** back the application up: every link between tenant-owned rows is a
    composite foreign key that includes the tenant (an assignment can never point at another
@@ -151,6 +152,75 @@ production refuses to start with a development secret or an `http` `WEB_URL`.
 
 Devices authenticate to Mosquitto with per-device credentials and ACLs limited to their own topics;
 the server maps device → site → tenant, so a device can never publish into another tenant's data.
+The details are in the next section.
+
+## Device ingestion
+
+```mermaid
+flowchart LR
+    D["device\n(user = device id)"] -- "up / status (QoS 1)" --> M[(Mosquitto\ndynamic security)]
+    M --> W["ingest worker\n(account: ingest)"]
+    W -- "ACK on down" --> M
+    W -- "tenant-scoped writes" --> DB[(PostgreSQL)]
+    J[["BullMQ repeatable job"]] --> W
+    API["api (account: admin,\nhealth)"] -- "createClient ..." --> M
+    API --> DB
+```
+
+**Device credentials.** Each device is a Mosquitto client created through the dynamic security
+plugin (`$CONTROL/dynamic-security/v1`): username = device id, a random 24-byte password, role
+`device`. The role's ACL uses `%u`, so a device may publish only `sentinela/v1/d/<its id>/up` and
+`.../status` and subscribe only to its own `.../down`. Anonymous clients are refused. The API holds
+the broker admin account (used only to manage clients, one short-lived connection per command) and a
+separate health account; the worker holds the `ingest` account that may read every `up` and `status`
+topic and publish every `down` topic. No client sees another device's traffic except the worker.
+
+**Provisioning and claim.** A PLATFORM user provisions a device (`POST /api/platform/devices`): the
+broker client is created first, then the `ProvisionedDevice` inventory row (which is not tenant data
+and holds the SHA-256 of the claim code; if the row cannot be written the broker client is removed
+again). The device id, MQTT password and claim code are returned once and never stored in clear. An
+OWNER, or an ADMIN of the site, claims the device (`POST /api/devices/claim`) with its id and claim
+code into a site of their scope. The inventory lookup is the one deliberate unscoped read; the code
+is compared in constant time, and an unknown id, a wrong code and a device claimed by another
+tenant all answer the same `404`, so the endpoint reveals nothing about the inventory (only a
+device already claimed by the caller's own tenant says `409`). The claim flips `claimedAt` with a
+conditional update inside the transaction that creates the tenant's `Device`, so two simultaneous
+claims cannot both win. Claim attempts are limited to 20 per user per minute.
+
+**Worker.** `node dist/worker.js` (same image as the API, no HTTP) subscribes with QoS 1, a fixed
+client id and a persistent session, so frames published while it restarts are delivered afterwards.
+Frames are decoded with the shared TypeScript codec and handled one at a time:
+
+- Every CRC-valid 24-byte `ALARM_EVENT` is acknowledged, including events of unknown or unclaimed
+  devices, duplicates, and events with a code this version does not know (stored raw for
+  inspection) (protocol rule 7), so a device outbox always drains. For a claimed device the ACK is
+  sent after the event is stored: if the database is down nothing is acknowledged and the device
+  resends, so an outage never loses an alarm event.
+- The device is found by the id in the topic with the system client (the id is not tenant-scoped
+  until it is mapped to a `Device`); every write after that goes through the tenant-scoped client
+  with the device's own `tenantId`, in one transaction per message.
+- `HELLO` stores the firmware version and boot id; `TELEMETRY` stores a `Reading` (unique per
+  device, boot and counter, so duplicates are ignored); the `status` topic sets the online flag.
+  Any valid message updates `lastSeenAt` and closes an open `DEVICE_SILENT` alarm.
+- Alarm events are stored once per `(device, boot, event id)`. A raise opens an `Alarm` unless one
+  is already open for `(device, code, channel)` (a partial unique index guarantees one open alarm);
+  a clear closes it. Events apply in event id order within a boot: a clear older than the raise
+  that opened the alarm is ignored, and a raise that arrives after its own clear is recorded as an
+  alarm that is already closed. The alarm's peak is the reading with the largest magnitude seen at
+  raise or clear.
+- Counters (frames, stored, duplicates, unknown device, bad frame, acks, errors) are logged
+  every minute. Shutdown on SIGTERM finishes the message in flight, then disconnects.
+
+**Silent device alarm.** A BullMQ repeatable job (one scheduler in Redis, every
+`DEVICE_SILENT_CHECK_S` seconds, default 30) opens a `DEVICE_SILENT` alarm for every claimed device
+whose last sign of life (or claim time, if it was never heard) is older than `DEVICE_SILENT_AFTER_S`
+(default 600). The check is repeated under a row lock when the alarm is opened, so a message that
+arrives meanwhile wins. The alarm needs no cooperation from the device; the next message from it
+closes it. Server-generated events use boot id 0 and a per-device sequence.
+
+**Reading the data.** Devices, readings and alarms are tenant-owned rows (composite foreign keys to
+the site, like every other link). They are read through the policy service by their site: another
+tenant's device or alarm is `404`, one in a site outside an ADMIN's assignments is `403`.
 
 ## Billing
 

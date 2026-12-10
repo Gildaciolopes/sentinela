@@ -11,16 +11,22 @@ import {
 } from '@nestjs/common';
 import {
   CreateSiteSchema,
+  DeviceSummarySchema,
   SiteDetailSchema,
   SiteListSchema,
   SiteSchema,
   UpdateSiteSchema,
   type Site,
+  type DeviceSummary,
   type SiteDetail,
 } from '@sentinela/schemas';
+import { z } from 'zod';
 import { type Actor, CurrentActor, RequirePermission } from '../auth/actor.js';
 import { parse } from '../common/parse.js';
 import { SitesService } from './sites.service.js';
+
+/** The site page also lists the site's devices (F3b). */
+const SiteWithDevicesSchema = SiteDetailSchema.extend({ devices: z.array(DeviceSummarySchema) });
 
 @Controller('sites')
 export class SitesController {
@@ -41,8 +47,11 @@ export class SitesController {
 
   @Get(':id')
   @RequirePermission('site:read')
-  async get(@CurrentActor() actor: Actor, @Param('id') id: string): Promise<SiteDetail> {
-    return SiteDetailSchema.parse(await this.sites.get(actor, id));
+  async get(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+  ): Promise<SiteDetail & { devices: DeviceSummary[] }> {
+    return SiteWithDevicesSchema.parse(await this.sites.get(actor, id));
   }
 
   @Patch(':id')

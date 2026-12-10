@@ -1,7 +1,9 @@
 import { Global, Module } from '@nestjs/common';
+import { AlarmsModule } from './alarms/alarms.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CONFIG, loadConfig } from './config.js';
 import { DbModule } from './db/db.module.js';
+import { DevicesModule } from './devices/devices.module.js';
 import { EmployeesModule } from './employees/employees.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
@@ -33,6 +35,8 @@ class ConfigModule {}
     InvitationsModule,
     EmployeesModule,
     PlatformModule,
+    DevicesModule,
+    AlarmsModule,
   ],
 })
 export class AppModule {}

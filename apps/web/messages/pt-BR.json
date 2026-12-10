@@ -154,7 +154,7 @@
     "title": "Dispositivos",
     "none": "Nenhum dispositivo nesta unidade.",
     "online": "Online",
-    "offline": "Sem sinal",
+    "offline": "Desconectado",
     "seen": "visto {ago}",
     "neverSeen": "nunca visto",
     "door": "Porta",

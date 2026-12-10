@@ -1,5 +1,5 @@
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
-import { CONFIG, type Config } from '../config.js';
+import { CONFIG, type DbConfig } from '../config.js';
 import { createAppClient, type AppClient } from './clients.js';
 
 /**
@@ -10,7 +10,7 @@ import { createAppClient, type AppClient } from './clients.js';
 export class PrismaService implements OnModuleDestroy {
   readonly client: AppClient;
 
-  constructor(@Inject(CONFIG) config: Config) {
+  constructor(@Inject(CONFIG) config: DbConfig) {
     this.client = createAppClient(config.databaseUrl);
   }
 

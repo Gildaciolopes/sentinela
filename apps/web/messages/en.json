@@ -154,7 +154,7 @@
     "title": "Devices",
     "none": "No devices at this site.",
     "online": "Online",
-    "offline": "No signal",
+    "offline": "Disconnected",
     "seen": "seen {ago}",
     "neverSeen": "never seen",
     "door": "Door",
