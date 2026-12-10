@@ -4,6 +4,7 @@ import { AlarmWithAckSchema, type AlarmWithAck } from '@sentinela/schemas';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 
+import { DiagnosisPanel } from '@/components/diagnosis-panel';
 import { Button } from '@/components/ui/button';
 import { clientFetch } from '@/lib/client-api';
 import {
@@ -95,6 +96,9 @@ export function AlarmRow({
       ) : canAck && open ? (
         <AckControl alarm={a} onAcked={onAcked} />
       ) : null}
+      <div className="col-span-2">
+        <DiagnosisPanel alarmId={a.id} openedAt={a.openedAt} />
+      </div>
     </li>
   );
 }

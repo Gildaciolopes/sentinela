@@ -84,6 +84,16 @@ export default async function SitePage({
         </DevicesPanel>
       ) : null}
 
+      {canReadReport ? (
+        <Link
+          href={`/dashboard/sites/${encodeURIComponent(site.id)}/reports`}
+          data-testid="weekly-reports-link"
+          className="font-mono text-xs tracking-[0.14em] uppercase underline"
+        >
+          {t('weeklyReports')}
+        </Link>
+      ) : null}
+
       {canReadReport ? <ReportPanel siteId={site.id} today={todayIn(site.timezone)} /> : null}
 
       <Panel title={t('employees')} titleId="employees-title">
