@@ -9,6 +9,7 @@ import { BillingPlatformStore } from './billing-platform.store.js';
 import { BillingService } from './billing.service.js';
 import { HelpService } from './help.service.js';
 import { PricingService } from './pricing.service.js';
+import { RepriceService } from './reprice.service.js';
 import { paymentProviderProviders } from './provider.factory.js';
 import { BillingQueueProducer } from './queue.js';
 import { SupportService } from './support.service.js';
@@ -33,6 +34,7 @@ import { WebhookService } from './webhook.service.js';
     BillingPlatformStore,
     PricingService,
     BillingService,
+    RepriceService,
     HelpService,
     SupportService,
     WebhookService,

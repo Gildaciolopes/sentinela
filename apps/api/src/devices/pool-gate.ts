@@ -7,6 +7,13 @@ export const POOL_FULL = 'POOL_FULL';
 /** The statuses whose pool is the subscription's `quantity` split into site allocations. */
 const SUBSCRIBED: ReadonlySet<string> = new Set(['PENDING', 'ACTIVE', 'OVERDUE']);
 
+/**
+ * Until the first charge is paid (status PENDING) the claimable pool is capped at
+ * `max(pilotDevicePool, PENDING_POOL_FLOOR)`: a quantity that was never paid for must not unlock
+ * an unlimited pool. OVERDUE is not capped (alarms never stop for a customer that has paid).
+ */
+export const PENDING_POOL_FLOOR = 3;
+
 export interface PoolInput {
   /** NONE when the tenant has no subscription row. */
   status: 'NONE' | 'PENDING' | 'ACTIVE' | 'OVERDUE' | 'CANCELED';
@@ -24,7 +31,8 @@ export type PoolDecision = { ok: true } | { ok: false; message: string };
 /**
  * Whether one more device may be claimed in the target site. Pure: the data comes from the
  * caller, which reads it under a tenant row lock. OVERDUE still claims (only a CANCELED tenant
- * loses the paid pool, and then the pilot pool applies).
+ * loses the paid pool, and then the pilot pool applies); PENDING is capped, see
+ * {@link PENDING_POOL_FLOOR}.
  */
 export function poolDecision(i: PoolInput): PoolDecision {
   if (SUBSCRIBED.has(i.status)) {
@@ -37,10 +45,17 @@ export function poolDecision(i: PoolInput): PoolDecision {
             : `${POOL_FULL}: this site's ${i.siteAllocation} allocated devices are all in use. Move a device from another site or increase your plan.`,
       };
     }
-    if (i.claimedTotal >= i.quantity) {
+    const pool =
+      i.status === 'PENDING'
+        ? Math.min(i.quantity, Math.max(i.pilotDevicePool, PENDING_POOL_FLOOR))
+        : i.quantity;
+    if (i.claimedTotal >= pool) {
       return {
         ok: false,
-        message: `${POOL_FULL}: all ${i.quantity} devices of your plan are in use. Increase your plan to add more.`,
+        message:
+          pool < i.quantity
+            ? `${POOL_FULL}: ${pool} devices can be used until your first payment is confirmed. Pay the first invoice to use all ${i.quantity} devices of your plan.`
+            : `${POOL_FULL}: all ${i.quantity} devices of your plan are in use. Increase your plan to add more.`,
       };
     }
     return { ok: true };
@@ -79,7 +94,7 @@ export class PoolGate {
     });
     const sub = await tx.subscription.findFirst({
       where: { tenantId },
-      select: { status: true, quantity: true },
+      select: { status: true, quantity: true, providerSubscriptionId: true },
     });
     const allocation = await tx.siteAllocation.findFirst({
       where: { tenantId, siteId },
@@ -88,7 +103,9 @@ export class PoolGate {
     const claimedInSite = await tx.device.count({ where: { tenantId, siteId } });
     const claimedTotal = await tx.device.count({ where: { tenantId } });
     const decision = poolDecision({
-      status: sub?.status ?? 'NONE',
+      // A reserved row (checkout in flight, no gateway ids yet) is not a subscription: the pilot
+      // pool still applies until the checkout finishes.
+      status: sub && sub.providerSubscriptionId !== null ? sub.status : 'NONE',
       quantity: sub?.quantity ?? 0,
       pilotDevicePool: tenant?.pilotDevicePool ?? 0,
       siteAllocation: allocation?.devices ?? 0,

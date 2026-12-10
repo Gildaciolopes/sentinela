@@ -103,6 +103,7 @@ export class FakeProvider implements PaymentProvider {
         nextDueDate: input.nextDueDate,
         cycle: 'MONTHLY',
         externalReference: input.externalReference,
+        reference: input.reference,
       },
     });
     return { id };

@@ -275,7 +275,8 @@ reais (`value: 49.9`) at the edge only.
   `access_token`, 10 s timeout, typed `ProviderError`, the key is never logged or put in a message)
   and `FakeProvider` (deterministic ids, calls recorded in Redis, used by CI and `make e2e`).
   `BILLING_PROVIDER=fake` is the default; `asaas` must be asked for explicitly (a key alone never
-  selects it) and needs `ASAAS_API_KEY` and `ASAAS_WEBHOOK_TOKEN`. The config refuses the fake in
+  selects it) and needs `ASAAS_API_KEY` and `ASAAS_WEBHOOK_TOKEN` (a placeholder containing `dev-only` or `insecure` is refused in every
+  environment). The config refuses the fake in
   production and a non-sandbox `ASAAS_BASE_URL` unless `ASAAS_ALLOW_PRODUCTION=true`.
 - **Pricing**: `GET /api/public/pricing`, `POST /api/public/quote` (public, 30/min per address),
   `PUT /api/platform/pricing` (PLATFORM, audited, tiers must cover every device count once).
@@ -285,20 +286,35 @@ reais (`value: 49.9`) at the edge only.
   (increase now, decrease next cycle), `PUT /api/billing/allocations` (the request replaces the
   allocations; never calls the gateway), `POST /api/billing/cancel` (the tenant stays ACTIVE).
   `GET /api/billing/notice` returns `{ subscriptionStatus }` to every user of the tenant (no amounts).
-  Quantity, allocations and cancel run under a row lock on the tenant and call the gateway inside the
-  transaction, so a gateway failure changes nothing.
+  The view carries `chargedCents` (what the gateway bills) beside `monthlyCents` (the current price
+  list for the quantity). Checkout, quantity and cancel never call the gateway inside a transaction:
+  they write an intent under the tenant row lock, call the gateway, then settle in a second short
+  locked transaction; a gateway failure changes nothing, and a database failure afterwards is
+  reconciled by the 10-minute sweep (see `docs/architecture.md`, Billing). A second change while one
+  is in flight is a 409. Checkout reserves the row first (a concurrent checkout is a 409 before any
+  gateway call).
+- **Platform billing**: `POST /api/platform/pricing/reprice` (PLATFORM, audited) applies the current
+  price list to every live subscription at the gateway; editing the tiers alone does not, existing
+  subscriptions keep `chargedCents` until their next quantity change. `GET /api/platform/billing/attention`
+  lists subscriptions only a human can settle (an orphaned gateway subscription, a checkout that never
+  finished) and `POST /api/platform/billing/attention/:tenantId/resolve` clears the flag.
 - **Pool**: `POST /api/devices/claim` also needs a free slot in the site's allocation (409 with a
   message starting `POOL_FULL`); with no subscription (or a CANCELED one) the PLATFORM-set
   `pilotDevicePool` (`PUT /api/platform/tenants/:id/pilot-pool`) is the limit. The claim takes the same
-  tenant row lock, so two claims for the last slot cannot both pass.
+  tenant row lock, so two claims for the last slot cannot both pass. Until the first invoice is paid
+  (status PENDING) the pool is `min(quantity, max(pilotDevicePool, 3))`; OVERDUE keeps the full quantity.
+  The billing migration raises `pilotDevicePool` to the devices a tenant without a subscription holds.
 - **Webhook** `POST /api/webhooks/asaas` (public, no `Origin` needed): the `asaas-access-token` header
   is compared in constant time with `ASAAS_WEBHOOK_TOKEN` (wrong, missing or unset: the same 401). The
   event is stored in `BillingEvent` (unique provider event id) before anything else, queued on
   `billing-events` and answered `200 { received: true }`; a duplicate is a 200 and is not applied
   again. The worker (`BillingRuntime`) applies it (`BillingEventProcessor`): invoices are keyed by the
   provider payment id and only move forward, the subscription status follows the invoices, an unknown
-  tenant or event is stored and marked processed. A sweep every 10 minutes turns billing cycles
-  (applies a scheduled decrease: gateway first, then the database) and replays events whose job was lost.
+  tenant or event is stored and marked processed; a payment id owned by another tenant is recorded as
+  `payment_owned_by_other_tenant`. Events are applied under the tenant lock (worker concurrency 1).
+  A sweep every 10 minutes reconciles gateway changes that never settled, flags checkouts that never
+  finished, turns billing cycles (a scheduled decrease: intent, gateway, settle) and replays events
+  whose job was lost.
 - **Help and support**: `POST /api/billing/help` (OWNER, 10/hour, 202 `{ id }`) queues the AI task
   `help` (grounded on `src/ai/help-facts.ts` and the current tiers), `GET /api/billing/help/:id` polls
   it; `POST /api/billing/support` (OWNER or ADMIN) stores a `SupportRequest` and e-mails

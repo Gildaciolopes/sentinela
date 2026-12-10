@@ -66,7 +66,7 @@ export function BillingView({
   const fail = (status: number, code: string) =>
     setError(t(`errors.${billingErrorKey(status, code)}`));
 
-  const firstPayable = sub.invoices.find((i) => i.paymentUrl && isOpen(i));
+  const firstPayable = sub.invoices.find((i) => safePayUrl(i.paymentUrl) && isOpen(i));
 
   return (
     <div data-testid="billing-page" className="grid gap-6">
@@ -104,8 +104,13 @@ export function BillingView({
             <div>
               <dt className="text-muted-foreground">{t('monthly')}</dt>
               <dd data-testid="billing-monthly" className="font-mono text-2xl tabular-nums">
-                {formatBRL(sub.monthlyCents, locale)}
+                {formatBRL(sub.chargedCents ?? sub.monthlyCents, locale)}
               </dd>
+              {sub.chargedCents !== null && sub.chargedCents !== sub.monthlyCents ? (
+                <dd data-testid="billing-new-price" className="mt-1 text-xs text-muted-foreground">
+                  {t('newPrice', { amount: formatBRL(sub.monthlyCents, locale) })}
+                </dd>
+              ) : null}
             </div>
             <div>
               <dt className="text-muted-foreground">{t('nextDue')}</dt>
@@ -156,6 +161,11 @@ export function BillingView({
   );
 }
 
+/** A payment link is only ever followed when it is https (the API filters too; defence in depth). */
+function safePayUrl(url: string | null | undefined): string | null {
+  return url?.startsWith('https://') ? url : null;
+}
+
 function isOpen(invoice: Invoice): boolean {
   return invoice.status === 'PENDING' || invoice.status === 'OVERDUE';
 }
@@ -170,10 +180,10 @@ function PayNotice({ invoice, pending }: { invoice: Invoice | undefined; pending
       style={{ borderRadius: 'var(--radius)' }}
     >
       <p>{pending ? t('pay.pendingText') : t('pay.openText')}</p>
-      {invoice?.paymentUrl ? (
+      {safePayUrl(invoice?.paymentUrl) ? (
         <p>
           <a
-            href={invoice.paymentUrl}
+            href={safePayUrl(invoice?.paymentUrl) ?? undefined}
             target="_blank"
             rel="noopener noreferrer"
             data-testid="billing-pay-link"
@@ -436,9 +446,9 @@ function InvoicesTable({ invoices }: { invoices: Invoice[] }) {
                     : inv.perSite.map((s) => `${s.siteName}: ${s.devices}`).join(' · ')}
                 </td>
                 <td className="px-5 py-3 text-right whitespace-nowrap">
-                  {inv.paymentUrl && isOpen(inv) ? (
+                  {safePayUrl(inv.paymentUrl) && isOpen(inv) ? (
                     <a
-                      href={inv.paymentUrl}
+                      href={safePayUrl(inv.paymentUrl) ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
                       data-testid={`invoice-pay-${inv.id}`}

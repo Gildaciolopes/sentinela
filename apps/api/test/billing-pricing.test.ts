@@ -284,6 +284,37 @@ describe('poolDecision', () => {
     expect(poolDecision({ ...base, status }).ok).toBe(true);
   });
 
+  describe('PENDING, before the first invoice is paid', () => {
+    const pending = { ...base, status: 'PENDING' as const, quantity: 20, siteAllocation: 20 };
+
+    it('is capped at 3 devices when the pilot pool is smaller', () => {
+      expect(poolDecision({ ...pending, claimedTotal: 2 }).ok).toBe(true);
+      const full = poolDecision({ ...pending, claimedTotal: 3 });
+      expect(full.ok).toBe(false);
+      expect(full.ok === false && full.message).toMatch(
+        /3 devices can be used until your first payment/,
+      );
+    });
+
+    it('is capped at the pilot pool when that is larger than 3', () => {
+      expect(poolDecision({ ...pending, pilotDevicePool: 6, claimedTotal: 5 }).ok).toBe(true);
+      expect(poolDecision({ ...pending, pilotDevicePool: 6, claimedTotal: 6 }).ok).toBe(false);
+    });
+
+    it('never exceeds the quantity itself', () => {
+      const small = { ...pending, quantity: 2, siteAllocation: 2 };
+      expect(poolDecision({ ...small, claimedTotal: 1 }).ok).toBe(true);
+      const full = poolDecision({ ...small, claimedTotal: 2 });
+      expect(full.ok === false && full.message).toMatch(/all 2 devices of your plan/);
+    });
+
+    it('ACTIVE and OVERDUE keep the full quantity (alarms never stop for a paying customer)', () => {
+      for (const status of ['ACTIVE', 'OVERDUE'] as const) {
+        expect(poolDecision({ ...pending, status, claimedTotal: 10 }).ok).toBe(true);
+      }
+    });
+  });
+
   it.each(['NONE', 'CANCELED'] as const)(
     '%s uses the pilot pool, no allocation needed',
     (status) => {

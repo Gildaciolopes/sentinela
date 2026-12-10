@@ -29,6 +29,7 @@ import { BillingPlatformStore } from './billing-platform.store.js';
 import { BillingService } from './billing.service.js';
 import { HelpRequestSchema, HelpService, HelpViewSchema, type HelpView } from './help.service.js';
 import { PricingService } from './pricing.service.js';
+import { RepriceService } from './reprice.service.js';
 import { SupportService } from './support.service.js';
 
 export const QUOTES_PER_MINUTE = 30;
@@ -65,7 +66,40 @@ export class PlatformBillingController {
   constructor(
     @Inject(PricingService) private readonly pricing: PricingService,
     @Inject(BillingPlatformStore) private readonly store: BillingPlatformStore,
+    @Inject(RepriceService) private readonly reprice: RepriceService,
   ) {}
+
+  /**
+   * Applies the current price list to every live subscription at the gateway. A tier edit alone
+   * does not: existing subscriptions keep their billed amount until their next quantity change.
+   */
+  @Post('pricing/reprice')
+  @HttpCode(200)
+  @RequirePermission('tenant:manage')
+  async repriceAll(
+    @CurrentActor() actor: Actor,
+  ): Promise<{ repriced: number; skipped: number; failed: number }> {
+    return this.reprice.repriceAll(actor);
+  }
+
+  /** Subscriptions only a human can settle (an orphaned gateway subscription, a stuck checkout). */
+  @Get('billing/attention')
+  @RequirePermission('tenant:manage')
+  async attention() {
+    return { items: await this.store.attention() };
+  }
+
+  /** The flag is cleared once someone has settled it at the gateway. */
+  @Post('billing/attention/:tenantId/resolve')
+  @HttpCode(200)
+  @RequirePermission('tenant:manage')
+  async resolveAttention(
+    @CurrentActor() actor: Actor,
+    @Param('tenantId') tenantId: string,
+  ): Promise<{ resolved: true }> {
+    await this.store.resolveAttention(actor, tenantId);
+    return { resolved: true };
+  }
 
   @Put('pricing')
   @RequirePermission('tenant:manage')

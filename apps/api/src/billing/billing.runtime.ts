@@ -45,8 +45,10 @@ export class BillingRuntime implements OnApplicationBootstrap, OnModuleDestroy {
       async (job) => {
         if (job.name === 'billing-sweep') {
           const r = await this.processor.sweep(new Date());
-          if (r.cycles > 0 || r.replayed > 0) {
-            this.logger.log(`sweep: ${r.cycles} cycle(s) turned, ${r.replayed} event(s) replayed`);
+          if (r.cycles > 0 || r.replayed > 0 || r.reconciled > 0 || r.flagged > 0) {
+            this.logger.log(
+              `sweep: ${r.cycles} cycle(s) turned, ${r.replayed} event(s) replayed, ${r.reconciled} change(s) reconciled, ${r.flagged} flagged`,
+            );
           }
           return;
         }

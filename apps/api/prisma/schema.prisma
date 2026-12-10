@@ -737,19 +737,35 @@ model Subscription {
   status                 SubscriptionStatus @default(PENDING)
   quantity               Int
   scheduledQuantity      Int?
-  providerCustomerId     String
-  providerSubscriptionId String             @unique
+  /// Null while the checkout reserved the row and the gateway has not answered yet.
+  providerCustomerId     String?
+  providerSubscriptionId String?            @unique
   billingType            BillingType        @default(UNDEFINED)
   /// Due date of the current cycle's charge; advanced by the cycle sweep once it has passed.
   nextDueDate            DateTime?          @db.Date
   /// First due date: the day of month the cycle repeats on.
   cycleAnchor            DateTime           @db.Date
+  /// The recurring amount (cents) the gateway last confirmed. What is billed, as opposed to what
+  /// the current price list would say.
+  chargedCents           Int?
+  /// Bumped on every write of a gateway intent or its settlement.
+  version                Int                @default(0)
+  /// A gateway call in flight (kind `quantity`, `cancel`, `cycle` or `reprice`): written before
+  /// the call, cleared after the result is stored. A leftover is reconciled by the sweep.
+  pendingKind            String?
+  pendingTargetQuantity  Int?
+  pendingRequestId       String?
+  pendingAt              DateTime?
+  /// Set when only a human can settle it (an orphaned gateway subscription, a stuck checkout).
+  needsAttention         Boolean            @default(false)
+  attentionReason        String?
   createdAt              DateTime           @default(now())
   updatedAt              DateTime           @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
   @@index([status, nextDueDate])
+  @@index([pendingAt])
 }
 
 /// How many devices of the pool a site may hold. Sum over a tenant <= Subscription.quantity.
@@ -775,8 +791,10 @@ model Invoice {
   status            InvoiceStatus @default(PENDING)
   paymentUrl        String?
   perSite           Json
-  /// Provider time of the newest event applied; an older event never overwrites a newer one.
+  /// Provider time (`dateCreated`) of the newest event applied; an older one never overwrites it.
   lastEventAt       DateTime?
+  /// Our receive time of the newest event applied; orders events that carry no provider time.
+  lastReceivedAt    DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 

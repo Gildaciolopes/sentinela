@@ -270,6 +270,7 @@ test.describe.serial('billing (fake provider)', () => {
       status: 'PENDING',
       quantity: 4,
       monthlyCents: 4 * 4900,
+      chargedCents: 4 * 4900,
       invoices: [],
     });
     expect(v.nextDueDate).toBe(dayFromNow(3));
@@ -440,6 +441,7 @@ test.describe.serial('billing (fake provider)', () => {
       quantity: 6,
       scheduledQuantity: null,
       monthlyCents: 5 * 4900 + 3900,
+      chargedCents: 5 * 4900 + 3900, // the gateway confirmed the new amount
     });
     const calls = await gatewayCalls();
     expect(calls).toHaveLength(1);

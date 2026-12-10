@@ -603,7 +603,8 @@ with two decimals.
 ```
 Tenant ──< Site ──< Device
    │         └── SiteAllocation (devices the site may hold; sum <= Subscription.quantity)
-   ├── Subscription (1:1, absent = NONE): status, quantity, scheduledQuantity, nextDueDate
+   ├── Subscription (1:1, absent = NONE): status, quantity, scheduledQuantity, nextDueDate,
+   │     chargedCents (what the gateway bills), pending* (a gateway change in flight), needsAttention
    │     └──< Invoice (one per provider charge, keyed by the provider payment id; per-site snapshot)
    └── pilotDevicePool (set by PLATFORM; the pool of a tenant with no paid subscription)
 BillingEvent (platform data): every webhook event, unique provider event id, stored before processing
@@ -611,7 +612,11 @@ BillingEvent (platform data): every webhook event, unique provider event id, sto
 
 - **Pool.** A claim needs a free slot in the target site's allocation (`409` with a message starting
   `POOL_FULL`); a tenant with no subscription, or a canceled one, is limited by `pilotDevicePool`
-  instead. Claims, quantity changes, allocation changes and the scheduled decrease all take a row lock
+  instead. **Before the first invoice is paid** (status PENDING) the claimable pool is
+  `min(quantity, max(pilotDevicePool, 3))`: a quantity nobody has paid for does not unlock the whole
+  pool. OVERDUE keeps the full quantity, because alarms never stop for a customer that has paid. The
+  billing migration sets `pilotDevicePool` to the devices a tenant without a subscription already
+  holds, so nobody is blocked by the deploy. Claims, quantity changes, allocation changes and the scheduled decrease all take a row lock
   on the tenant, so two claims for the last slot cannot both pass.
 - **Quantity.** Increasing is immediate (allocations and claims) and updates the gateway amount,
   including the charge already generated and unpaid (`updatePendingPayments`). Decreasing is stored as
@@ -619,11 +624,46 @@ BillingEvent (platform data): every webhook event, unique provider event id, sto
   once the current cycle's due date has passed (gateway first, then the database; allocations are
   trimmed from free slots only, and the quantity never goes below what is claimed by then).
   Reallocating between sites never calls the gateway.
+- **Gateway calls never run inside a database transaction.** A change that must reach the gateway
+  (increase, cancel, scheduled decrease, reprice) has three steps: a short transaction under the
+  tenant lock validates and writes an *intent* (`pendingKind`, target, request id; `version` is
+  bumped); the gateway is called outside any transaction (10 s timeout); a second short locked
+  transaction applies the change if the intent is still ours and stores `chargedCents`, the amount
+  the gateway last confirmed. A gateway failure clears the intent and returns the error. If the
+  database fails after the gateway accepted, the intent stays and the 10-minute sweep *reconciles*
+  it: it writes the amount for the quantity actually stored (or repeats the cancellation), then
+  clears the intent, so the gateway never keeps a value the database does not know. While an
+  intent younger than a minute exists, another change is a `409`. When a claimed device or a
+  concurrent change moves the target during a scheduled decrease, the gateway is put back to the
+  stored quantity at once.
+- **Checkout** reserves first: a `PENDING` row with no provider ids is written under the tenant
+  lock (the unique key per tenant makes a second concurrent checkout a `409` before any gateway
+  call), then the customer and subscription are created (the row id travels in the description),
+  then the ids are written and the allocations are validated again against the devices claimed
+  meanwhile. A refusal releases the reservation; a failed final write cancels the gateway
+  subscription (3 attempts) and, if that fails, flags the row `needsAttention`. The sweep flags a
+  reservation that never finished after 10 minutes. PLATFORM reads the flags at
+  `GET /api/platform/billing/attention` and clears them with
+  `POST /api/platform/billing/attention/:tenantId/resolve` once settled at the gateway. A reserved
+  row is not a subscription for the pool, the notice or the view, and events that race ahead of it
+  are retried by the queue.
+- **Price changes.** Editing the tiers changes the price list, not what existing subscriptions are
+  billed: they keep `chargedCents` until their next quantity change, or until PLATFORM calls
+  `POST /api/platform/pricing/reprice`, which rewrites every PENDING, ACTIVE or OVERDUE subscription
+  at the gateway through the same intent and settle steps (audited). The billing page shows what is
+  billed and, when it differs, the price the current list would give.
 - **Status.** NONE, PENDING (checkout done, nothing paid), ACTIVE, OVERDUE, CANCELED. The status
-  follows the invoices, not the order events arrive in: an invoice only moves forward (a late OVERDUE
-  after RECEIVED changes nothing), paying one charge while another is overdue leaves the account
-  OVERDUE, and an OVERDUE for an older charge does not flip an account that already paid a newer one.
-  A canceled subscription stays canceled (only a new checkout revives it). **Billing never changes the
+  follows the invoices, not the order events arrive in, and is recomputed from all of them after every
+  payment event: OVERDUE when some charge is overdue and no charge due later has been paid; ACTIVE
+  when a charge is paid; PENDING while nothing is paid. An invoice only moves forward (a late OVERDUE
+  after RECEIVED changes nothing); `PAYMENT_RESTORED` is the one way back, from CANCELED to PENDING,
+  and a late deletion cannot undo it. Events are applied under the tenant lock, so parallel workers
+  serialise per tenant (concurrency stays 1 by default). Ordering uses the provider `dateCreated`
+  (read as America/Sao_Paulo time, since the Asaas timestamp has no offset) or, when an event has
+  none, our receive time, each compared only with its own kind. A payment id that already belongs
+  to another tenant is recorded as `payment_owned_by_other_tenant` and never retried. Payment links
+  are kept and shown only when `https`. A gateway message shown to a user is capped at 200
+  characters with long digit runs and URLs removed. A canceled subscription stays canceled (only a new checkout revives it). **Billing never changes the
   tenant's own status**: OVERDUE shows a notice to every user of the tenant, alarms and e-mails keep
   working, and closing an account after cancellation is a PLATFORM decision.
 - **Webhook.** `POST /api/webhooks/asaas` is public and takes no `Origin`; the shared secret in the
@@ -634,8 +674,9 @@ BillingEvent (platform data): every webhook event, unique provider event id, sto
   whose queue job was lost.
 - **Providers.** `BILLING_PROVIDER=fake` (default) is an in-process gateway used by CI and the e2e
   suite, with test-only hooks that play the provider; `asaas` talks to the Asaas sandbox and must be
-  selected explicitly. The configuration refuses the fake in production and any non-sandbox URL
-  without `ASAAS_ALLOW_PRODUCTION=true`.
+  selected explicitly. The configuration refuses the fake in production, any non-sandbox URL
+  without `ASAAS_ALLOW_PRODUCTION=true`, and a placeholder webhook token (`dev-only` or `insecure`)
+  with `asaas` in every environment.
 - **Help.** The checkout assistant is the AI task `help` in the worker (same budget, usage and
   fixtures as the other tasks), grounded on a short product-facts constant and the current tiers; a
   support request is stored and e-mailed to the team.

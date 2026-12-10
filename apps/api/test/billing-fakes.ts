@@ -4,6 +4,8 @@ import type { EventPort } from '../src/billing/event-processor.js';
 import type { StoredEvent, TenantRef } from '../src/billing/billing-platform.store.js';
 import type { PrismaService } from '../src/db/prisma.service.js';
 import { checkTenantScope } from '../src/db/tenant-scope.js';
+import { FakeProvider, MemoryCallRecorder } from '../src/billing/fake.provider.js';
+import type { CreateCustomerInput, CreateSubscriptionInput } from '../src/billing/provider.js';
 
 type Row = Record<string, unknown>;
 
@@ -14,6 +16,23 @@ const UNIQUE: Record<string, string[]> = {
 };
 
 const timeOf = (v: unknown): unknown => (v instanceof Date ? v.getTime() : v);
+
+/** Prisma's `{ increment: n }` on a number column, applied like the database would. */
+function applyData(row: Row, data: Row): void {
+  for (const [key, value] of Object.entries(data)) {
+    if (
+      value !== null &&
+      typeof value === 'object' &&
+      !(value instanceof Date) &&
+      'increment' in value
+    ) {
+      row[key] =
+        ((row[key] as number | undefined) ?? 0) + (value as { increment: number }).increment;
+    } else {
+      row[key] = value;
+    }
+  }
+}
 
 function matches(row: Row, where: Row | undefined): boolean {
   if (!where) return true;
@@ -57,6 +76,10 @@ class Table {
     readonly model: string,
     private readonly defaults: () => Row = () => ({}),
   ) {}
+
+  freshDefaults(): Row {
+    return this.defaults();
+  }
 
   private scope(op: string, args: unknown): void {
     checkTenantScope(this.model, op, args);
@@ -122,18 +145,30 @@ class Table {
       ...this.defaults(),
       ...args.data,
     };
-    for (const key of UNIQUE[this.model] ?? []) {
-      if (this.rows.some((r) => r[key] === row[key])) {
-        return Promise.reject(Object.assign(new Error('unique'), { code: 'P2002' }));
-      }
-    }
+    const clash = this.uniqueClash(row, null);
+    if (clash) return Promise.reject(clash);
     this.rows.push(row);
     return Promise.resolve({ ...row });
   };
+  /** A unique key already taken by another row (nulls never clash, like SQL), as Prisma's P2002. */
+  private uniqueClash(row: Row, self: Row | null): Error | null {
+    for (const key of UNIQUE[this.model] ?? []) {
+      if (row[key] === null || row[key] === undefined) continue;
+      if (this.rows.some((r) => r !== self && r[key] === row[key])) {
+        return Object.assign(new Error(`unique constraint on ${this.model}.${key}`), {
+          code: 'P2002',
+        });
+      }
+    }
+    return null;
+  }
   createMany = (args: { data: Row[] }): Promise<{ count: number }> => {
     this.scope('createMany', args);
     for (const data of args.data) {
-      this.rows.push({ id: `${this.model}_${(this.seq += 1)}`, ...this.defaults(), ...data });
+      const row = { id: `${this.model}_${(this.seq += 1)}`, ...this.defaults(), ...data };
+      const clash = this.uniqueClash(row, null);
+      if (clash) return Promise.reject(clash);
+      this.rows.push(row);
     }
     return Promise.resolve({ count: args.data.length });
   };
@@ -141,13 +176,20 @@ class Table {
     this.scope('update', args);
     const row = this.rows.find((r) => matches(r, args.where));
     if (!row) return Promise.reject(new Error(`fake db: no ${this.model} to update`));
-    Object.assign(row, args.data, { updatedAt: new Date() });
+    const next = { ...row };
+    applyData(next, args.data);
+    const clash = this.uniqueClash(next, row);
+    if (clash) return Promise.reject(clash);
+    Object.assign(row, next, { updatedAt: new Date() });
     return Promise.resolve({ ...row });
   };
   updateMany = (args: { where: Row; data: Row }): Promise<{ count: number }> => {
     this.scope('updateMany', args);
     const hit = this.rows.filter((r) => matches(r, args.where));
-    for (const r of hit) Object.assign(r, args.data, { updatedAt: new Date() });
+    for (const r of hit) {
+      applyData(r, args.data);
+      r['updatedAt'] = new Date();
+    }
     return Promise.resolve({ count: hit.length });
   };
   deleteMany = (args: { where: Row }): Promise<{ count: number }> => {
@@ -163,15 +205,42 @@ export class MemDb {
   private readonly tables = new Map<string, Table>();
   /** Raw lock calls, in order. */
   readonly locks: string[] = [];
+  /** How many transactions are open right now; a gateway call must see 0 (see GuardedProvider). */
+  txOpen = 0;
+  /** Makes the Nth next `$transaction` (1 = the very next) throw before running, like a lost connection. */
+  private failTransactionIn = 0;
+  failNextTransaction(afterN = 1): void {
+    this.failTransactionIn = afterN;
+  }
 
   constructor() {
     for (const [model, defaults] of [
       ['Tenant', () => ({ pilotDevicePool: 0 })],
       ['Site', () => ({})],
       ['Device', () => ({})],
-      ['Subscription', () => ({ scheduledQuantity: null, nextDueDate: null })],
+      [
+        'Subscription',
+        () => ({
+          scheduledQuantity: null,
+          nextDueDate: null,
+          providerCustomerId: null,
+          providerSubscriptionId: null,
+          chargedCents: null,
+          version: 0,
+          pendingKind: null,
+          pendingTargetQuantity: null,
+          pendingRequestId: null,
+          pendingAt: null,
+          needsAttention: false,
+          attentionReason: null,
+          updatedAt: new Date(),
+        }),
+      ],
       ['SiteAllocation', () => ({})],
-      ['Invoice', () => ({ lastEventAt: null, paymentUrl: null, status: 'PENDING' })],
+      [
+        'Invoice',
+        () => ({ lastEventAt: null, lastReceivedAt: null, paymentUrl: null, status: 'PENDING' }),
+      ],
       ['AuditLog', () => ({})],
       ['SupportRequest', () => ({})],
       ['BillingHelp', () => ({ status: 'pending', answer: null })],
@@ -207,14 +276,20 @@ export class MemDb {
       },
       /** Rolls every table back when the callback throws, like a database transaction. */
       $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
+        if (this.failTransactionIn > 0 && (this.failTransactionIn -= 1) === 0) {
+          throw new Error('fake db: connection lost');
+        }
         const snapshot = new Map(
           [...this.tables].map(([name, t]) => [name, structuredClone(t.rows)] as const),
         );
+        this.txOpen += 1;
         try {
           return await fn(this.client);
         } catch (error) {
           for (const [name, rows] of snapshot) this.table(name).rows = rows;
           throw error;
+        } finally {
+          this.txOpen -= 1;
         }
       },
     };
@@ -225,7 +300,14 @@ export class MemDb {
   }
 
   seed(model: string, rows: Row[]): void {
-    this.table(model).rows.push(...rows.map((r, i) => ({ id: `${model}_seed_${i}`, ...r })));
+    const table = this.table(model);
+    table.rows.push(
+      ...rows.map((r, i) => ({
+        id: `${model}_seed_${table.rows.length + i}`,
+        ...table.freshDefaults(),
+        ...r,
+      })),
+    );
   }
   rows(model: string): Row[] {
     return this.table(model).rows;
@@ -359,6 +441,39 @@ export class MemEventStore implements EventPort {
     const byRef = subs.find((s) => s['tenantId'] === ref.externalReference);
     return Promise.resolve(((bySub ?? byRef)?.['tenantId'] as string | undefined) ?? null);
   }
+  paymentOwner(providerPaymentId: string) {
+    const row = this.db.rows('Invoice').find((i) => i['providerPaymentId'] === providerPaymentId);
+    return Promise.resolve((row?.['tenantId'] as string | undefined) ?? null);
+  }
+  tenantsWithPendingIntent() {
+    return Promise.resolve(
+      this.db
+        .rows('Subscription')
+        .filter((s) => s['pendingAt'] != null)
+        .map((s) => s['tenantId'] as string),
+    );
+  }
+  staleReservations(before: Date) {
+    return Promise.resolve(
+      this.db
+        .rows('Subscription')
+        .filter(
+          (s) =>
+            s['status'] === 'PENDING' &&
+            s['providerSubscriptionId'] == null &&
+            s['needsAttention'] !== true &&
+            ((s['updatedAt'] ?? s['createdAt']) as Date) < before,
+        )
+        .map((s) => s['tenantId'] as string),
+    );
+  }
+  flagAttention(tenantId: string, reason: string) {
+    for (const s of this.db.rows('Subscription')) {
+      if (s['tenantId'] === tenantId)
+        Object.assign(s, { needsAttention: true, attentionReason: reason });
+    }
+    return Promise.resolve();
+  }
   tenantsWithPassedDueDate(today: Date) {
     return Promise.resolve(
       this.db
@@ -371,5 +486,39 @@ export class MemEventStore implements EventPort {
         )
         .map((s) => s['tenantId'] as string),
     );
+  }
+}
+
+/**
+ * A gateway that refuses to be called while a database transaction is open: the rule that a
+ * gateway call never holds the tenant lock. Use it as the base of any provider in a billing test.
+ */
+export class GuardedFakeProvider extends FakeProvider {
+  constructor(
+    private readonly guardDb: MemDb,
+    recorder: MemoryCallRecorder = new MemoryCallRecorder(),
+  ) {
+    super(recorder);
+  }
+  protected assertNoTransaction(method: string): void {
+    if (this.guardDb.txOpen > 0) {
+      throw new Error(`gateway ${method} called inside a database transaction`);
+    }
+  }
+  override async createCustomer(i: CreateCustomerInput) {
+    this.assertNoTransaction('createCustomer');
+    return super.createCustomer(i);
+  }
+  override async createSubscription(i: CreateSubscriptionInput) {
+    this.assertNoTransaction('createSubscription');
+    return super.createSubscription(i);
+  }
+  override async updateSubscriptionValue(id: string, cents: number, pending: boolean) {
+    this.assertNoTransaction('updateSubscriptionValue');
+    return super.updateSubscriptionValue(id, cents, pending);
+  }
+  override async cancelSubscription(id: string) {
+    this.assertNoTransaction('cancelSubscription');
+    return super.cancelSubscription(id);
   }
 }

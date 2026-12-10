@@ -66,7 +66,7 @@ export class TestBillingController {
     const sub = await this.prisma.client.subscription.findFirst({
       where: { tenantId: input.tenantId },
     });
-    if (!sub) throw notFound('The tenant has no subscription');
+    if (!sub?.providerSubscriptionId) throw notFound('The tenant has no subscription');
     const providerEventId = input.eventId ?? `evt_fake_${randomBytes(8).toString('hex')}`;
     const payload = fakeWebhookPayload({
       eventId: providerEventId,

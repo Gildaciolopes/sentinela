@@ -758,6 +758,7 @@
     "saving": "Salvando...",
     "summary": "Assinatura",
     "devicesInPool": "Aparelhos no plano",
+    "newPrice": "A nova tabela de preços vale para este plano a partir da próxima alteração: {amount} por mês",
     "monthly": "Valor mensal",
     "nextDue": "Próximo vencimento",
     "status": {

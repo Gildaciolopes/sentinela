@@ -116,7 +116,10 @@ export const SubscriptionViewSchema = z.object({
   quantity: z.number().int().min(0),
   scheduledQuantity: z.number().int().nullable(),
   claimedDevices: z.number().int().min(0),
+  /** The monthly amount at the CURRENT price list for `quantity`. */
   monthlyCents: z.number().int().min(0),
+  /** What the gateway bills now (last confirmed); differs from `monthlyCents` after a price edit. */
+  chargedCents: z.number().int().min(0).nullable().default(null),
   nextDueDate: z.iso.date().nullable(),
   allocations: z.array(
     z.object({

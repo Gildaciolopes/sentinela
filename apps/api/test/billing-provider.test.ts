@@ -10,9 +10,14 @@ import {
   fakeWebhookPayload,
   MemoryCallRecorder,
 } from '../src/billing/fake.provider.js';
-import { toHttpError } from '../src/billing/provider-errors.js';
+import { sanitizeProviderMessage, toHttpError } from '../src/billing/provider-errors.js';
 import { createPaymentProvider } from '../src/billing/provider.factory.js';
-import { centsToReais, ProviderError, reaisToCents } from '../src/billing/provider.js';
+import {
+  centsToReais,
+  httpsUrlOrNull,
+  ProviderError,
+  reaisToCents,
+} from '../src/billing/provider.js';
 
 const KEY = 'sk-test-secret-key-do-not-log-1234567890';
 
@@ -108,6 +113,7 @@ describe('AsaasProvider request shapes', () => {
       nextDueDate: '2026-12-13',
       description: 'Sentinela, 8 dispositivos',
       externalReference: 'tenant-1',
+      reference: 'row_1',
     });
     expect(out).toEqual({ id: 'sub_9' });
     expect(calls[0]).toMatchObject({
@@ -119,7 +125,7 @@ describe('AsaasProvider request shapes', () => {
         value: 362,
         nextDueDate: '2026-12-13',
         cycle: 'MONTHLY',
-        description: 'Sentinela, 8 dispositivos',
+        description: 'Sentinela, 8 dispositivos (ref row_1)',
         externalReference: 'tenant-1',
       },
     });
@@ -134,6 +140,7 @@ describe('AsaasProvider request shapes', () => {
       nextDueDate: '2026-12-13',
       description: 'd',
       externalReference: 't',
+      reference: 'r',
     });
     expect((calls[0]?.body as { value: number }).value).toBe(49.9);
   });
@@ -296,6 +303,7 @@ describe('FakeProvider', () => {
       nextDueDate: '2026-12-13',
       description: 'd',
       externalReference: 'tenant-1',
+      reference: 'row_1',
     });
     expect(c.id).toBe('cus_fake_tenant-1');
     expect(s.id).toBe('sub_fake_tenant-1');
@@ -450,6 +458,24 @@ describe('billing configuration', () => {
     ).toBe('dev-only-insecure-webhook-token');
   });
 
+  it('refuses a placeholder webhook token with asaas in EVERY environment, sandbox included', () => {
+    for (const env of [{}, { NODE_ENV: 'development' }, { NODE_ENV: 'test' }]) {
+      expect(() =>
+        loadBillingConfig({
+          ...asaasEnv,
+          ...env,
+          ASAAS_WEBHOOK_TOKEN: 'dev-only-insecure-asaas-webhook-token',
+        }),
+      ).toThrow(/placeholder/);
+    }
+    expect(() =>
+      loadBillingConfig({ ...asaasEnv, ASAAS_WEBHOOK_TOKEN: 'my-INSECURE-token-0123456789' }),
+    ).toThrow(/placeholder/);
+    expect(() =>
+      loadBillingConfig({ ...asaasEnv, ASAAS_WEBHOOK_TOKEN: 'a-dev-only-token-0123456789' }),
+    ).toThrow(/placeholder/);
+  });
+
   it('a short webhook token is refused', () => {
     expect(() => loadBillingConfig({ ...asaasEnv, ASAAS_WEBHOOK_TOKEN: 'short' })).toThrow(
       /ASAAS_WEBHOOK_TOKEN/,
@@ -464,5 +490,55 @@ describe('billing configuration', () => {
         production: false,
       }),
     ).toThrow(/ASAAS_API_KEY/);
+  });
+});
+
+describe('what a user sees of a gateway refusal', () => {
+  it('caps at 200 characters', () => {
+    expect(sanitizeProviderMessage('x'.repeat(500))).toHaveLength(200);
+  });
+
+  it('drops long digit runs (CPF, CNPJ, card, also written with separators) and URLs', () => {
+    expect(sanitizeProviderMessage('CPF 12345678901 invalido')).not.toMatch(/\d{8}/);
+    expect(sanitizeProviderMessage('CPF 123.456.789-01 invalido')).not.toMatch(/789/);
+    expect(sanitizeProviderMessage('CNPJ 12.345.678/0001-99 invalido')).not.toMatch(/0001/);
+    expect(sanitizeProviderMessage('cartao 4111 1111 1111 1111 recusado')).not.toMatch(/4111/);
+    const withUrl = sanitizeProviderMessage('veja https://evil.example/x?a=1 e www.evil.test/y ok');
+    expect(withUrl).not.toMatch(/evil/);
+    expect(withUrl).toContain('ok');
+  });
+
+  it('keeps short numbers and plain sentences', () => {
+    expect(sanitizeProviderMessage('O valor minimo e 5 reais')).toBe('O valor minimo e 5 reais');
+  });
+
+  it('falls back to a generic sentence when nothing is left', () => {
+    expect(sanitizeProviderMessage('https://evil.example')).toMatch(/refused the data/);
+    expect(sanitizeProviderMessage(undefined)).toMatch(/refused the data/);
+  });
+
+  it('the 422 carries the sanitised text only', () => {
+    const e = toHttpError(
+      new ProviderError('x', 400, ['CPF 12345678901 invalido https://a.test/b']),
+    ) as { getResponse(): { message: string } };
+    expect(JSON.stringify(e.getResponse())).not.toMatch(/12345678901|a\.test/);
+  });
+});
+
+describe('payment URLs', () => {
+  it('only https passes', () => {
+    expect(httpsUrlOrNull('https://pay.test/i/1')).toBe('https://pay.test/i/1');
+    expect(httpsUrlOrNull('http://pay.test/i/1')).toBeNull();
+    expect(httpsUrlOrNull('javascript:alert(1)')).toBeNull();
+    expect(httpsUrlOrNull('//pay.test/i')).toBeNull();
+    expect(httpsUrlOrNull('not a url')).toBeNull();
+    expect(httpsUrlOrNull(null)).toBeNull();
+  });
+
+  it('the Asaas adapter drops a non-https invoiceUrl', async () => {
+    const { provider } = asaas(() => ({ status: 200, body: { invoiceUrl: 'http://x.test/i' } }));
+    expect(await provider.getPaymentUrl('pay_1')).toBeNull();
+    const ok = asaas(() => ({ status: 200, body: { invoiceUrl: 'https://x.test/i' } }));
+    expect(await ok.provider.getPaymentUrl('pay_1')).toBe('https://x.test/i');
   });
 });

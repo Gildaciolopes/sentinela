@@ -23,6 +23,11 @@ export interface CreateSubscriptionInput {
   description: string;
   /** Our tenant id: charges and webhooks carry it back. */
   externalReference: string;
+  /**
+   * Our subscription row id, written into the gateway's description so an orphaned gateway
+   * subscription (created, but our write failed) can be traced back to its reservation.
+   */
+  reference: string;
 }
 
 export interface PaymentProvider {
@@ -64,4 +69,14 @@ export function centsToReais(cents: number): number {
 /** A gateway amount in reais to integer cents (rounded: `49.9` is 4990 cents). */
 export function reaisToCents(reais: number): number {
   return Math.round(reais * 100);
+}
+
+/** A provider URL we store or show: only `https:`; anything else (or unparsable) is null. */
+export function httpsUrlOrNull(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 2000) return null;
+  try {
+    return new URL(value).protocol === 'https:' ? value : null;
+  } catch {
+    return null;
+  }
 }

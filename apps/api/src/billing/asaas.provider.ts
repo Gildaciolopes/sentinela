@@ -1,5 +1,6 @@
 import {
   centsToReais,
+  httpsUrlOrNull,
   ProviderError,
   type CreateCustomerInput,
   type CreateSubscriptionInput,
@@ -62,7 +63,7 @@ export class AsaasProvider implements PaymentProvider {
       value: centsToReais(input.valueCents),
       nextDueDate: input.nextDueDate,
       cycle: 'MONTHLY',
-      description: input.description,
+      description: `${input.description} (ref ${input.reference})`,
       externalReference: input.externalReference,
     });
     return { id: idOf(body, 'subscription') };
@@ -86,7 +87,7 @@ export class AsaasProvider implements PaymentProvider {
   async getPaymentUrl(paymentId: string): Promise<string | null> {
     const body = await this.request('GET', `/payments/${encodeURIComponent(paymentId)}`);
     const url = (body as { invoiceUrl?: unknown }).invoiceUrl;
-    return typeof url === 'string' && url.length > 0 ? url : null;
+    return httpsUrlOrNull(url);
   }
 
   private async request(method: string, path: string, payload?: unknown): Promise<unknown> {

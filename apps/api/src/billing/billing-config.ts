@@ -40,7 +40,8 @@ export function isSandboxUrl(url: string): boolean {
 /**
  * Reads the billing variables and refuses unsafe combinations, naming the variable and never its
  * value:
- * - `asaas` needs ASAAS_API_KEY and ASAAS_WEBHOOK_TOKEN;
+ * - `asaas` needs ASAAS_API_KEY and ASAAS_WEBHOOK_TOKEN, and refuses a placeholder token (one
+ *   containing `dev-only` or `insecure`) in every environment, the sandbox included;
  * - the fake provider is refused in production (it would "charge" nobody);
  * - a base URL other than the Asaas sandbox needs ASAAS_ALLOW_PRODUCTION=true, and must be https.
  */
@@ -63,6 +64,9 @@ export function loadBillingConfig(env: NodeJS.ProcessEnv): BillingConfig {
     if (!d.ASAAS_WEBHOOK_TOKEN) {
       problems.push('ASAAS_WEBHOOK_TOKEN: required when BILLING_PROVIDER is asaas');
     }
+    if (d.ASAAS_WEBHOOK_TOKEN && /dev-only|insecure/i.test(d.ASAAS_WEBHOOK_TOKEN)) {
+      problems.push('ASAAS_WEBHOOK_TOKEN: looks like a development placeholder');
+    }
     if (!isSandboxUrl(baseUrl)) {
       if (d.ASAAS_ALLOW_PRODUCTION !== 'true') {
         problems.push(
@@ -75,9 +79,6 @@ export function loadBillingConfig(env: NodeJS.ProcessEnv): BillingConfig {
   if (production) {
     if (provider === 'fake') {
       problems.push('BILLING_PROVIDER: the fake provider is refused in production');
-    }
-    if (d.ASAAS_WEBHOOK_TOKEN && /dev-only|insecure/i.test(d.ASAAS_WEBHOOK_TOKEN)) {
-      problems.push('ASAAS_WEBHOOK_TOKEN: looks like a development placeholder');
     }
   }
   if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);

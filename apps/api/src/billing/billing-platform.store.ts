@@ -134,6 +134,118 @@ export class BillingPlatformStore {
     return rows.map((r) => r.tenantId);
   }
 
+  /** The tenant that already owns a provider payment id, if any (ids are unique across tenants). */
+  async paymentOwner(providerPaymentId: string): Promise<string | null> {
+    const row = await this.system.client.invoice.findUnique({
+      where: { providerPaymentId },
+      select: { tenantId: true },
+    });
+    return row?.tenantId ?? null;
+  }
+
+  /** Tenants with a gateway change in flight or left unsettled (the sweep reconciles them). */
+  async tenantsWithPendingIntent(limit = 200): Promise<string[]> {
+    const rows = await this.system.client.subscription.findMany({
+      where: { pendingAt: { not: null } },
+      orderBy: { pendingAt: 'asc' },
+      take: limit,
+      select: { tenantId: true },
+    });
+    return rows.map((r) => r.tenantId);
+  }
+
+  /** Checkouts that reserved a row before `before` and never wrote the gateway ids. */
+  async staleReservations(before: Date, limit = 200): Promise<string[]> {
+    const rows = await this.system.client.subscription.findMany({
+      where: {
+        status: 'PENDING',
+        providerSubscriptionId: null,
+        needsAttention: false,
+        updatedAt: { lt: before },
+      },
+      take: limit,
+      select: { tenantId: true },
+    });
+    return rows.map((r) => r.tenantId);
+  }
+
+  /** Marks a subscription that only a human can settle. PLATFORM reads them with {@link attention}. */
+  async flagAttention(tenantId: string, reason: string): Promise<void> {
+    await this.system.client.subscription.updateMany({
+      where: { tenantId },
+      data: { needsAttention: true, attentionReason: reason },
+    });
+  }
+
+  /** PLATFORM: subscriptions flagged for a human, oldest first. No personal data. */
+  async attention(): Promise<
+    { tenantId: string; reason: string | null; status: string; since: string }[]
+  > {
+    const rows = await this.system.client.subscription.findMany({
+      where: { needsAttention: true },
+      orderBy: { updatedAt: 'asc' },
+      take: 200,
+      select: { tenantId: true, attentionReason: true, status: true, updatedAt: true },
+    });
+    return rows.map((r) => ({
+      tenantId: r.tenantId,
+      reason: r.attentionReason,
+      status: r.status,
+      since: r.updatedAt.toISOString(),
+    }));
+  }
+
+  /** PLATFORM: clears the flag once a human settled it at the gateway. Audited. */
+  async resolveAttention(actor: Actor, tenantId: string): Promise<void> {
+    await this.system.client.$transaction(async (tx) => {
+      const sub = await tx.subscription.findFirst({ where: { tenantId, needsAttention: true } });
+      if (!sub) throw notFound();
+      await tx.subscription.update({
+        where: { id: sub.id },
+        data: { needsAttention: false, attentionReason: null },
+      });
+      await writeAudit(tx, {
+        ...auditAs(actor, {
+          action: 'billing.attention-resolved',
+          entityType: 'Subscription',
+          entityId: sub.id,
+          data: { reason: sub.attentionReason },
+        }),
+        tenantId,
+      });
+    });
+  }
+
+  /** PLATFORM: one audit row for a reprice run (the per-tenant rows are written when each settles). */
+  async auditReprice(
+    actor: Actor,
+    counts: { repriced: number; skipped: number; failed: number },
+  ): Promise<void> {
+    await writeAudit(
+      this.system.client,
+      auditAs(actor, {
+        action: 'pricing.reprice',
+        entityType: 'Plan',
+        entityId: DEFAULT_PLAN_CODE,
+        data: counts,
+      }),
+    );
+  }
+
+  /** Subscriptions whose gateway amount a reprice has to rewrite. */
+  async repriceCandidates(limit = 1000): Promise<string[]> {
+    const rows = await this.system.client.subscription.findMany({
+      where: {
+        status: { in: ['PENDING', 'ACTIVE', 'OVERDUE'] },
+        providerSubscriptionId: { not: null },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: limit,
+      select: { tenantId: true },
+    });
+    return rows.map((r) => r.tenantId);
+  }
+
   /** PLATFORM: replaces the tiers of the default plan, audited with the old and new tier count. */
   async replacePricing(actor: Actor, pricing: Pricing): Promise<void> {
     await this.system.client.$transaction(async (tx) => {

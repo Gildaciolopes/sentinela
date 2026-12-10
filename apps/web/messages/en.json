@@ -758,6 +758,7 @@
     "saving": "Saving...",
     "summary": "Subscription",
     "devicesInPool": "Devices in the plan",
+    "newPrice": "The new price list applies to this plan from its next change: {amount} per month",
     "monthly": "Monthly price",
     "nextDue": "Next due date",
     "status": {
