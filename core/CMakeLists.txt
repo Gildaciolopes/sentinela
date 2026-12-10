@@ -104,6 +104,12 @@ if(SENTINELA_BUILD_SIM)
   endif()
 
   if(_sentinela_mosquitto_found)
+    # mosquitto >= 2.1 headers include <cjson/cJSON.h> without exporting its include path
+    # (Homebrew); add it when cJSON is installed separately.
+    find_path(SENTINELA_CJSON_INCLUDE_DIR cjson/cJSON.h PATHS /opt/homebrew/include /usr/local/include)
+    if(SENTINELA_CJSON_INCLUDE_DIR)
+      target_include_directories(sentinela_mosquitto SYSTEM INTERFACE ${SENTINELA_CJSON_INCLUDE_DIR})
+    endif()
     message(STATUS "libmosquitto found: building the simulator (sentinela-sim)")
     find_package(Threads REQUIRED)
     add_subdirectory(sim)
