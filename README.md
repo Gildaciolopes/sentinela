@@ -44,8 +44,10 @@ diagnoses written by a language model.
       dashboard)
 
 **Phase 2: compressor health**
-- [ ] Anomaly detector in the core (per-machine baseline), evaluated in CI on public machine-sound
-      recordings and synthetic faults, with published precision/recall
+- [x] Anomaly detector in the core (per-machine baseline), synthetic faults evaluated in CI, public
+      machine-sound recordings evaluated on demand with published results. First run (DCASE 2020 pump,
+      2026-12-10): ROC AUC 0.71, precision 0.86, recall 0.09 at the device threshold; see
+      [ml/results](ml/results/2026-12-10-dcase2020-pump.md). Recall needs work before relying on it.
 
 **Phase 3: AI diagnosis**
 - [ ] Diagnosis per anomaly event, weekly report, questions about a machine (Claude, in a worker)
