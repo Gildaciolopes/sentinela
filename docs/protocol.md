@@ -117,18 +117,24 @@ Alarm events are at-least-once, deduplicated by the server:
    alarm that is raised even if its event was lost.
 6. The server stores an event once per `(device, boot_id, event_id)` and acknowledges duplicates
    again without re-applying them.
+7. The server acknowledges **every** CRC-valid `ALARM_EVENT` with `LEN = 24`, even one it cannot
+   interpret (an unknown code or kind from a newer firmware), and keeps it for inspection.
+   Otherwise the device would resend it forever and the outbox would fill with it.
 
 Details fixed by the implementation:
 
 - `SEQ` advances on every frame written, retransmissions included.
-- After a reconnect each queued event's retry schedule starts again at 5 s; that first resend is
-  part of the reconnect flush, later resends count as retransmissions.
+- After a reconnect each queued event is sent at once and its retry schedule starts again at
+  5 s. Every send of an event after its first counts as a retransmission, the reconnect flush
+  included.
 - `HELLO` is sent once per connect and not retransmitted (MQTT QoS 1 already covers the hop to
   the broker); a server that missed it learns the device from its telemetry or events.
 - The first `TELEMETRY` after a connect goes out one interval later; none is sent while
   disconnected and `counter` stays contiguous.
 - `ALARM_EVENT.epoch_s` is the last synced epoch plus the time elapsed since, or 0 if the clock was
-  never synced; `uptime_s` is the device clock in seconds since boot.
+  never synced; `uptime_s` is the device clock in seconds since boot. The device clock is 32-bit
+  milliseconds, so `uptime_s` wraps after 49.7 days: the server orders events by `event_id`
+  within a `boot_id`, never by `uptime_s`, and the device needs an epoch sync at least that often.
 - Clear events carry the latest valid reading as `value` and the limit as `threshold`.
 - An `ACK` whose `boot_id` is not the current boot counts as an unknown ACK. Other server frames
   are ignored and counted; a known type with the wrong `LEN` is counted as bad length.

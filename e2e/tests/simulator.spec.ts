@@ -78,6 +78,8 @@ test('the simulator publishes a door-left-open scenario that the server can deco
   });
 
   try {
+    // Clear a retained status left by an earlier run, so 'online'/'offline' below come from this one.
+    await client.publishAsync(topics.status, '', { qos: 1, retain: true });
     await client.subscribeAsync([topics.up, topics.status], { qos: 1 });
     // 720 simulated seconds at 60x: about 12 s of wall time.
     const exitCode = await runScenario('door-left-open.scn', 60);
@@ -104,7 +106,8 @@ test('the simulator publishes a door-left-open scenario that the server can deco
     // At 60x the 5 s retry is ~83 ms of wall time, so a copy may cross its ACK; the server side
     // must store each event once whatever arrives.
     expect(duplicates).toBeLessThanOrEqual(events.length * 2);
-    expect(statuses).toContain('online');
+    // This run went online, then published 'offline' when the scenario ended.
+    await expect.poll(() => statuses.filter((x) => x !== '')).toEqual(['online', 'offline']);
   } finally {
     await client.endAsync();
   }

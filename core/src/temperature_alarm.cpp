@@ -5,7 +5,7 @@
 namespace sentinela {
 
 bool is_valid(const TemperatureConfig& cfg) noexcept {
-  if (cfg.hysteresis <= 0) {
+  if (cfg.hysteresis <= 0 || cfg.raise_delay_ms == 0) {
     return false;
   }
   if (cfg.low_enabled) {

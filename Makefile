@@ -47,8 +47,8 @@ sim-build: ## Build the device simulator image
 e2e: up sim-build ## Stack checks, simulator and browser tests against the running stack
 	pnpm e2e
 
-core-host: ## C++ core: host build + unit tests (CMake, GoogleTest)
-	cmake -S core -B build/core -DCMAKE_BUILD_TYPE=Debug
+core-host: ## C++ core: host build + unit tests (CMake, GoogleTest; simulator if libmosquitto is found)
+	cmake -S core -B build/core -DCMAKE_BUILD_TYPE=Debug $(CORE_CMAKE_ARGS)
 	cmake --build build/core --parallel
 	ctest --test-dir build/core --output-on-failure
 

@@ -42,11 +42,12 @@ jobs:
             setup: sudo apt-get update && sudo apt-get install -y ninja-build libmosquitto-dev
           - name: macOS Clang
             os: macos-latest
-            setup: brew install ninja mosquitto
+            setup: brew install ninja pkgconf mosquitto
     steps:
       - uses: actions/checkout@v7
       - run: ${{ matrix.setup }}
-      - run: make core-host
+      # Force the simulator on: a missing libmosquitto must fail CI, not skip the simulator tests.
+      - run: make core-host CORE_CMAKE_ARGS=-DSENTINELA_BUILD_SIM=ON
         env:
           CMAKE_GENERATOR: Ninja
 

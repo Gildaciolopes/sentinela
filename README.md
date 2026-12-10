@@ -75,6 +75,7 @@ make up                # build and start the stack, wait until healthy
 
 ```bash
 make lint typecheck test   # static checks and unit tests of every package
+make core                  # C++ core: host build and tests, then GCC in Docker
 make e2e-install           # once: Playwright browser
 make e2e                   # stack checks and browser tests against the running stack
 make down                  # stop (make clean also deletes the database volume)
@@ -101,6 +102,8 @@ docs/              architecture, feasibility, visual identity
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Telemetry protocol](docs/protocol.md) and [alarm state machines](docs/state-machines.md)
+- [Core and device simulator](core/README.md)
 - [Feasibility study: costs, risks, what can be proven without hardware](docs/feasibility.md)
 - [Visual identity](docs/brand.md)
 

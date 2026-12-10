@@ -543,3 +543,32 @@ TEST(Device, ClockWrapKeepsTimersAndTelemetryWorking) {
   d.poll(t0 + 10000);
   EXPECT_EQ(tp.count(kTypeTelemetry), 1U);
 }
+
+TEST(Device, ZeroDelaysAreRejectedAndFallBackToDefaults) {
+  CaptureTransport tp;
+  DeviceConfig c = config();
+  c.fault_delay_ms = 0;
+  c.door.max_open_ms = 0;
+  c.power.loss_delay_ms = 0;
+  c.temp[0].raise_delay_ms = 0;
+  Device d(c, tp);
+  EXPECT_FALSE(d.config_ok());
+
+  // A zero fault delay would raise PROBE_FAULT on the first poll; the 2 min default does not.
+  d.on_connect(0);
+  d.poll(1000);
+  for (const auto& f : tp.frames) {
+    EXPECT_NE(f[2], kTypeAlarmEvent) << "no alarm may be raised at boot";
+  }
+
+  // A zero door limit would raise on the first open; the 5 min default holds it back.
+  Readings r = normal();
+  r.door = kDoorOpen;
+  for (std::uint32_t t = 2000; t <= 2000 + 4U * 60U * 1000U; t += 10000) {
+    d.on_readings(r, t);
+    d.poll(t);
+  }
+  for (const auto& f : tp.frames) {
+    EXPECT_NE(f[2], kTypeAlarmEvent);
+  }
+}

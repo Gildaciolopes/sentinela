@@ -8,7 +8,8 @@ namespace sentinela {
 namespace {
 bool config_valid(const DeviceConfig& cfg) noexcept {
   if (cfg.probe_count < 1 || cfg.probe_count > kMaxProbes || cfg.boot_id == 0 ||
-      cfg.telemetry_interval_ms == 0) {
+      cfg.telemetry_interval_ms == 0 || cfg.fault_delay_ms == 0 || cfg.door.max_open_ms == 0 ||
+      cfg.power.loss_delay_ms == 0) {
     return false;
   }
   for (std::size_t i = 0; i < kMaxProbes; ++i) {
@@ -33,6 +34,23 @@ Device::Device(const DeviceConfig& cfg, Transport& transport) noexcept
     if (cfg_.telemetry_interval_ms == 0) {
       cfg_.telemetry_interval_ms = 60U * kMsPerSecond;
     }
+    // A zero delay would raise on the first poll or skip the pending state: use the defaults.
+    if (cfg_.fault_delay_ms == 0) {
+      cfg_.fault_delay_ms = ProbeHealthConfig{}.fault_delay_ms;
+    }
+    if (cfg_.door.max_open_ms == 0) {
+      cfg_.door = DoorConfig{};
+    }
+    if (cfg_.power.loss_delay_ms == 0) {
+      cfg_.power = PowerConfig{};
+    }
+    for (auto& t : cfg_.temp) {
+      if (!is_valid(t)) {
+        t = TemperatureConfig{};  // keep cfg_ equal to what the machine actually runs
+      }
+    }
+    door_ = DoorAlarm(cfg_.door);
+    power_ = PowerAlarm(cfg_.power);
   }
   for (std::size_t i = 0; i < kMaxProbes; ++i) {
     // TemperatureAlarm falls back to its defaults for an invalid limit set.
