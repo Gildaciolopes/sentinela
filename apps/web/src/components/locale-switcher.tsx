@@ -8,7 +8,11 @@ import { cn } from '@/lib/utils';
 
 const SHORT: Record<Locale, string> = { 'pt-BR': 'PT', en: 'EN' };
 
-export function LocaleSwitcher() {
+/**
+ * `paths` overrides the target of each language when a page has a translated address (the
+ * privacy page is `/privacidade` in Portuguese and `/privacy` in English).
+ */
+export function LocaleSwitcher({ paths }: { paths?: Partial<Record<Locale, string>> }) {
   const t = useTranslations('Locale');
   const current = useLocale();
   const pathname = usePathname();
@@ -22,7 +26,7 @@ export function LocaleSwitcher() {
       {routing.locales.map((locale, i) => (
         <Link
           key={locale}
-          href={pathname}
+          href={paths?.[locale] ?? pathname}
           locale={locale}
           hrefLang={locale}
           lang={locale}

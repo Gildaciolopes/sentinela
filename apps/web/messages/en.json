@@ -378,5 +378,251 @@
     },
     "summaryProbe": "high {high} °C · low {low} · hysteresis {hysteresis} °C · alarm after {raise} s · clear after {clear} s",
     "updated": "Last changed {when} by {by}."
+  },
+  "SiteMeta": {
+    "homeTitle": "Sentinela: cold room and freezer failure alerts by e-mail",
+    "homeDescription": "A sensor with e-mail alerts for cold rooms, freezers and commercial fridges, plus a temperature report PDF. In development, waitlist open.",
+    "privacyTitle": "Privacy | Sentinela",
+    "privacyDescription": "What the waitlist and the contact form store, why, for how long and how to ask for deletion.",
+    "ogAlt": "Sentinela: the device in an exploded view, in development",
+    "productName": "Sentinela",
+    "productDescription": "Refrigeration monitor for small businesses: temperature, door and power alerts, and compressor health from vibration and sound.",
+    "productStatus": "In development, nothing for sale"
+  },
+  "Landing": {
+    "nav": {
+      "label": "Page sections",
+      "home": "Sentinela, back to the top",
+      "problem": "The problem",
+      "how": "How it works",
+      "who": "Who it is for",
+      "calculator": "Calculator",
+      "faq": "Questions",
+      "waitlist": "Waitlist",
+      "login": "Sign in",
+      "menu": "Menu",
+      "menuClose": "Close menu"
+    },
+    "hero": {
+      "eyebrow": "In development · waitlist open",
+      "title": "Know the cold room failed before you lose the stock.",
+      "lead": "Sentinela is a sensor with e-mail alerts for cold rooms, freezers and commercial fridges. It also listens to the compressor, to tell you when the machine starts behaving differently.",
+      "ctaPrimary": "Join the waitlist",
+      "ctaSecondary": "Calculate what a failure costs",
+      "status": "The software exists today, tested with a simulated device. The hardware is not built yet and nothing is for sale."
+    },
+    "device": {
+      "caption": "Concept image: the hardware is still in development.",
+      "stageLabel": "Sentinela device in an exploded view (concept image)",
+      "partsTitle": "Inside the device",
+      "scrollHint": "Scroll to open the device",
+      "loading": "Loading the 3D model",
+      "fallbackLabel": "Drawing of the open device, part by part (concept image)",
+      "parts": {
+        "enclosure": {
+          "name": "Enclosure",
+          "text": "A sealed box, designed for cold and humid places."
+        },
+        "board": {
+          "name": "Board",
+          "text": "An ESP32-S3 measures, applies the alarm rules and sends over Wi-Fi."
+        },
+        "probes": {
+          "name": "Two probes",
+          "text": "Waterproof temperature probes: cold room and freezer."
+        },
+        "door": {
+          "name": "Door sensor",
+          "text": "A magnet on the door and a sensor in the box: tells you when it is open."
+        },
+        "accelerometer": {
+          "name": "Accelerometer",
+          "text": "Measures compressor vibration and compares it with that machine's normal."
+        },
+        "microphone": {
+          "name": "Microphone",
+          "text": "Listens to the compressor. Raw audio never leaves the device."
+        }
+      }
+    },
+    "problem": {
+      "label": "01 · The problem",
+      "title": "When the cold room fails at night, nobody is there to see it.",
+      "intro": "The door was left ajar, the power went out or the compressor gave up. You find out when you open the shop.",
+      "p1Title": "Failures happen after hours",
+      "p1Text": "Stock spoils between closing and opening, exactly when nobody is looking.",
+      "p2Title": "A thermometer only shows now",
+      "p2Text": "It says all is well when you look. It does not say what happened at three in the morning.",
+      "p3Title": "A hand-kept log has holes",
+      "p3Text": "If a health inspector or a customer asks for the temperature history, a sheet filled in from memory does not convince.",
+      "exampleLabel": "Illustrative example of a reading outside its limit",
+      "exampleTag": "Example",
+      "exampleWhere": "Cold room 1",
+      "exampleLimit": "limit: 5 °C"
+    },
+    "how": {
+      "label": "02 · How it works",
+      "title": "From the device to the PDF, in four steps.",
+      "intro": "Each step says what has been tested and what does not exist yet.",
+      "statusSim": "Tested in simulation",
+      "statusDev": "In development",
+      "s1Title": "The device measures",
+      "s1Text": "Two temperature probes, the door sensor and, on the compressor, vibration and sound.",
+      "s2Title": "The alarm fires",
+      "s2Text": "Temperature outside its limit, door open, power loss or a device that stopped sending data. The rule is fixed and tested: artificial intelligence never decides whether there is an alarm.",
+      "s3Title": "You are told",
+      "s3Text": "An e-mail when the alarm starts, reminders at a bounded interval and another when it clears. Staff acknowledge with a link, no account needed. The dashboard shows it all live.",
+      "s4Title": "The report is ready",
+      "s4Text": "A PDF of the temperature log, with the limits in force, the alarms, the silent gaps and a signature block."
+    },
+    "who": {
+      "label": "03 · Who it is for",
+      "title": "For shops with a few cold rooms and nobody to watch them at night.",
+      "intro": "Small businesses with one to a few cold rooms, freezers or commercial fridges.",
+      "bakery": "Bakeries and pastry shops",
+      "bakeryText": "Creams, fillings, frozen dough and chilled cakes.",
+      "restaurant": "Restaurants",
+      "restaurantText": "The kitchen cold room, the protein freezer and drinks.",
+      "market": "Markets and butchers",
+      "marketText": "Meat, dairy and cold cuts in counters and cold rooms.",
+      "ice_cream": "Ice-cream shops",
+      "ice_creamText": "Freezers that cannot thaw even once.",
+      "note": "Not for industry yet, nor for chains that already have their own monitoring."
+    },
+    "calculator": {
+      "label": "04 · Calculator",
+      "title": "What does one failure cost?",
+      "intro": "An estimate from your own numbers. Nothing leaves your browser.",
+      "inputsTitle": "Your numbers",
+      "resultsTitle": "Estimate",
+      "equipments": "Refrigerated equipment",
+      "equipmentsUnit": "units",
+      "stockValue": "Stock per equipment",
+      "stockValueUnit": "R$",
+      "hoursWithout": "Hours until someone notices, without alerts",
+      "hoursWithoutUnit": "hours",
+      "hoursWithoutHint": "A whole night is usually 10 hours.",
+      "minutesWith": "Minutes until noticed, with alerts",
+      "minutesWithUnit": "minutes",
+      "failuresPerYear": "Failures per year",
+      "failuresPerYearUnit": "per year",
+      "failuresPerYearHint": "Total for the business. Each failure hits one equipment.",
+      "sensitivity": "Product type",
+      "sensitivityFrozen": "Ice cream and frozen goods",
+      "sensitivityDairyMeat": "Dairy and meat",
+      "sensitivityBakery": "Bakery and pastry",
+      "increase": "Increase {field}",
+      "decrease": "Decrease {field}",
+      "perFailure": "Loss per failure",
+      "perYear": "Yearly risk",
+      "without": "Without alerts",
+      "with": "With alerts",
+      "difference": "Difference per year",
+      "differenceText": "What a fast warning avoids, in this model.",
+      "totalStock": "Total refrigerated stock",
+      "shareLost": "{share} of the equipment's stock",
+      "modelTitle": "How the estimate works",
+      "modelText": "The model is illustrative and not a guarantee. For each product type it assumes a share of the equipment's stock is lost as the hours above the limit grow: ice cream and frozen goods lose 40% in 1 hour and everything in 4; dairy and meat lose 20% in 2 hours and everything in 8; bakery and pastry lose 25% in 4 hours and everything in 16. Real losses depend on the product, the load and how the door is handled. Do not use it as food-safety guidance."
+    },
+    "faq": {
+      "label": "05 · Questions",
+      "title": "Straight answers",
+      "q1": "Does the product exist yet?",
+      "a1": "No. The software (alarms, e-mails, dashboard and report) works with a simulated device and is tested automatically. The physical device is not built yet. The waitlist is how we find out whether it is worth building.",
+      "q2": "Does it need Wi-Fi?",
+      "a2": "Yes, the device sends its data over Wi-Fi. A metal cold room can block the signal, and we will test that in pilots before promising anything. If the device stops sending data, that is an alarm too.",
+      "q3": "Does artificial intelligence decide when there is an alarm?",
+      "a3": "No. Alarms come from fixed, tested rules. The AI comes in later, once per event, only to explain in plain language what happened. Raw compressor audio never leaves the device.",
+      "q4": "How much will it cost?",
+      "a4": "There is no price yet. We will only charge after validating with real shop owners. If you want to help set it, join the waitlist and tell us about your business.",
+      "q5": "What about WhatsApp alerts?",
+      "a5": "For now alerts go by e-mail and on the dashboard. WhatsApp comes only when customers are paying for it.",
+      "q6": "Is the code open?",
+      "a6": "Yes, under the AGPL-3.0 licence, and the system is built to run on your own server. We use no third-party form or marketing service."
+    },
+    "waitlist": {
+      "label": "06 · Waitlist",
+      "title": "Join the waitlist.",
+      "intro": "Tell us a little about your business. We use the answers to decide what to build first and to reach out when there is something to test.",
+      "submit": "Join the list",
+      "sending": "Sending…",
+      "successTitle": "You are on the list.",
+      "successText": "If the address is correct, you will get a confirmation in a moment."
+    },
+    "contact": {
+      "label": "07 · Contact",
+      "title": "Would you rather talk?",
+      "intro": "A question, a criticism or an invitation to a ten-minute chat about your business. I read everything.",
+      "submit": "Send message",
+      "sending": "Sending…",
+      "successTitle": "Message sent.",
+      "successText": "Thank you. We will reply to the e-mail you gave."
+    },
+    "footer": {
+      "tagline": "Open-source refrigeration monitoring, in development.",
+      "source": "Source code (AGPL-3.0)",
+      "privacy": "Privacy",
+      "status": "System status",
+      "login": "Sign in",
+      "rights": "Open-source project under the AGPL-3.0 licence."
+    }
+  },
+  "Forms": {
+    "name": "Name",
+    "email": "E-mail",
+    "businessType": "Type of business",
+    "businessTypePlaceholder": "Choose one",
+    "units": "Refrigerated equipment",
+    "unitsHint": "Cold rooms, freezers and fridges you would like to monitor.",
+    "city": "City (optional)",
+    "message": "Message",
+    "messageHint": "At least 10 characters.",
+    "consent": "I agree to you storing my name, e-mail and the details I entered here, to reply to me and to tell me about Sentinela. I can ask for deletion at any time.",
+    "consentLink": "Privacy policy",
+    "business": {
+      "bakery": "Bakery or pastry shop",
+      "restaurant": "Restaurant",
+      "market": "Market",
+      "butcher": "Butcher",
+      "ice_cream": "Ice-cream shop",
+      "pharmacy": "Pharmacy",
+      "other": "Other"
+    },
+    "errors": {
+      "required": "Fill in this field.",
+      "email": "Enter a valid e-mail.",
+      "tooShort": "Text is too short.",
+      "tooLong": "Text is too long.",
+      "range": "Enter a number between 1 and 500.",
+      "consent": "Tick the agreement to continue.",
+      "invalid": "Check this field.",
+      "summary": "Check the highlighted fields and try again.",
+      "rateLimited": "Too many attempts in a short time. Try again in a few minutes.",
+      "network": "We could not send it right now. Try again in a moment."
+    }
+  },
+  "Privacy": {
+    "back": "Back to the start",
+    "title": "Privacy",
+    "updated": "Text version: {version}",
+    "intro": "This text covers the website's waitlist and contact form. It is short on purpose.",
+    "whatTitle": "What we store",
+    "what1": "What you type in the forms: name, e-mail, type of business, number of equipment, city (if you give it) and the contact message.",
+    "what2": "The page language, the version of this text you accepted and the date you sent it.",
+    "what3": "A code computed from your IP address (a salted hash, not the IP itself) and the browser family, only to limit abuse and repeated submissions.",
+    "whatNot": "We use no tracking cookies, visit analytics or ads. Your browser keeps only your light or dark theme choice, on your device. The calculator runs in your browser and sends nothing.",
+    "whyTitle": "What we use it for",
+    "why1": "To answer your message and to tell you about Sentinela, including when there is something to test.",
+    "why2": "To learn what kinds of business are interested and how much equipment they have, so we can decide what to build.",
+    "why3": "We do not sell or share this data. It lives in the project's own database, with no third-party form or marketing service, and the e-mail notice goes out through the project's own mail server.",
+    "keepTitle": "For how long",
+    "keep": "While the project is in validation, at most 24 months from submission, or until you ask for deletion, whichever comes first.",
+    "rightsTitle": "How to ask for deletion, correction or a copy",
+    "rights": "Send a message through the site's contact form, using the same e-mail as your sign-up, and say what you want. We reply within 15 days and delete the data when asked.",
+    "contactLink": "Go to the contact form",
+    "lawTitle": "Legal basis",
+    "law": "Consent (Brazilian LGPD, art. 7, I), given when you tick the agreement box. You can withdraw it at any time.",
+    "sourceTitle": "Open source",
+    "source": "The code of the site and of the API that stores this data is public, so you can check what it does."
   }
 }

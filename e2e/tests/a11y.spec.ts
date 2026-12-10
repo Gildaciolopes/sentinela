@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 for (const scheme of ['light', 'dark'] as const) {
   test(`no WCAG 2 A/AA violations in the ${scheme} theme`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.goto('/');
+    await page.goto('/status');
     await expect(page.locator('html')).toHaveClass(new RegExp(`\\b${scheme}\\b`));
     await expect(page.getByTestId('status-overall')).toHaveAttribute('data-state', 'ok', {
       timeout: 15_000,

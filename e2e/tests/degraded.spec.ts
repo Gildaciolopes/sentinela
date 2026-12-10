@@ -45,7 +45,7 @@ test('stopping the database degrades the status within 15 s, then recovers', asy
     )
     .toEqual([503, 'degraded', 'down']);
 
-  await page.goto('/');
+  await page.goto('/status');
   await expect(page.getByTestId('service-postgres')).toHaveAttribute('data-state', 'down', {
     timeout: 15_000,
   });

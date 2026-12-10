@@ -208,3 +208,67 @@
     animation: none !important;
   }
 }
+
+/* Public site ------------------------------------------------------------------------------- */
+:root {
+  --header-h: calc(3.5rem + env(safe-area-inset-top, 0px));
+}
+html {
+  scroll-padding-top: calc(var(--header-h) + 0.75rem);
+}
+
+/* Thin 1px rules forming a spec-sheet grid (docs/brand.md), drawn with the border token. */
+.spec-grid {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in oklab, var(--border) 55%, transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in oklab, var(--border) 55%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 56px 56px;
+  background-position: -1px -1px;
+}
+
+/* Hero story: a fixed-size stage (nothing shifts when the 3D model arrives) and, in 3D mode,
+   tall part blocks the page scrolls through while the stage stays pinned. */
+.story-stage {
+  height: clamp(230px, 40dvh, 380px);
+}
+@media (min-width: 1024px) {
+  .story-stage {
+    height: min(660px, calc(100dvh - var(--header-h) - 2rem));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .story:not([data-mode='static']) .story-stage {
+    position: sticky;
+    top: var(--header-h);
+  }
+  .story:not([data-mode='static']) .story-part {
+    min-height: 54dvh;
+  }
+  @media (min-width: 1024px) {
+    .story:not([data-mode='static']) .story-stage {
+      top: calc(var(--header-h) + 1rem);
+    }
+    .story:not([data-mode='static']) .story-hero {
+      min-height: calc(100dvh - var(--header-h));
+    }
+  }
+}
+
+.gutter {
+  padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1.25rem, env(safe-area-inset-right, 0px));
+}
+@media (min-width: 640px) {
+  .gutter {
+    padding-left: max(2rem, env(safe-area-inset-left, 0px));
+    padding-right: max(2rem, env(safe-area-inset-right, 0px));
+  }
+}

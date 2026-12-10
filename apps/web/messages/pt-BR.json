@@ -378,5 +378,251 @@
     },
     "summaryProbe": "alto {high} °C · baixo {low} · histerese {hysteresis} °C · alarma após {raise} s · normaliza após {clear} s",
     "updated": "Última alteração em {when} por {by}."
+  },
+  "SiteMeta": {
+    "homeTitle": "Sentinela: alerta de falha em câmara fria e freezer, por e-mail",
+    "homeDescription": "Sensor com alerta por e-mail para câmaras frias, freezers e geladeiras comerciais, e relatório de temperatura em PDF. Em desenvolvimento, lista de espera aberta.",
+    "privacyTitle": "Privacidade | Sentinela",
+    "privacyDescription": "Quais dados a lista de espera e o formulário de contato guardam, para quê, por quanto tempo e como pedir a exclusão.",
+    "ogAlt": "Sentinela: o aparelho em vista explodida, em desenvolvimento",
+    "productName": "Sentinela",
+    "productDescription": "Monitor de refrigeração para pequenos negócios: alertas de temperatura, porta e energia e saúde do compressor por vibração e som.",
+    "productStatus": "Em desenvolvimento, sem produto à venda"
+  },
+  "Landing": {
+    "nav": {
+      "label": "Seções da página",
+      "home": "Sentinela, ir para o início",
+      "problem": "O problema",
+      "how": "Como funciona",
+      "who": "Para quem",
+      "calculator": "Calculadora",
+      "faq": "Perguntas",
+      "waitlist": "Lista de espera",
+      "login": "Entrar",
+      "menu": "Menu",
+      "menuClose": "Fechar menu"
+    },
+    "hero": {
+      "eyebrow": "Em desenvolvimento · lista de espera aberta",
+      "title": "Saiba que a câmara fria falhou antes de perder o estoque.",
+      "lead": "O Sentinela é um sensor com alerta por e-mail para câmaras frias, freezers e geladeiras comerciais. Ele também escuta o compressor, para avisar quando a máquina começa a se comportar diferente.",
+      "ctaPrimary": "Entrar na lista de espera",
+      "ctaSecondary": "Calcular o prejuízo de uma falha",
+      "status": "Hoje existe o software, testado com um aparelho simulado. O hardware ainda não foi construído e nada está à venda."
+    },
+    "device": {
+      "caption": "Imagem conceitual: o hardware ainda está em desenvolvimento.",
+      "stageLabel": "Aparelho Sentinela em vista explodida (imagem conceitual)",
+      "partsTitle": "Dentro do aparelho",
+      "scrollHint": "Role para abrir o aparelho",
+      "loading": "Carregando o modelo 3D",
+      "fallbackLabel": "Desenho do aparelho aberto, peça por peça (imagem conceitual)",
+      "parts": {
+        "enclosure": {
+          "name": "Caixa",
+          "text": "Caixa vedada, pensada para lugares frios e úmidos."
+        },
+        "board": {
+          "name": "Placa",
+          "text": "Um ESP32-S3 mede, aplica as regras do alarme e envia pelo Wi-Fi."
+        },
+        "probes": {
+          "name": "Duas sondas",
+          "text": "Sondas de temperatura à prova d'água: câmara e freezer."
+        },
+        "door": {
+          "name": "Sensor de porta",
+          "text": "Ímã na porta e sensor na caixa: avisa porta aberta."
+        },
+        "accelerometer": {
+          "name": "Acelerômetro",
+          "text": "Mede a vibração do compressor e compara com o normal daquela máquina."
+        },
+        "microphone": {
+          "name": "Microfone",
+          "text": "Ouve o som do compressor. O áudio bruto não sai do aparelho."
+        }
+      }
+    },
+    "problem": {
+      "label": "01 · O problema",
+      "title": "Quando a câmara fria falha de madrugada, ninguém está lá para ver.",
+      "intro": "A porta ficou mal fechada, a energia caiu ou o compressor cansou. Você descobre quando abre a loja.",
+      "p1Title": "A falha acontece fora do horário",
+      "p1Text": "O estoque estraga entre o fechamento e a abertura, justamente quando não há ninguém olhando.",
+      "p2Title": "O termômetro só mostra o agora",
+      "p2Text": "Ele diz que está tudo bem quando você olha. Não diz o que aconteceu às três da manhã.",
+      "p3Title": "O registro feito à mão tem buracos",
+      "p3Text": "Se a vigilância sanitária ou um cliente pedir o histórico de temperatura, uma planilha preenchida de cabeça não convence.",
+      "exampleLabel": "Exemplo ilustrativo de uma leitura fora do limite",
+      "exampleTag": "Exemplo",
+      "exampleWhere": "Câmara 1",
+      "exampleLimit": "limite: 5 °C"
+    },
+    "how": {
+      "label": "02 · Como funciona",
+      "title": "Do aparelho ao PDF, em quatro passos.",
+      "intro": "Cada passo diz o que já foi testado e o que ainda não existe.",
+      "statusSim": "Testado em simulação",
+      "statusDev": "Em desenvolvimento",
+      "s1Title": "O aparelho mede",
+      "s1Text": "Duas sondas de temperatura, o sensor de porta e, no compressor, vibração e som.",
+      "s2Title": "O alarme dispara",
+      "s2Text": "Temperatura fora do limite, porta aberta, queda de energia ou aparelho que parou de enviar dados. A regra é fixa e testada: a inteligência artificial nunca decide se há alarme.",
+      "s3Title": "Você é avisado",
+      "s3Text": "Um e-mail quando o alarme começa, lembretes em intervalo limitado e outro quando volta ao normal. Funcionários confirmam por um link, sem criar conta. O painel mostra tudo ao vivo.",
+      "s4Title": "O relatório fica pronto",
+      "s4Text": "Um PDF do registro de temperatura, com os limites em vigor, os alarmes, as lacunas de silêncio e um campo para assinatura."
+    },
+    "who": {
+      "label": "03 · Para quem",
+      "title": "Para quem tem poucas câmaras e ninguém para vigiar à noite.",
+      "intro": "Negócios pequenos, com uma a algumas câmaras frias, freezers ou geladeiras comerciais.",
+      "bakery": "Padarias e confeitarias",
+      "bakeryText": "Cremes, recheios, massas congeladas e bolos refrigerados.",
+      "restaurant": "Restaurantes",
+      "restaurantText": "Câmara fria da cozinha, freezer de proteínas e bebidas.",
+      "market": "Mercados e açougues",
+      "marketText": "Carnes, laticínios e frios em balcões e câmaras.",
+      "ice_cream": "Sorveterias",
+      "ice_creamText": "Freezers que não podem descongelar nem uma vez.",
+      "note": "Ainda não é para indústria nem para redes que já têm monitoramento próprio."
+    },
+    "calculator": {
+      "label": "04 · Calculadora",
+      "title": "Quanto custa uma falha?",
+      "intro": "Estimativa com os seus números. Nada sai do navegador.",
+      "inputsTitle": "Seus números",
+      "resultsTitle": "Estimativa",
+      "equipments": "Equipamentos refrigerados",
+      "equipmentsUnit": "unidades",
+      "stockValue": "Estoque por equipamento",
+      "stockValueUnit": "R$",
+      "hoursWithout": "Horas até alguém perceber, sem alerta",
+      "hoursWithoutUnit": "horas",
+      "hoursWithoutHint": "Uma noite inteira costuma ser 10 horas.",
+      "minutesWith": "Minutos até perceber, com alerta",
+      "minutesWithUnit": "minutos",
+      "failuresPerYear": "Falhas por ano",
+      "failuresPerYearUnit": "por ano",
+      "failuresPerYearHint": "Total no negócio. Cada falha atinge um equipamento.",
+      "sensitivity": "Tipo de produto",
+      "sensitivityFrozen": "Sorvete e congelados",
+      "sensitivityDairyMeat": "Laticínios e carnes",
+      "sensitivityBakery": "Padaria e confeitaria",
+      "increase": "Aumentar {field}",
+      "decrease": "Diminuir {field}",
+      "perFailure": "Perda por falha",
+      "perYear": "Risco por ano",
+      "without": "Sem alerta",
+      "with": "Com alerta",
+      "difference": "Diferença por ano",
+      "differenceText": "É o que um aviso rápido evita, neste modelo.",
+      "totalStock": "Estoque refrigerado no total",
+      "shareLost": "{share} do estoque do equipamento",
+      "modelTitle": "Como a estimativa é feita",
+      "modelText": "O modelo é ilustrativo e não é uma garantia. Ele supõe que, para cada tipo de produto, uma parte do estoque do equipamento se perde conforme as horas acima do limite: sorvete e congelados perdem 40% em 1 hora e tudo em 4 horas; laticínios e carnes perdem 20% em 2 horas e tudo em 8; padaria e confeitaria perdem 25% em 4 horas e tudo em 16. A perda real depende do produto, da carga e do manuseio da porta. Não use como orientação de segurança alimentar."
+    },
+    "faq": {
+      "label": "05 · Perguntas",
+      "title": "Perguntas diretas",
+      "q1": "O produto já existe?",
+      "a1": "Não. O software (alarmes, e-mails, painel e relatório) funciona com um aparelho simulado e é testado automaticamente. O aparelho físico ainda não foi construído. A lista de espera serve para saber se vale a pena construí-lo.",
+      "q2": "Precisa de Wi-Fi?",
+      "a2": "Sim, o aparelho envia os dados pelo Wi-Fi. Câmara fria de metal pode bloquear o sinal, e vamos testar isso em pilotos antes de prometer qualquer coisa. Se o aparelho parar de enviar dados, isso também vira alarme.",
+      "q3": "A inteligência artificial decide quando há alarme?",
+      "a3": "Não. O alarme vem de regras fixas e testadas. A IA entra depois, uma vez por evento, só para explicar em linguagem simples o que aconteceu. O áudio bruto do compressor não sai do aparelho.",
+      "q4": "Quanto vai custar?",
+      "a4": "Ainda não há preço. Só vamos cobrar depois de validar com lojistas de verdade. Se você quer ajudar a definir, entre na lista de espera e conte como é o seu negócio.",
+      "q5": "E o aviso por WhatsApp?",
+      "a5": "Por enquanto os alertas vão por e-mail e pelo painel. WhatsApp só entra quando houver clientes pagando por isso.",
+      "q6": "O código é aberto?",
+      "a6": "Sim, sob a licença AGPL-3.0, e o sistema é feito para rodar em servidor próprio. Não usamos serviço de formulário nem de marketing de terceiros."
+    },
+    "waitlist": {
+      "label": "06 · Lista de espera",
+      "title": "Entre na lista de espera.",
+      "intro": "Conte um pouco sobre o seu negócio. Vamos usar as respostas para decidir o que construir primeiro e chamar você quando houver algo para testar.",
+      "submit": "Entrar na lista",
+      "sending": "Enviando…",
+      "successTitle": "Você está na lista.",
+      "successText": "Se o e-mail estiver correto, você vai receber uma confirmação em instantes."
+    },
+    "contact": {
+      "label": "07 · Contato",
+      "title": "Prefere conversar?",
+      "intro": "Dúvida, crítica ou convite para uma conversa de dez minutos sobre o seu negócio. Eu leio tudo.",
+      "submit": "Enviar mensagem",
+      "sending": "Enviando…",
+      "successTitle": "Mensagem enviada.",
+      "successText": "Obrigado. Vamos responder pelo e-mail que você informou."
+    },
+    "footer": {
+      "tagline": "Monitoramento de refrigeração de código aberto, em desenvolvimento.",
+      "source": "Código-fonte (AGPL-3.0)",
+      "privacy": "Privacidade",
+      "status": "Status do sistema",
+      "login": "Entrar",
+      "rights": "Projeto de código aberto sob a licença AGPL-3.0."
+    }
+  },
+  "Forms": {
+    "name": "Nome",
+    "email": "E-mail",
+    "businessType": "Tipo de negócio",
+    "businessTypePlaceholder": "Escolha uma opção",
+    "units": "Equipamentos refrigerados",
+    "unitsHint": "Câmaras, freezers e geladeiras que você gostaria de monitorar.",
+    "city": "Cidade (opcional)",
+    "message": "Mensagem",
+    "messageHint": "No mínimo 10 caracteres.",
+    "consent": "Concordo em guardarem meu nome e e-mail e os dados que informei aqui, para me responder e me avisar sobre o Sentinela. Posso pedir a exclusão quando quiser.",
+    "consentLink": "Política de privacidade",
+    "business": {
+      "bakery": "Padaria ou confeitaria",
+      "restaurant": "Restaurante",
+      "market": "Mercado",
+      "butcher": "Açougue",
+      "ice_cream": "Sorveteria",
+      "pharmacy": "Farmácia",
+      "other": "Outro"
+    },
+    "errors": {
+      "required": "Preencha este campo.",
+      "email": "Informe um e-mail válido.",
+      "tooShort": "Texto curto demais.",
+      "tooLong": "Texto longo demais.",
+      "range": "Informe um número entre 1 e 500.",
+      "consent": "Marque a autorização para continuar.",
+      "invalid": "Confira este campo.",
+      "summary": "Confira os campos destacados e tente de novo.",
+      "rateLimited": "Muitas tentativas em pouco tempo. Tente de novo em alguns minutos.",
+      "network": "Não foi possível enviar agora. Tente de novo em instantes."
+    }
+  },
+  "Privacy": {
+    "back": "Voltar ao início",
+    "title": "Privacidade",
+    "updated": "Versão do texto: {version}",
+    "intro": "Este texto vale para a lista de espera e para o formulário de contato do site. Ele é curto de propósito.",
+    "whatTitle": "O que guardamos",
+    "what1": "O que você digita nos formulários: nome, e-mail, tipo de negócio, número de equipamentos, cidade (se informar) e a mensagem de contato.",
+    "what2": "O idioma da página, a versão deste texto que você aceitou e a data do envio.",
+    "what3": "Um código calculado a partir do seu endereço de IP (hash com sal, sem o IP em si) e o tipo de navegador, só para limitar abusos e envios repetidos.",
+    "whatNot": "Não usamos cookies de rastreamento, análise de visitas nem anúncios. O navegador guarda apenas a sua escolha de tema claro ou escuro, no seu aparelho. A calculadora roda no seu navegador e não envia nada.",
+    "whyTitle": "Para que usamos",
+    "why1": "Responder a sua mensagem e avisar você sobre o Sentinela, inclusive quando houver algo para testar.",
+    "why2": "Entender que tipo de negócio se interessa e quantos equipamentos tem, para decidir o que construir.",
+    "why3": "Não vendemos nem compartilhamos esses dados. Eles ficam no banco de dados do próprio projeto, sem serviço de formulário ou de marketing de terceiros, e o aviso por e-mail sai pelo servidor de e-mail do projeto.",
+    "keepTitle": "Por quanto tempo",
+    "keep": "Enquanto o projeto estiver em validação, no máximo 24 meses desde o envio, ou até você pedir a exclusão, o que vier primeiro.",
+    "rightsTitle": "Como pedir exclusão, correção ou uma cópia",
+    "rights": "Envie uma mensagem pelo formulário de contato do site, usando o mesmo e-mail do cadastro, e escreva o que deseja. Respondemos em até 15 dias e apagamos os dados quando pedido.",
+    "contactLink": "Ir para o formulário de contato",
+    "lawTitle": "Base legal",
+    "law": "Consentimento (LGPD, art. 7º, I), dado quando você marca a caixa de autorização. Você pode retirá-lo a qualquer momento.",
+    "sourceTitle": "Código aberto",
+    "source": "O código do site e da API que guarda esses dados é público, e você pode conferir o que ele faz."
   }
 }

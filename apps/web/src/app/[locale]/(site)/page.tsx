@@ -1,31 +1,98 @@
+import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
-import { LocaleSwitcher } from '@/components/locale-switcher';
-import { StatusPanel } from '@/components/status-panel';
-import { ThemeToggle } from '@/components/theme-toggle';
+import { LossCalculator } from '@/components/site/calculator';
+import { ContactForm } from '@/components/site/contact-form';
+import { HeroStory } from '@/components/site/hero-story';
+import {
+  FaqSection,
+  HowSection,
+  ProblemSection,
+  SiteFooter,
+  SiteSection,
+  WhoSection,
+} from '@/components/site/sections';
+import { SiteHeader } from '@/components/site/site-header';
+import { WaitlistForm } from '@/components/site/waitlist-form';
+import type { Locale } from '@/i18n/routing';
+import { siteMetadata } from '@/lib/site-metadata';
+import { jsonLd, siteOrigin } from '@/lib/site-seo';
 
-export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
+// The canonical URLs and JSON-LD carry the site origin (WEB_URL), read at request time.
+export const dynamic = 'force-dynamic';
+
+type Props = { params: Promise<{ locale: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale } = await params;
+  return siteMetadata(locale as Locale, 'home');
+}
+
+export default async function LandingPage({ params }: Props) {
   const { locale } = await params;
   setRequestLocale(locale);
-  const t = await getTranslations('Site');
+  const site = await getTranslations('Site');
+  const meta = await getTranslations('SiteMeta');
+  const waitlist = await getTranslations('Landing.waitlist');
+  const contact = await getTranslations('Landing.contact');
+  const calculator = await getTranslations('Landing.calculator');
+
+  const structured = jsonLd(siteOrigin(), locale as Locale, {
+    description: meta('productDescription'),
+    productName: meta('productName'),
+    productDescription: meta('productDescription'),
+    status: meta('productStatus'),
+  });
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-5 sm:px-8">
-      <header className="flex items-center justify-between border-b border-border py-4">
-        <p className="font-mono text-xs tracking-[0.24em] uppercase">{t('name')}</p>
-        <div className="flex items-center gap-2">
-          <LocaleSwitcher />
-          <ThemeToggle />
-        </div>
-      </header>
-
-      <main className="flex flex-1 flex-col justify-center gap-14 py-16 sm:py-24">
-        <div className="max-w-2xl">
-          <h1 className="text-5xl font-semibold tracking-tight sm:text-7xl">{t('name')}</h1>
-          <p className="mt-5 text-lg text-muted-foreground sm:text-xl">{t('tagline')}</p>
-        </div>
-        <StatusPanel />
+    <>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"
+      >
+        {site('skipToContent')}
+      </a>
+      <SiteHeader />
+      <main id="main">
+        <HeroStory />
+        <ProblemSection />
+        <HowSection />
+        <WhoSection />
+        <SiteSection
+          id="calculator"
+          label={calculator('label')}
+          title={calculator('title')}
+          intro={calculator('intro')}
+        >
+          <LossCalculator />
+        </SiteSection>
+        <FaqSection />
+        <SiteSection
+          id="waitlist"
+          split
+          label={waitlist('label')}
+          title={waitlist('title')}
+          intro={waitlist('intro')}
+        >
+          <WaitlistForm />
+        </SiteSection>
+        <SiteSection
+          id="contact"
+          tone="muted"
+          split
+          label={contact('label')}
+          title={contact('title')}
+          intro={contact('intro')}
+        >
+          <ContactForm />
+        </SiteSection>
       </main>
-    </div>
+      <SiteFooter />
+      <script
+        type="application/ld+json"
+        // JSON only; `<` is escaped so the text can never close the script tag.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(structured).replace(/</g, '\\u003c') }}
+      />
+    </>
   );
 }

@@ -10,8 +10,10 @@ export function formatCounter(
   locale: string,
   decimals: number,
   suffix: string,
+  format?: (value: number) => string,
 ): string {
   if (value === null) return '—';
+  if (format) return format(value);
   const n = new Intl.NumberFormat(locale, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
@@ -31,18 +33,21 @@ export function StatCounter({
   suffix = '',
   className,
   testId,
+  format,
 }: {
   value: number | null;
   locale: string;
   decimals?: number;
   suffix?: string;
+  /** Own formatter (for example currency); overrides decimals and suffix. */
+  format?: (value: number) => string;
   className?: string;
   testId?: string;
 }) {
   const reduced = useReducedMotion();
   const ref = useRef<HTMLSpanElement>(null);
   // Server text, never re-rendered by React: the spring writes the DOM from here on.
-  const [initial] = useState(() => formatCounter(value, locale, decimals, suffix));
+  const [initial] = useState(() => formatCounter(value, locale, decimals, suffix, format));
   const settled = useRef(value);
 
   useSpring(
@@ -54,6 +59,7 @@ export function StatCounter({
         locale,
         decimals,
         suffix,
+        format,
       );
     },
     { ...springs.soft, immediate: reduced },
@@ -69,7 +75,7 @@ export function StatCounter({
       <span ref={ref} aria-hidden="true">
         {initial}
       </span>
-      <span className="sr-only">{formatCounter(value, locale, decimals, suffix)}</span>
+      <span className="sr-only">{formatCounter(value, locale, decimals, suffix, format)}</span>
     </span>
   );
 }
