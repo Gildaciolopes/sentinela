@@ -1,11 +1,57 @@
 # apps/web
 
 Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui. The dashboard and the
-public site will live in this one app (route groups); today it holds the foundation, the status page and the account screens.
+public site live in this one app (route groups): the public landing page, the status page, the
+account screens and the dashboard.
 
 ## What exists
 
-- **Status page** (`/` in Portuguese, `/en` in English): product name, tagline, theme toggle,
+- **Public website** (F7), route group `(site)`, pt-BR at `/` and English at `/en`:
+  - Sections: hero with the device, problem, how it works (each step says what was tested in
+    simulation and what is still in development), who it is for, loss calculator, FAQ, waitlist,
+    contact, footer (AGPL source link, privacy, status). The page says plainly that nothing is for
+    sale and the hardware is not built. Sticky header with anchors (a menu below `lg`), theme
+    toggle, language switcher and a sign-in link; header and gutters respect the safe-area insets.
+    All copy is in `messages/*.json` (`Landing`, `Forms`, `Privacy`, `SiteMeta`), identical keys.
+  - **3D hero** (`components/site/hero-story.tsx`, `device-canvas.tsx`): React Three Fiber and drei
+    show `public/models/sentinela-device.v1.glb` in an exploded view driven by scroll (enclosure, board,
+    two probes, door sensor, accelerometer, microphone; one text block per part, parts move along
+    their axes with a damped spring, `src/lib/exploded.ts`). The model is a concept render made of
+    simple named meshes, labelled as such in the caption. Regenerate it with
+    `node tools/build-device-glb.mjs` (three.js from this app's dependencies; the output is
+    committed, about 200 KB). The scene loads through `next/dynamic` (`ssr: false`) only after the
+    first paint and when the browser is idle, lights come from lightformers built in code (no
+    environment file, no CDN, no Draco or Meshopt), and the render loop stops while the hero is off
+    screen. The stage has a fixed size, so nothing shifts when the model arrives.
+  - **Static fallback**: an inline SVG drawing of the exploded device (`device-drawing.tsx`) is shown
+    when `prefers-reduced-motion` is set, WebGL is missing, `navigator.connection.saveData` is on,
+    `deviceMemory <= 2` or `hardwareConcurrency <= 2` (`src/lib/device-capabilities.ts`, pure and
+    tested), when the model fails to load or the GL context is lost, and while the model loads. In
+    that mode the parts are a plain list and the page does not pin. `data-mode`
+    (`auto | static | 3d`) and `data-ready` on `[data-testid=hero-story]` expose the state.
+  - **Loss calculator** (`src/lib/loss-calculator.ts` + `components/site/calculator.tsx`): inputs are
+    equipments, stock value per equipment (R$), hours until noticed without alerts (default 10),
+    minutes with alerts (default 15), product type and failures per year (default 2). Each product
+    type has an illustrative spoilage curve (share of the stock lost by hours above the limit),
+    documented in the file and on the page as a model, not a guarantee. Assumption: each failure
+    hits one equipment. Outputs: loss per failure without and with alerts, yearly risk, and the
+    difference, rolled with FluidUI's Stat Counter and formatted in BRL for the active locale.
+    Everything runs in the browser.
+  - **Waitlist and contact forms**: validated on the client with the shared schemas
+    (`src/lib/lead-forms.ts`), a consent checkbox with the privacy link (text version
+    `CONSENT_VERSION`), a hidden `website` honeypot (visually hidden, `aria-hidden`, `tabIndex -1`,
+    `autocomplete="off"`), submitted to `POST /api/public/waitlist` and `/api/public/contact` through
+    the same-origin proxy. States: sending (button disabled, no double submit), success, 429 ("try
+    again in a few minutes"), 422 (the fields the API names are marked) and a network error.
+  - **Privacy** at `/privacidade` and `/en/privacy`: what is stored, why, how long, how to ask for
+    deletion, legal basis. The two slugs are separate routes; the other language's slug is a 404.
+  - **SEO**: per-locale `generateMetadata` (canonical, `hreflang` pt-BR, en and x-default, Open
+    Graph, Twitter), `public/og.png` (generated once by `node tools/build-site-assets.mjs`),
+    `app/sitemap.ts` and `app/robots.ts` (origin from `WEB_URL` at request time), JSON-LD
+    Organization and Product (no offer: nothing is for sale) in the landing page, `noindex` on the
+    login, invitation, acknowledgement, dashboard and status pages.
+- **Status page** (`/status` in Portuguese, `/en/status` in English; it was the home page before
+  the landing existed): product name, tagline, theme toggle,
   language switcher and a live panel with the overall state and Postgres, Redis and MQTT, polled
   every 5 s from `/api/status`. When the API is down the panel says so.
 - **`/api/status`** (route handler): fetches `API_INTERNAL_URL/health` on the server (3 s timeout),
@@ -150,7 +196,9 @@ pnpm --filter @sentinela/web typecheck
 ```
 
 Environment, read at request time: `API_INTERNAL_URL` (default `http://localhost:4000`) and
-`WEB_URL` (public origin of this app, sent to the API as `Origin`; falls back to the request host).
+`WEB_URL` (public origin of this app, sent to the API as `Origin`; falls back to the request host;
+also the origin in canonical URLs, the sitemap, robots.txt and JSON-LD, default
+`http://localhost:3000`).
 
 Container (build context is the repo root, standalone output, non-root):
 
@@ -161,5 +209,5 @@ docker run --rm -p 3000:3000 -e API_INTERNAL_URL=http://host.docker.internal:400
 
 ## Later
 
-Landing page with the 3D exploded view and the light 3D equipment model on the device page (see
-`docs/brand.md` and the roadmap in the root README).
+The light 3D equipment model on the device page (see `docs/brand.md` and the roadmap in the root
+README).

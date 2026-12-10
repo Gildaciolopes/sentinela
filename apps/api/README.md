@@ -42,6 +42,7 @@ out. Errors always look like `{ "statusCode": 404, "code": "NOT_FOUND", "message
 | `invitations`   | `GET/POST /api/invitations`, `POST /api/invitations/:id/resend` (OWNER, pending only, new token and expiry), `DELETE /api/invitations/:id`, public `lookup`, `accept` |
 | `employees`     | `GET/POST /api/employees`, `PATCH/DELETE /api/employees/:id`                        |
 | `platform`      | `GET/POST /api/platform/tenants`, `PATCH /api/platform/tenants/:id`, `POST /api/platform/tenants/:id/owner-invitation` (create or re-send; 409 once an OWNER exists) (PLATFORM only) |
+| `leads`         | public `POST /api/public/waitlist` (double opt-in), `POST /api/public/waitlist/confirm`, `POST /api/public/contact` (honeypot `fax_only`, 5/min per IP or IPv6 /64 and 30/day per pseudonymised IP, consent version); PLATFORM `GET /api/platform/leads`, `GET /api/platform/leads.csv`, `DELETE /api/platform/leads?email=` (`tenant:manage`); daily retention job in the worker. Env: `LEADS_NOTIFY_EMAIL`, `LEADS_IP_SALT` (required in production) |
 | `policy`        | `PolicyService`: `scope*()` filters and `assert*()` checks                          |
 | `db`            | `PrismaService` (scoped) and `SystemPrismaService` (unscoped), `checkTenantScope`   |
 | `notifications` | SMTP mailer (invitation e-mail, pt-BR with an English line)                         |

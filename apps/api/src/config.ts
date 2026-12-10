@@ -22,6 +22,10 @@ const ConfigSchema = z.object({
   AUTH_SIGNIN_RATE_LIMIT: z.coerce.number().int().min(1).max(10_000).default(10),
   /** Public invitation lookups/accepts per client address per minute. */
   INVITE_PUBLIC_RATE_LIMIT: z.coerce.number().int().min(1).max(10_000).default(10),
+  /** Where new waitlist/contact submissions are announced. */
+  LEADS_NOTIFY_EMAIL: z.email().default('leads@sentinela.local'),
+  /** Salt of the lead IP hash. Required in production; a fixed dev default elsewhere. */
+  LEADS_IP_SALT: z.string().min(16).optional(),
   NODE_ENV: z.string().optional(),
   /** Optional SMTP credentials (e.g. a Gmail app password in a pilot). Never logged. */
   SMTP_USER: z.string().min(1).optional(),
@@ -64,6 +68,8 @@ export interface Config extends DbConfig, MailConfig {
   readonly mailFrom: string;
   readonly signInRateLimit: number;
   readonly invitePublicRateLimit: number;
+  readonly leadsNotifyEmail: string;
+  readonly leadsIpSalt: string;
   readonly production: boolean;
   readonly smtpUser?: string;
   readonly smtpPassword?: string;
@@ -89,6 +95,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (/dev-only|insecure/i.test(d.BETTER_AUTH_SECRET)) {
       problems.push('BETTER_AUTH_SECRET: looks like a development placeholder');
     }
+    if (!d.LEADS_IP_SALT) problems.push('LEADS_IP_SALT: required in production');
+    else if (/dev-only|insecure/i.test(d.LEADS_IP_SALT)) {
+      problems.push('LEADS_IP_SALT: looks like a development placeholder');
+    }
     if (!d.WEB_URL.startsWith('https://')) problems.push('WEB_URL: must be https in production');
     if (problems.length > 0) throw new Error(`Invalid configuration: ${problems.join('; ')}`);
   }
@@ -108,6 +118,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mailFrom: d.MAIL_FROM,
     signInRateLimit: d.AUTH_SIGNIN_RATE_LIMIT,
     invitePublicRateLimit: d.INVITE_PUBLIC_RATE_LIMIT,
+    leadsNotifyEmail: d.LEADS_NOTIFY_EMAIL,
+    leadsIpSalt: d.LEADS_IP_SALT ?? 'dev-only-insecure-leads-salt',
     production,
     ...(d.SMTP_USER ? { smtpUser: d.SMTP_USER } : {}),
     ...(d.SMTP_PASSWORD ? { smtpPassword: d.SMTP_PASSWORD } : {}),

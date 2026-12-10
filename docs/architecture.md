@@ -112,7 +112,8 @@ Enforcement, in layers (all implemented in `apps/api`):
    client** exists for the few places that cannot know the tenant yet: the Better Auth adapter,
    the session guard (it reads the user to learn the tenant), PLATFORM routes, token-based
    invitation lookup and acceptance, the cross-tenant e-mail uniqueness check, the device
-   inventory (not tenant data) and the ingestion worker's device lookup, and the seed. A
+   inventory (not tenant data), the public-site leads store (not tenant data) and the ingestion
+worker's device lookup, and the seed. A
    test fails the build if any other file imports it.
 5. **Database constraints** back the application up: every link between tenant-owned rows is a
    composite foreign key that includes the tenant (an assignment can never point at another
@@ -141,6 +142,42 @@ at accept with `409`. Trade-off: one account per e-mail address is a product rul
 user and 10 public lookups or accepts per client address per minute).
 A failed e-mail keeps the invitation pending (`502`, "use resend"): an owner re-sends with
 `POST /api/invitations/:id/resend`, PLATFORM with `POST /api/platform/tenants/:id/owner-invitation`.
+
+**Public site leads.** `POST /api/public/waitlist` and `POST /api/public/contact` take the forms
+of the public website (schemas in `packages/schemas/src/leads.ts`). They are public but keep the
+origin check, are limited per client address (5 per minute in memory, keyed by the IPv4 address or
+the IPv6 /64; 30 per rolling 24 h counted from the stored `Lead` rows by pseudonymised address;
+`429 RATE_LIMITED`), and require consent with the current text version. The in-memory limiter
+evicts its oldest buckets when full and is never cleared as a whole. A filled honeypot field
+(`fax_only`, a name autofill does not target) answers `200 { ok: true }` and stores and sends
+nothing; it is logged with the browser family and counted. A new lead, a repeated waitlist
+e-mail and a bot all get the same `{ ok: true }`, and e-mail is sent after the response, so neither
+content nor timing reveals whether an address is known. A `Lead` is platform data (no `tenantId`,
+outside the tenant safety net, reached only through the system client in `leads.store.ts`). It
+stores the form fields, locale, consent version, a pseudonymised client address
+(HMAC-SHA256 under the secret `LEADS_IP_SALT` over the IPv4 address or IPv6 /64; the raw address is
+never stored) and the browser family only.
+
+*Waitlist double opt-in.* A new waitlist lead is stored as pending with a confirmation token (32
+random bytes, only its SHA-256 stored, 7-day expiry). One confirmation e-mail per address per 24 h
+(`lastConfirmationSentAt`, claimed atomically) carries `${WEB_URL}/lista-de-espera/confirmar?token=`
+(`/en/waitlist/confirm`); its wording is fixed and echoes nothing the visitor typed. That page only
+shows a button: `POST /api/public/waitlist/confirm` confirms, a GET never does. Only confirmed
+leads count as consented for any later e-mail. A repeat submission never overwrites the row; for a
+pending address it may re-send the link within the 24 h limit. A contact message notifies
+`LEADS_NOTIFY_EMAIL` only: the visitor gets no automatic e-mail.
+
+*Retention and erasure.* A daily BullMQ job in the worker deletes leads older than 24 months,
+unconfirmed waitlist entries older than 30 days and contact leads older than 24 months
+(`lead.retention` audit row, count only). `DELETE /api/platform/leads?email=` (PLATFORM,
+`tenant:manage`, audited as `lead.delete`, count only) deletes every lead of an address: it is how
+privacy requests received through the contact form are handled.
+`GET /api/platform/leads?kind=&limit=` and `GET /api/platform/leads.csv` (PLATFORM, `tenant:read`)
+list them, audited as `lead.list` and `lead.export`; the CSV neutralises spreadsheet formulas.
+
+**API error body.** `{ statusCode, code, message }`; a 422 (`VALIDATION`) adds
+`issues: [{ path, message }]` (dotted field path and zod's generic message, never the submitted
+value). The web forms read `issues` to mark fields.
 
 **Network trust.** Only the web app is public. The API port is never published outside the host
 (Compose binds it to `127.0.0.1` for development only) and the API trusts `x-forwarded-for`,

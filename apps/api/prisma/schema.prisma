@@ -73,12 +73,12 @@ model User {
   role     Role
   active   Boolean @default(true)
 
-  tenant      Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  sessions    Session[]
-  accounts    Account[]
-  assignments SiteAssignment[]
-  invitations Invitation[]
-  ackedAlarms Alarm[]
+  tenant        Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sessions      Session[]
+  accounts      Account[]
+  assignments   SiteAssignment[]
+  invitations   Invitation[]
+  ackedAlarms   Alarm[]
   configsEdited DeviceConfig[]
 
   @@index([tenantId])
@@ -278,13 +278,13 @@ model Device {
   configVersion BigInt    @default(0)
   createdAt     DateTime  @default(now())
 
-  provisioned ProvisionedDevice @relation(fields: [provisionedId], references: [id], onDelete: Restrict)
+  provisioned   ProvisionedDevice     @relation(fields: [provisionedId], references: [id], onDelete: Restrict)
   // (tenantId, siteId) must exist in Site(tenantId, id): a device can never point across tenants.
-  site        Site              @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Restrict)
-  readings    Reading[]
-  alarmEvents AlarmEvent[]
-  alarms      Alarm[]
-  config      DeviceConfig?
+  site          Site                  @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Restrict)
+  readings      Reading[]
+  alarmEvents   AlarmEvent[]
+  alarms        Alarm[]
+  config        DeviceConfig?
   configHistory DeviceConfigHistory[]
 
   @@unique([tenantId, id])
@@ -411,18 +411,18 @@ model Alarm {
 /// Personal acknowledgement link of one recipient for one alarm. Only the SHA-256 of the token is
 /// stored. One row per (alarm, recipient): every e-mail replaces the hash, so only the newest link works.
 model AckToken {
-  id            String        @id @default(cuid())
-  tenantId      String
-  alarmId       String
-  recipientKind RecipientKind
-  recipientId   String
+  id             String        @id @default(cuid())
+  tenantId       String
+  alarmId        String
+  recipientKind  RecipientKind
+  recipientId    String
   /// One token per notification: a link already delivered is never replaced by a later e-mail.
   /// Null only on rows from before this column existed.
-  notificationId String?      @unique
-  tokenHash     String        @unique
-  expiresAt     DateTime
-  usedAt        DateTime?
-  createdAt     DateTime      @default(now())
+  notificationId String?       @unique
+  tokenHash      String        @unique
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime      @default(now())
 
   alarm        Alarm         @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
   notification Notification? @relation(fields: [notificationId], references: [id], onDelete: SetNull)
@@ -489,7 +489,7 @@ model DeviceConfig {
   /// Sends of the desired version since the last answer or change; drives the resend backoff.
   sendAttempts      Int               @default(0)
 
-  device   Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
+  device    Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
   updatedBy User?  @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, deviceId])
@@ -513,4 +513,39 @@ model DeviceConfigHistory {
   @@unique([deviceId, version])
   @@index([deviceId, appliedAt])
   @@index([tenantId])
+}
+
+enum LeadKind {
+  WAITLIST
+  CONTACT
+}
+
+/// A public website form submission (waitlist or contact). Platform data, NOT tenant-owned: no
+/// tenantId, outside TENANT_MODELS, read only through PLATFORM routes. The raw IP is never stored,
+/// only a salted SHA-256 (LEADS_IP_SALT). SQL-only: a partial unique index on (email) where
+/// kind = 'WAITLIST' (Prisma cannot express it), so a repeated waitlist sign-up updates the row.
+model Lead {
+  id                     String    @id @default(cuid())
+  kind                   LeadKind
+  name                   String
+  email                  String
+  businessType           String?
+  units                  Int?
+  city                   String?
+  message                String?
+  locale                 String
+  consentVersion         String
+  ipHash                 String
+  userAgentFamily        String
+  /// Waitlist double opt-in: set when the visitor confirms the e-mailed link. Null while pending.
+  confirmedAt            DateTime?
+  /// SHA-256 of the confirmation token (the token itself is only in the e-mail).
+  confirmationTokenHash  String?   @unique
+  confirmationExpiresAt  DateTime?
+  /// Last confirmation e-mail sent to this address: at most one per 24 h.
+  lastConfirmationSentAt DateTime?
+  createdAt              DateTime  @default(now())
+
+  @@index([kind, createdAt])
+  @@index([ipHash, createdAt])
 }

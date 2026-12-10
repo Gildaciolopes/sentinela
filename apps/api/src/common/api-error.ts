@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import type { ErrorCode } from '@sentinela/schemas';
+import type { ApiErrorIssue, ErrorCode } from '@sentinela/schemas';
 
 const STATUS: Record<ErrorCode, number> = {
   UNAUTHENTICATED: 401,
@@ -16,8 +16,9 @@ export class ApiError extends HttpException {
   constructor(
     readonly code: ErrorCode,
     message: string,
+    readonly issues?: ApiErrorIssue[],
   ) {
-    super({ statusCode: STATUS[code], code, message }, STATUS[code]);
+    super({ statusCode: STATUS[code], code, message, ...(issues ? { issues } : {}) }, STATUS[code]);
   }
 }
 
@@ -26,7 +27,8 @@ export const unauthenticated = (message = 'Authentication required'): ApiError =
 export const forbidden = (message = 'Not allowed'): ApiError => new ApiError('FORBIDDEN', message);
 export const notFound = (message = 'Not found'): ApiError => new ApiError('NOT_FOUND', message);
 export const conflict = (message: string): ApiError => new ApiError('CONFLICT', message);
-export const validation = (message: string): ApiError => new ApiError('VALIDATION', message);
+export const validation = (message: string, issues?: ApiErrorIssue[]): ApiError =>
+  new ApiError('VALIDATION', message, issues);
 export const rateLimited = (): ApiError =>
   new ApiError('RATE_LIMITED', 'Too many requests, try again later');
 

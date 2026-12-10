@@ -37,8 +37,8 @@ diagnoses written by a language model.
       temperature charts, alarms with acknowledgement, live updates
 - [x] Remote threshold configuration from the dashboard to the device (simulated device)
 - [x] Temperature log PDF for inspections (limits in force over time, alarms, silences, signature)
-- [ ] Public website (pt-BR first, English): landing page, loss calculator, waitlist and contact,
-      stored in the platform's own database
+- [x] Public website (pt-BR first, English): landing page with a 3D concept of the device, loss
+      calculator, waitlist (double opt-in) and contact, stored in the platform's own database
 - [x] Monorepo foundation: Docker Compose stack, Makefile, CI with service health and Playwright tests
 - [x] End-to-end alarm test in CI (simulator → Mosquitto → worker → database → Mailpit; live
       dashboard)

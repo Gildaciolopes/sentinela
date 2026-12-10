@@ -1,4 +1,5 @@
 import { AlarmCountSchema } from '@sentinela/schemas';
+import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
@@ -12,6 +13,9 @@ import { Link } from '@/i18n/navigation';
 import { getMe, serverFetchRaw } from '@/lib/api';
 
 export const dynamic = 'force-dynamic';
+
+/** The app itself is not for search engines. */
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function DashboardLayout({
   children,

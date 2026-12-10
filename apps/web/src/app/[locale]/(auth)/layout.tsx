@@ -1,9 +1,13 @@
+import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
 import { LocaleSwitcher } from '@/components/locale-switcher';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Link } from '@/i18n/navigation';
+
+/** The app itself is not for search engines. */
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function AuthLayout({
   children,

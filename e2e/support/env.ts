@@ -12,6 +12,8 @@ export const env = {
     username: process.env.MQTT_OBSERVER_USERNAME ?? 'sentinela-observer',
     password: process.env.MQTT_OBSERVER_PASSWORD ?? 'sentinela-dev-mqtt-observer',
   },
+  /** LEADS_NOTIFY_EMAIL of the stack (compose default). */
+  leadsNotifyEmail: process.env.LEADS_NOTIFY_EMAIL ?? 'leads@sentinela.local',
   mailpitUrl: process.env.MAILPIT_URL ?? `http://localhost:${port('MAILPIT_UI_PORT', 8025)}`,
 };
 

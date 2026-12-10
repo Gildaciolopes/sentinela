@@ -33,6 +33,8 @@ describe('loadConfig', () => {
       mailFrom: 'Sentinela <no-reply@sentinela.local>',
       signInRateLimit: 10,
       invitePublicRateLimit: 10,
+      leadsNotifyEmail: 'leads@sentinela.local',
+      leadsIpSalt: 'dev-only-insecure-leads-salt',
       production: false,
       smtpSecure: false,
     });
@@ -75,6 +77,7 @@ describe('loadConfig', () => {
       NODE_ENV: 'production',
       WEB_URL: 'https://app.example.test',
       BETTER_AUTH_SECRET: 'x7Qm2pLw9Zr4Tn8Vb3Kc6Yd1Hs5Jf0Ga',
+      LEADS_IP_SALT: 'k3Rz8Wq1Nd5Xv7Bt',
     };
 
     it('accepts a real secret and an https WEB_URL', () => {

@@ -20,6 +20,14 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['stack'],
     },
+    {
+      // Public website: landing in both languages and themes, 3D hero and fallback, calculator,
+      // waitlist and contact against the real stack (Mailpit), SEO endpoints.
+      name: 'site',
+      testMatch: /site\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+      dependencies: ['stack'],
+    },
     { name: 'simulator', testMatch: /simulator\.spec\.ts/, dependencies: ['stack'] },
     {
       // Needs `make seed`. Isolation through the real stack, API and UI.
@@ -70,6 +78,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       dependencies: [
         'browser',
+        'site',
         'simulator',
         'accounts',
         'ingestion',

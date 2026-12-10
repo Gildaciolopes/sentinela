@@ -7,6 +7,7 @@ import { DevicesModule } from './devices/devices.module.js';
 import { EmployeesModule } from './employees/employees.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InvitationsModule } from './invitations/invitations.module.js';
+import { LeadsModule } from './leads/leads.module.js';
 import { MeModule } from './me/me.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PlatformModule } from './platform/platform.module.js';
@@ -39,6 +40,7 @@ class ConfigModule {}
     DevicesModule,
     AlarmsModule,
     ReportsModule,
+    LeadsModule,
   ],
 })
 export class AppModule {}

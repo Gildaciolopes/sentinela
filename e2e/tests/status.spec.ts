@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('status page shows every service up', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/status');
   await expect(page.getByTestId('status-overall')).toHaveAttribute('data-state', 'ok', {
     timeout: 15_000,
   });
