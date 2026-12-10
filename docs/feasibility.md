@@ -22,6 +22,7 @@ checked before money is spent.
 | 1. Platform without hardware | Core (C++) + device simulator, MQTT, API, alerts by e-mail and on the dashboard, temperature log PDF, CI, Docker Compose | none |
 | 2. Compressor health | Anomaly detector in the core, validated in CI on public machine-sound recordings and on synthetic faults | none |
 | 3. AI diagnosis | Claude in a backend worker: diagnosis per anomaly event, weekly report, questions about a machine | none |
+| 3b. Website and billing | Landing page with waitlist (helps validation), plans and subscriptions against the Asaas sandbox | none |
 | 4. Bench and pilots | ESP32-S3 prototype on a bench (fan with an unbalanced blade, home fridge compressor), then 3–5 real shops | prototype kit |
 | 5. Commercial | WhatsApp alerts, physical product (PCB, enclosure, certification), hosting, native apps (Swift, Kotlin) | production units |
 
@@ -68,6 +69,7 @@ are customers.
 | E-mail (dev) | Mailpit in Docker Compose | MIT | free |
 | E-mail (pilot) | Gmail SMTP with an app password | n/a | free, within limits below |
 | AI | Anthropic API (Claude) | n/a | pay per use (section 4) |
+| Payments | Asaas (sandbox in development and CI) | n/a | free to build and test; production fees per transaction, to be checked on Asaas's pricing page before launch |
 | Hosting (pilot) | one small VPS running the same Docker Compose | n/a | ≈ R$ 30–60/month, *estimate* |
 
 **Why not EMQX:** from version 5.9 (May 2025) EMQX moved to the Business Source License, which
