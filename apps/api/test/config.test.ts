@@ -23,6 +23,7 @@ describe('loadConfig', () => {
       smtpHost: 'localhost',
       smtpPort: 1025,
       mailFrom: 'Sentinela <no-reply@sentinela.local>',
+      signInRateLimit: 10,
     });
   });
 
