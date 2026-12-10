@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CreateInvitationSchema,
+  CreateTenantSchema,
+  MeSchema,
+  PERMISSIONS,
+  ROLES,
+  ROLE_PERMISSIONS,
+  UpdateSiteSchema,
+  can,
+} from '../src/index.js';
+
+describe('permission matrix', () => {
+  it('only lists known permissions, without duplicates', () => {
+    for (const role of ROLES) {
+      const perms = ROLE_PERMISSIONS[role];
+      expect(new Set(perms).size).toBe(perms.length);
+      for (const p of perms) expect(PERMISSIONS).toContain(p);
+    }
+  });
+
+  it('gives the owner everything in the tenant and nothing of the platform', () => {
+    expect(can('OWNER', 'user:invite')).toBe(true);
+    expect(can('OWNER', 'billing:manage')).toBe(true);
+    expect(can('OWNER', 'site:delete')).toBe(true);
+    expect(can('OWNER', 'tenant:manage')).toBe(false);
+  });
+
+  it('limits admins to site operations', () => {
+    expect(can('ADMIN', 'site:read')).toBe(true);
+    expect(can('ADMIN', 'alarm:ack')).toBe(true);
+    expect(can('ADMIN', 'employee:manage')).toBe(true);
+    for (const p of [
+      'site:create',
+      'site:delete',
+      'user:invite',
+      'user:read',
+      'billing:manage',
+    ] as const) {
+      expect(can('ADMIN', p)).toBe(false);
+    }
+  });
+
+  it('keeps the platform role away from tenant data', () => {
+    expect(can('PLATFORM', 'tenant:manage')).toBe(true);
+    expect(can('PLATFORM', 'site:read')).toBe(false);
+    expect(can('PLATFORM', 'alarm:read')).toBe(false);
+  });
+
+  it('every permission belongs to at least one role', () => {
+    const granted = new Set(ROLES.flatMap((r) => ROLE_PERMISSIONS[r]));
+    for (const p of PERMISSIONS) expect(granted.has(p)).toBe(true);
+  });
+});
+
+describe('accounts schemas', () => {
+  it('requires sites for an ADMIN invitation and lowercases e-mails', () => {
+    expect(CreateInvitationSchema.safeParse({ email: 'a@x.test', role: 'ADMIN' }).success).toBe(
+      false,
+    );
+    const ok = CreateInvitationSchema.parse({ email: 'A@X.test', role: 'OWNER' });
+    expect(ok).toEqual({ email: 'a@x.test', role: 'OWNER', siteIds: [] });
+  });
+
+  it('rejects empty updates, unknown time zones and bad slugs', () => {
+    expect(UpdateSiteSchema.safeParse({}).success).toBe(false);
+    expect(UpdateSiteSchema.safeParse({ timezone: 'Mars/Olympus' }).success).toBe(false);
+    expect(UpdateSiteSchema.safeParse({ timezone: 'America/Sao_Paulo' }).success).toBe(true);
+    expect(
+      CreateTenantSchema.safeParse({ name: 'X', slug: 'Bad Slug', ownerEmail: 'o@x.test' }).success,
+    ).toBe(false);
+  });
+
+  it('accepts a PLATFORM me without tenant and an OWNER with all sites', () => {
+    const base = {
+      user: { id: 'u1', name: 'N', email: 'e@x.test', role: 'PLATFORM' },
+      permissions: ['tenant:read'],
+    };
+    expect(MeSchema.safeParse({ ...base, tenant: null, siteIds: [] }).success).toBe(true);
+    expect(
+      MeSchema.safeParse({
+        ...base,
+        user: { ...base.user, role: 'OWNER' },
+        tenant: { id: 't', name: 'T', slug: 't', status: 'ACTIVE' },
+        siteIds: 'all',
+      }).success,
+    ).toBe(true);
+  });
+});
