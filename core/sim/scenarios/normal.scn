@@ -1,0 +1,18 @@
+# A healthy cold room: the compressor cycles between 2 and 5 °C, the door opens briefly.
+# Expected: telemetry only, no alarm events.
+device id=sim-normal-01 probes=2 door=yes telemetry=60
+temp 0 high=8.0 low=off hyst=1.0 raise=900 clear=60
+temp 1 high=-15.0 low=off hyst=1.0 raise=900 clear=60
+door max_open=300
+power delay=30
+fault delay=120
+at 0 door closed
+at 0 power mains
+at 0 temp 1 -19.0
+ramp 0 600 temp 0 2.0 5.0
+ramp 600 1200 temp 0 5.0 2.0
+ramp 1200 1800 temp 0 2.0 5.0
+ramp 1800 2400 temp 0 5.0 2.0
+at 900 door open
+at 960 door closed
+end 2400

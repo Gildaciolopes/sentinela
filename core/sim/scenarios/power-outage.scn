@@ -1,0 +1,17 @@
+# The shop loses mains power for 50 minutes; the cold room warms up and recovers.
+# Expected: POWER_LOSS raise at t=150 s, TEMP_HIGH raise at about t=2820 s (8 °C crossed near
+# 1920 s + 15 min), POWER_LOSS clear at t=3120 s, TEMP_HIGH clear at about t=3820 s (at or below
+# 7 °C from about 3760 s, held 1 min).
+device id=sim-power-01 probes=1 door=yes telemetry=60
+temp 0 high=8.0 low=off hyst=1.0 raise=900 clear=60
+door max_open=300
+power delay=30
+fault delay=120
+at 0 temp 0 3.5
+at 0 door closed
+at 0 power mains
+at 120 power battery
+ramp 120 3120 temp 0 3.5 11.0
+at 3120 power mains
+ramp 3120 4320 temp 0 11.0 3.5
+end 4500
