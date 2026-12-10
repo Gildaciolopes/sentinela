@@ -35,11 +35,18 @@ export default defineConfig({
       dependencies: ['accounts', 'simulator'],
     },
     {
+      // E-mails in Mailpit, acknowledgement links, live dashboard.
+      name: 'alerts',
+      testMatch: /alerts\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+      dependencies: ['ingestion'],
+    },
+    {
       // Stops a dependency on purpose, so it runs after everything else.
       name: 'degraded',
       testMatch: /degraded\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
-      dependencies: ['browser', 'simulator', 'accounts', 'ingestion'],
+      dependencies: ['browser', 'simulator', 'accounts', 'ingestion', 'alerts'],
     },
   ],
 });

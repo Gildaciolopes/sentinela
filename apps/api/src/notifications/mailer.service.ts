@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import nodemailer, { type Transporter } from 'nodemailer';
-import { CONFIG, type Config } from '../config.js';
+import { CONFIG, type MailConfig } from '../config.js';
 
 export interface InvitationMail {
   to: string;
@@ -37,7 +37,7 @@ export class MailerService {
   private readonly logger = new Logger(MailerService.name);
   private readonly transport: Transporter;
 
-  constructor(@Inject(CONFIG) private readonly config: Config) {
+  constructor(@Inject(CONFIG) private readonly config: MailConfig) {
     this.transport = nodemailer.createTransport({
       host: config.smtpHost,
       port: config.smtpPort,
@@ -45,6 +45,22 @@ export class MailerService {
       ...(config.smtpUser && config.smtpPassword
         ? { auth: { user: config.smtpUser, pass: config.smtpPassword } }
         : {}),
+    });
+  }
+
+  /** Sends one message; rejects on SMTP errors so the caller can retry. */
+  async sendMessage(message: {
+    to: string;
+    subject: string;
+    text: string;
+    html?: string;
+  }): Promise<void> {
+    await this.transport.sendMail({
+      from: this.config.mailFrom,
+      to: message.to,
+      subject: message.subject,
+      text: message.text,
+      ...(message.html ? { html: message.html } : {}),
     });
   }
 

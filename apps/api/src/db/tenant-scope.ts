@@ -21,6 +21,8 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'Reading',
   'AlarmEvent',
   'Alarm',
+  'AckToken',
+  'Notification',
 ]);
 
 export class TenantScopeError extends Error {

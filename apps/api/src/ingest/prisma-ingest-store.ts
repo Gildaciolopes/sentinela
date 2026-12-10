@@ -1,6 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { AlarmChangeSink } from '../alerts/alerts.runtime.js';
+import type { AlarmEventType } from '../alerts/planner.js';
 import type { AppTx } from '../db/clients.js';
 import { PrismaService } from '../db/prisma.service.js';
+import { AnnounceGate } from './announce-gate.js';
 import { decideClear, decideRaise } from './alarm-state.js';
 import { DeviceDirectory } from './device-directory.js';
 import type {
@@ -14,6 +17,16 @@ import type {
 } from './types.js';
 
 type Tx = AppTx;
+
+/** Most the ingestion path waits for Redis after a commit. */
+const ANNOUNCE_WAIT_MS = 1500;
+
+/** An alarm transition committed by a transaction; announced to the alert pipeline afterwards. */
+interface Change {
+  type: AlarmEventType;
+  tenantId: string;
+  alarmId: string;
+}
 
 /** The server-generated DEVICE_SILENT events live under this boot id, with a per-device sequence. */
 const SERVER_BOOT = 0n;
@@ -29,7 +42,26 @@ export class PrismaIngestStore implements IngestStore {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(DeviceDirectory) private readonly directory: DeviceDirectory,
+    @Inject(AlarmChangeSink) private readonly sink: AlarmChangeSink,
   ) {}
+
+  private readonly gate = new AnnounceGate(ANNOUNCE_WAIT_MS);
+
+  /**
+   * Announces committed transitions: notification planning and live updates. Runs after the
+   * transaction, so a rolled-back write is never announced; a failure here is absorbed by the sink
+   * (the alarm is stored and the alert sweep recovers it).
+   */
+  private async announce(changes: readonly Change[]): Promise<void> {
+    if (changes.length === 0) return;
+    // Bounded wait with a circuit breaker (see AnnounceGate): with Redis down the queue add would
+    // wait for it, and the device's ACK (sent after this returns) must not. The announcement
+    // carries on in the background and the 5-minute sweep recovers a transition whose job was
+    // never queued.
+    await this.gate.run(async () => {
+      for (const c of changes) await this.sink.changed(c.type, c.tenantId, c.alarmId);
+    });
+  }
 
   findDevice(deviceId: string): Promise<IngestDevice | null> {
     return this.directory.findByDeviceId(deviceId);
@@ -40,9 +72,14 @@ export class PrismaIngestStore implements IngestStore {
   }
 
   async recordHello(device: IngestDevice, hello: HelloData, now: Date): Promise<void> {
+    const changes: Change[] = [];
     await this.prisma.client.$transaction(async (tx) => {
-      await this.touch(tx, device, now, { fwVersion: hello.fwVersion, bootId: hello.bootId });
+      await this.touch(tx, device, now, changes, {
+        fwVersion: hello.fwVersion,
+        bootId: hello.bootId,
+      });
     });
+    await this.announce(changes);
   }
 
   async recordTelemetry(
@@ -50,7 +87,8 @@ export class PrismaIngestStore implements IngestStore {
     data: TelemetryData,
     now: Date,
   ): Promise<TelemetryResult> {
-    return this.prisma.client.$transaction(async (tx) => {
+    const changes: Change[] = [];
+    const result = await this.prisma.client.$transaction(async (tx) => {
       const bootId = device.bootId ?? SERVER_BOOT;
       const { count } = await tx.reading.createMany({
         data: [
@@ -71,15 +109,19 @@ export class PrismaIngestStore implements IngestStore {
         ],
         skipDuplicates: true,
       });
-      await this.touch(tx, device, now);
-      if (count > 0) return 'stored';
+      await this.touch(tx, device, now, changes);
+      if (count > 0) return 'stored' as const;
       const latest = await tx.reading.aggregate({
         where: { tenantId: device.tenantId, deviceId: device.id, bootId },
         _max: { counter: true },
       });
       const top = latest._max.counter;
-      return top !== null && top > data.counter ? 'duplicate-lower-counter' : 'duplicate';
+      return top !== null && top > data.counter
+        ? ('duplicate-lower-counter' as const)
+        : ('duplicate' as const);
     });
+    await this.announce(changes);
+    return result;
   }
 
   async recordAlarmEvent(
@@ -87,7 +129,8 @@ export class PrismaIngestStore implements IngestStore {
     event: AlarmEventData,
     now: Date,
   ): Promise<RecordResult> {
-    return this.prisma.client.$transaction(async (tx) => {
+    const changes: Change[] = [];
+    const result = await this.prisma.client.$transaction(async (tx) => {
       const { tenantId, siteId } = device;
       const { count } = await tx.alarmEvent.createMany({
         data: [
@@ -109,14 +152,14 @@ export class PrismaIngestStore implements IngestStore {
         ],
         skipDuplicates: true,
       });
-      await this.touch(tx, device, now);
+      await this.touch(tx, device, now, changes);
       // A duplicate was applied the first time; re-applying it could reopen what a later event closed.
-      if (count === 0) return 'duplicate';
+      if (count === 0) return 'duplicate' as const;
       // Raw-only events never touch alarms; the channel check is defence in depth (the decoder
       // already rejects anything outside 0..3 before it gets here).
-      if (event.code === 'UNKNOWN' || event.kind === 'UNKNOWN') return 'stored';
+      if (event.code === 'UNKNOWN' || event.kind === 'UNKNOWN') return 'stored' as const;
       if (!Number.isInteger(event.channel) || event.channel < 0 || event.channel > 3) {
-        return 'stored';
+        return 'stored' as const;
       }
 
       const key = { tenantId, deviceId: device.id, code: event.code, channel: event.channel };
@@ -142,7 +185,7 @@ export class PrismaIngestStore implements IngestStore {
         const decision = decideRaise(open, later);
         if (decision.action === 'open' || decision.action === 'open-closed') {
           const closed = decision.action === 'open-closed';
-          await tx.alarm.createMany({
+          const made = await tx.alarm.createManyAndReturn({
             data: [
               {
                 tenantId,
@@ -160,9 +203,14 @@ export class PrismaIngestStore implements IngestStore {
               },
             ],
             skipDuplicates: true,
+            select: { id: true },
           });
+          for (const a of made) {
+            changes.push({ type: 'opened', tenantId, alarmId: a.id });
+            if (closed) changes.push({ type: 'closed', tenantId, alarmId: a.id });
+          }
         }
-        return 'stored';
+        return 'stored' as const;
       }
 
       const decision = decideClear(open, {
@@ -171,7 +219,7 @@ export class PrismaIngestStore implements IngestStore {
         value: event.value,
       });
       if (decision.action === 'close' && open) {
-        await tx.alarm.updateMany({
+        const { count: closedCount } = await tx.alarm.updateMany({
           where: { id: open.id, tenantId, state: 'OPEN' },
           data: {
             state: 'CLOSED',
@@ -180,9 +228,12 @@ export class PrismaIngestStore implements IngestStore {
             peakValue: decision.peakValue,
           },
         });
+        if (closedCount === 1) changes.push({ type: 'closed', tenantId, alarmId: open.id });
       }
-      return 'stored';
+      return 'stored' as const;
     });
+    await this.announce(changes);
+    return result;
   }
 
   async setOnline(device: IngestDevice, online: boolean): Promise<void> {
@@ -193,7 +244,8 @@ export class PrismaIngestStore implements IngestStore {
   }
 
   async openSilent(device: IngestDevice, now: Date, cutoff: Date): Promise<'opened' | 'skipped'> {
-    return this.prisma.client.$transaction(async (tx) => {
+    const changes: Change[] = [];
+    const result = await this.prisma.client.$transaction(async (tx) => {
       const { tenantId, siteId } = device;
       // Re-check the silence under the row lock: a message that arrived after the sweep read its
       // list must win, otherwise the alarm would stay open until the next message.
@@ -205,14 +257,14 @@ export class PrismaIngestStore implements IngestStore {
         },
         data: { online: false },
       });
-      if (stale.count === 0) return 'skipped';
+      if (stale.count === 0) return 'skipped' as const;
       const open = await tx.alarm.findFirst({
         where: { tenantId, deviceId: device.id, code: 'DEVICE_SILENT', state: 'OPEN' },
         select: { id: true },
       });
-      if (open) return 'skipped';
+      if (open) return 'skipped' as const;
       const eventId = await this.nextServerEventId(tx, device);
-      const created = await tx.alarm.createMany({
+      const created = await tx.alarm.createManyAndReturn({
         data: [
           {
             tenantId,
@@ -227,8 +279,11 @@ export class PrismaIngestStore implements IngestStore {
           },
         ],
         skipDuplicates: true, // the partial unique index: another process opened it first
+        select: { id: true },
       });
-      if (created.count === 0) return 'skipped';
+      const first = created[0];
+      if (!first) return 'skipped' as const;
+      changes.push({ type: 'opened', tenantId, alarmId: first.id });
       await tx.alarmEvent.createMany({
         data: [
           {
@@ -245,8 +300,10 @@ export class PrismaIngestStore implements IngestStore {
         ],
         skipDuplicates: true,
       });
-      return 'opened';
+      return 'opened' as const;
     });
+    await this.announce(changes);
+    return result;
   }
 
   /** Presence: any valid message proves the device is alive, so it also ends a silence alarm. */
@@ -254,6 +311,7 @@ export class PrismaIngestStore implements IngestStore {
     tx: Tx,
     device: IngestDevice,
     now: Date,
+    changes: Change[],
     extra: { fwVersion?: string; bootId?: bigint } = {},
   ): Promise<void> {
     const { tenantId, siteId } = device;
@@ -283,10 +341,11 @@ export class PrismaIngestStore implements IngestStore {
       ],
       skipDuplicates: true,
     });
-    await tx.alarm.updateMany({
+    const { count } = await tx.alarm.updateMany({
       where: { id: silent.id, tenantId, state: 'OPEN' },
       data: { state: 'CLOSED', closedAt: now, closeEventId: eventId },
     });
+    if (count === 1) changes.push({ type: 'closed', tenantId, alarmId: silent.id });
   }
 
   private async nextServerEventId(tx: Tx, device: IngestDevice): Promise<bigint> {

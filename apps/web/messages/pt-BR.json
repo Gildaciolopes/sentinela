@@ -148,7 +148,9 @@
     "mismatch": "As senhas não conferem.",
     "invalidTitle": "Convite inválido",
     "invalid": "Este convite é inválido, expirou ou já foi usado. Peça um novo ao administrador da conta.",
-    "toLogin": "Ir para o login"
+    "toLogin": "Ir para o login",
+    "tooManyTitle": "Muitas tentativas",
+    "tooMany": "Muitas tentativas a partir da sua rede. Aguarde um minuto e abra o link novamente."
   },
   "Devices": {
     "title": "Dispositivos",
@@ -191,6 +193,49 @@
       "POWER_LOSS": "Queda de energia",
       "DEVICE_SILENT": "Dispositivo sem sinal"
     },
-    "count": "{count, plural, =0 {sem alarmes} one {# alarme aberto} other {# alarmes abertos}}"
+    "count": "{count, plural, =0 {sem alarmes} one {# alarme aberto} other {# alarmes abertos}}",
+    "ack": "Confirmar",
+    "ackNote": "Observação (opcional)",
+    "ackConfirm": "Confirmar",
+    "acking": "Confirmando...",
+    "ackCancel": "Cancelar",
+    "ackError": "Não foi possível confirmar agora. Tente novamente.",
+    "ackInfo": "Confirmado por {name} às {time} ({channel})",
+    "ackChannel": {
+      "DASHBOARD": "painel",
+      "EMAIL_LINK": "e-mail"
+    }
+  },
+  "Live": {
+    "connected": "Ao vivo",
+    "connecting": "Conectando...",
+    "reconnecting": "Reconectando ao fluxo de alarmes...",
+    "newAlarm": "Novo alarme: {alarm} — {device}",
+    "dismiss": "Fechar",
+    "signedOut": "Sua sessão terminou.",
+    "signIn": "Entrar novamente"
+  },
+  "Ack": {
+    "title": "Confirmar alarme",
+    "lead": "Olá, {name}. Confirme que você viu este alarme.",
+    "site": "Local",
+    "device": "Dispositivo",
+    "alarm": "Alarme",
+    "value": "Valor",
+    "limit": "Limite",
+    "openedAt": "Aberto em",
+    "state": "Situação",
+    "stateOPEN": "Aberto",
+    "stateCLOSED": "Encerrado",
+    "probe": "sonda {n}",
+    "confirm": "Confirmar que vi o alarme",
+    "confirming": "Confirmando...",
+    "done": "Obrigado. Confirmação registrada.",
+    "already": "Este alarme já foi confirmado por {name} em {when}.",
+    "error": "Não foi possível registrar a confirmação. Tente novamente.",
+    "invalidTitle": "Link inválido",
+    "invalid": "Este link é inválido, expirou ou já foi usado. Abra o painel para ver o alarme.",
+    "tooManyTitle": "Muitas tentativas",
+    "tooMany": "Muitas tentativas a partir da sua rede. Aguarde um minuto e abra o link novamente."
   }
 }

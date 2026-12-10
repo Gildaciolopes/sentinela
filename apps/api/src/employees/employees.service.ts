@@ -170,6 +170,11 @@ export class EmployeesService {
       throw forbidden('This employee is also linked to sites outside your scope');
     }
     await this.prisma.client.$transaction(async (tx) => {
+      // Alarms keep the name of whoever acknowledged them; only the link to the row goes.
+      await tx.alarm.updateMany({
+        where: { tenantId, ackedByEmployeeId: id },
+        data: { ackedByEmployeeId: null },
+      });
       await tx.employee.delete({ where: { id, tenantId } });
       await writeAudit(
         tx,

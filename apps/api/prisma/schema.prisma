@@ -74,10 +74,11 @@ model User {
   active   Boolean @default(true)
 
   tenant      Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  sessions   Session[]
+  sessions    Session[]
   accounts    Account[]
   assignments SiteAssignment[]
   invitations Invitation[]
+  ackedAlarms Alarm[]
 
   @@index([tenantId])
   @@map("user")
@@ -152,8 +153,9 @@ model Employee {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  tenant Tenant         @relation(fields: [tenantId], references: [id])
-  sites  EmployeeSite[]
+  tenant      Tenant         @relation(fields: [tenantId], references: [id])
+  sites       EmployeeSite[]
+  ackedAlarms Alarm[]
 
   @@unique([tenantId, email])
   @@unique([tenantId, id])
@@ -197,7 +199,8 @@ model AuditLog {
   id          String   @id @default(cuid())
   tenantId    String?
   actorUserId String?
-  actorRole   Role
+  /// null for a signed acknowledgement link used by an employee (no role); see `data`.
+  actorRole   Role?
   action      String
   entityType  String
   entityId    String
@@ -336,28 +339,117 @@ model AlarmEvent {
   @@index([tenantId])
 }
 
+enum AckChannel {
+  DASHBOARD
+  EMAIL_LINK
+}
+
+enum RecipientKind {
+  USER
+  EMPLOYEE
+}
+
+enum NotificationKind {
+  OPEN
+  REMINDER
+  CLOSE
+  DIGEST
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  SKIPPED
+  FAILED
+}
+
 /// The state people act on. At most one OPEN row per (deviceId, code, channel): a partial unique
-/// index in the migration (Prisma cannot express it). Acknowledgement fields come in F4.
+/// index in the migration (Prisma cannot express it). The ack* columns record who acknowledged.
 model Alarm {
-  id           String     @id @default(cuid())
-  tenantId     String
-  siteId       String
-  deviceId     String
-  code         AlarmCode
-  channel      Int
-  state        AlarmState @default(OPEN)
-  openedAt     DateTime
-  closedAt     DateTime?
-  peakValue    Float?
-  threshold    Float?
+  id                String      @id @default(cuid())
+  tenantId          String
+  siteId            String
+  deviceId          String
+  code              AlarmCode
+  channel           Int
+  state             AlarmState  @default(OPEN)
+  openedAt          DateTime
+  closedAt          DateTime?
+  peakValue         Float?
+  threshold         Float?
   /// Boot and event id of the raise that opened it (events are ordered by event_id within a boot).
-  openBootId   BigInt
-  openEventId  BigInt
-  closeEventId BigInt?
+  openBootId        BigInt
+  openEventId       BigInt
+  closeEventId      BigInt?
+  ackedAt           DateTime?
+  ackedByUserId     String?
+  ackedByEmployeeId String?
+  /// Name at the time of the acknowledgement: it survives the deletion of the employee.
+  ackedByName       String?
+  ackChannel        AckChannel?
+  ackNote           String?
 
-  device Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
-  site   Site   @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Restrict)
+  device          Device         @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
+  site            Site           @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Restrict)
+  ackedByUser     User?          @relation(fields: [ackedByUserId], references: [id], onDelete: SetNull)
+  ackedByEmployee Employee?      @relation(fields: [tenantId, ackedByEmployeeId], references: [tenantId, id], onDelete: Restrict)
+  ackTokens       AckToken[]
+  notifications   Notification[]
 
+  @@unique([tenantId, id])
   @@index([tenantId, state, openedAt])
   @@index([deviceId, state])
+}
+
+// --- Alerts (F4) ------------------------------------------------------------------------------
+
+/// Personal acknowledgement link of one recipient for one alarm. Only the SHA-256 of the token is
+/// stored. One row per (alarm, recipient): every e-mail replaces the hash, so only the newest link works.
+model AckToken {
+  id            String        @id @default(cuid())
+  tenantId      String
+  alarmId       String
+  recipientKind RecipientKind
+  recipientId   String
+  /// One token per notification: a link already delivered is never replaced by a later e-mail.
+  /// Null only on rows from before this column existed.
+  notificationId String?      @unique
+  tokenHash     String        @unique
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime      @default(now())
+
+  alarm        Alarm         @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
+  notification Notification? @relation(fields: [notificationId], references: [id], onDelete: SetNull)
+
+  @@index([alarmId, recipientKind, recipientId])
+  @@index([tenantId])
+}
+
+/// The notification log and the dedupe: one row per (alarm, recipient, kind, sequence); digests per
+/// (recipient, date). The unique constraints make a re-processed event a no-op.
+model Notification {
+  id            String             @id @default(cuid())
+  tenantId      String
+  alarmId       String?
+  recipientKind RecipientKind
+  recipientId   String
+  email         String
+  kind          NotificationKind
+  /// 0 for OPEN, 1..REMINDER_MAX for REMINDER, 0 for CLOSE and DIGEST.
+  sequence      Int                @default(0)
+  /// The local day a DIGEST summarises (stored as a date).
+  digestDate    DateTime?          @db.Date
+  status        NotificationStatus @default(QUEUED)
+  reason        String?
+  createdAt     DateTime           @default(now())
+  sentAt        DateTime?
+
+  alarm     Alarm?     @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
+  ackTokens AckToken[]
+
+  @@unique([alarmId, recipientKind, recipientId, kind, sequence])
+  @@unique([recipientKind, recipientId, kind, digestDate])
+  @@index([tenantId])
+  @@index([status, createdAt])
 }

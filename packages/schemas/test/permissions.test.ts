@@ -106,3 +106,38 @@ describe('devices schemas', () => {
     ).toBe(false);
   });
 });
+
+describe('alerts schemas', () => {
+  it('parses a stream event with and without acknowledgement', async () => {
+    const { AlarmStreamEventSchema } = await import('../src/index.js');
+    const alarm = {
+      id: 'a1',
+      siteId: 's1',
+      deviceId: 'd1',
+      deviceName: 'Câmara',
+      code: 'DOOR_OPEN',
+      channel: 0,
+      state: 'OPEN',
+      openedAt: '2026-12-10T10:00:00.000Z',
+      closedAt: null,
+      peakValue: 5,
+      threshold: 5,
+      ack: null,
+    };
+    expect(AlarmStreamEventSchema.safeParse({ type: 'opened', alarm }).success).toBe(true);
+    const acked = {
+      ...alarm,
+      ack: {
+        ackedAt: '2026-12-10T10:05:00.000Z',
+        channel: 'EMAIL_LINK',
+        byName: 'Ana',
+        byKind: 'employee',
+        note: null,
+      },
+    };
+    expect(AlarmStreamEventSchema.safeParse({ type: 'acknowledged', alarm: acked }).success).toBe(
+      true,
+    );
+    expect(AlarmStreamEventSchema.safeParse({ type: 'deleted', alarm }).success).toBe(false);
+  });
+});

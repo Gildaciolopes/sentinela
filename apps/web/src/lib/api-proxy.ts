@@ -61,7 +61,7 @@ export function publicOrigin(request: Request, env: NodeJS.ProcessEnv = process.
  * present; production must run behind one (docs/architecture.md). Earlier entries are ignored.
  * An unparsable or missing value falls back to one shared bucket, which fails closed.
  */
-export function clientIp(request: Request): string {
+export function clientIp(request: { headers: { get(name: string): string | null } }): string {
   const raw = request.headers.get('x-forwarded-for');
   if (!raw) return FALLBACK_IP;
   const last = raw.split(',').at(-1)?.trim() ?? '';
@@ -101,6 +101,13 @@ export function buildUpstreamRequest(
   return { url: `${base}${incoming.pathname}${incoming.search}`, headers };
 }
 
+const isEventStream = (response: Response): boolean =>
+  (response.headers.get('content-type') ?? '').toLowerCase().startsWith('text/event-stream');
+
+/**
+ * The upstream body is handed over as a ReadableStream, never read into memory, so SSE chunks
+ * reach the browser as they arrive.
+ */
 export function buildDownstreamResponse(upstream: Response): Response {
   const headers = new Headers();
   upstream.headers.forEach((value, key) => {
@@ -109,6 +116,11 @@ export function buildDownstreamResponse(upstream: Response): Response {
   // Several Set-Cookie headers must stay separate, so they are appended one by one.
   for (const cookie of upstream.headers.getSetCookie()) headers.append('set-cookie', cookie);
   headers.set('cache-control', 'no-store');
+  if (isEventStream(upstream)) {
+    // Server-Sent Events: never transform or buffer in an intermediary (nginx honours this one).
+    headers.set('cache-control', 'no-store, no-transform');
+    headers.set('x-accel-buffering', 'no');
+  }
   const noBody = upstream.status === 204 || upstream.status === 304;
   return new Response(noBody ? null : upstream.body, {
     status: upstream.status,
@@ -168,6 +180,8 @@ export async function forwardToApi(request: Request): Promise<Response> {
       body,
       redirect: 'manual',
       cache: 'no-store',
+      // A closed tab aborts the request; forwarding it frees the API connection (SSE streams).
+      signal: request.signal,
     });
     return buildDownstreamResponse(upstream);
   } catch {

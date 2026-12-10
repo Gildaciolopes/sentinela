@@ -57,25 +57,53 @@ export class SessionGuard implements CanActivate {
       return true;
     }
     const req = context.switchToHttp().getRequest<ActorRequest>();
-    const session = await this.auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-    if (!session) throw unauthenticated();
-
-    // SYSTEM CLIENT: the actor's tenant is unknown until this user row is read (and PLATFORM has none).
-    const user = await this.system.client.user.findUnique({
-      where: { id: session.user.id },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        tenantId: true,
-        active: true,
-        tenant: { select: { id: true, name: true, slug: true, status: true } },
-        assignments: { select: { siteId: true } },
-      },
-    });
-    if (!user?.active) throw unauthenticated();
-    req.actor = buildActor(user);
+    const actor = await resolveActor(this.auth, this.system, fromNodeHeaders(req.headers));
+    if (!actor) throw unauthenticated();
+    req.actor = actor;
     return true;
+  }
+}
+
+/**
+ * The actor of a session cookie, loaded fresh (user, tenant status, site assignments), or null
+ * when there is no session or the user is inactive. Shared by the guard and by long-lived
+ * connections (the alarm stream) that must re-check who they serve.
+ */
+export async function resolveActor(
+  auth: Auth,
+  system: SystemPrismaService,
+  headers: Headers,
+): Promise<Actor | null> {
+  const session = await auth.api.getSession({ headers });
+  if (!session) return null;
+
+  // SYSTEM CLIENT: the actor's tenant is unknown until this user row is read (and PLATFORM has none).
+  const user = await system.client.user.findUnique({
+    where: { id: session.user.id },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      tenantId: true,
+      active: true,
+      tenant: { select: { id: true, name: true, slug: true, status: true } },
+      assignments: { select: { siteId: true } },
+    },
+  });
+  if (!user?.active) return null;
+  return buildActor(user);
+}
+
+/** Re-resolves an actor from the headers of an earlier request (long-lived connections). */
+@Injectable()
+export class ActorResolver {
+  constructor(
+    @Inject(AUTH) private readonly auth: Auth,
+    @Inject(SystemPrismaService) private readonly system: SystemPrismaService,
+  ) {}
+
+  resolve(headers: Headers): Promise<Actor | null> {
+    return resolveActor(this.auth, this.system, headers);
   }
 }

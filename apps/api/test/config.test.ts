@@ -114,6 +114,9 @@ describe('loadWorkerConfig', () => {
     MQTT_URL: valid.MQTT_URL,
     MQTT_INGEST_USERNAME: 'ingest',
     MQTT_INGEST_PASSWORD: 'ingest-pass',
+    WEB_URL: 'https://app.example/',
+    SMTP_HOST: 'mailpit',
+    SMTP_PORT: '1025',
   };
 
   it('needs no HTTP-only variables and applies the defaults', () => {
@@ -127,7 +130,42 @@ describe('loadWorkerConfig', () => {
       silentAfterS: 600,
       silentCheckS: 30,
       production: false,
+      webUrl: 'https://app.example',
+      smtpHost: 'mailpit',
+      smtpPort: 1025,
+      mailFrom: 'Sentinela <no-reply@sentinela.local>',
+      smtpSecure: false,
+      reminderIntervalMin: 30,
+      reminderMax: 3,
+      mailRatePerMinute: 20,
+      mailDailyCap: 450,
     });
+  });
+
+  it('reads the alert settings', () => {
+    const cfg = loadWorkerConfig({
+      ...worker,
+      REMINDER_INTERVAL_MIN: '10',
+      REMINDER_MAX: '5',
+      MAIL_RATE_PER_MINUTE: '60',
+      MAIL_DAILY_CAP: '100',
+      SMTP_USER: 'u',
+      SMTP_PASSWORD: 'p',
+    });
+    expect([
+      cfg.reminderIntervalMin,
+      cfg.reminderMax,
+      cfg.mailRatePerMinute,
+      cfg.mailDailyCap,
+    ]).toEqual([10, 5, 60, 100]);
+    expect([cfg.smtpUser, cfg.smtpPassword]).toEqual(['u', 'p']);
+  });
+
+  it('the worker needs WEB_URL and SMTP_HOST to send alerts', () => {
+    const { WEB_URL: _w, ...rest } = worker;
+    expect(() => loadWorkerConfig(rest)).toThrow(/WEB_URL/);
+    const { SMTP_HOST: _s, ...rest2 } = worker;
+    expect(() => loadWorkerConfig(rest2)).toThrow(/SMTP_HOST/);
   });
 
   it('reads the silence limits and the queue limit', () => {

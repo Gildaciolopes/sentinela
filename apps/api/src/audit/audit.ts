@@ -6,7 +6,8 @@ export interface AuditEntry {
   /** null only for PLATFORM actions that touch no single tenant (e.g. listing tenants). */
   tenantId: string | null;
   actorUserId: string | null;
-  actorRole: Role;
+  /** null for a signed-link acknowledgement by an employee (no account, no role). */
+  actorRole: Role | null;
   action: string;
   entityType: string;
   entityId: string;

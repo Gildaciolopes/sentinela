@@ -21,6 +21,8 @@ reports.
   platform operations, all under `/api`.
 - Device ingestion (below): per-device broker credentials, claim, readings, alarms, the ingestion
   worker and the silent device alarm.
+- Alerts (below): recipients, notification pipeline, mail budget, acknowledgement (dashboard and
+  signed e-mail link) and live alarm updates (SSE).
 - Graceful shutdown on SIGTERM/SIGINT.
 
 ## Accounts and multitenancy
@@ -110,7 +112,7 @@ in a site outside an ADMIN's assignments is `403`. Bodies and responses are the 
   username, so run one worker instance), QoS 1 on `sentinela/v1/d/+/up` and `.../status`.
   It stores readings, raw alarm events and the open/closed alarm state, acknowledges every valid
   alarm event on the device's `down` topic, and runs the silent device check as a BullMQ repeatable
-  job. It needs no HTTP, auth or SMTP variables. Counters are logged every minute.
+  job. It needs no HTTP or auth variables (SMTP only for alerts, see Alerts). Counters are logged every minute.
 - **Silent device**: a claimed device not heard from for `DEVICE_SILENT_AFTER_S` gets a
   `DEVICE_SILENT` alarm; any later message closes it.
 - **Alarm ordering**: events of a boot apply by event id. A clear older than the raise that opened
@@ -123,6 +125,46 @@ in a site outside an ADMIN's assignments is `403`. Bodies and responses are the 
 ```bash
 node dist/worker.js        # ingestion worker (docker: command of the worker service)
 ```
+
+## Alerts
+
+Design and data flow: `docs/architecture.md` (Alerts). Code in `src/alerts/` (pipeline) and
+`src/alarms/` (acknowledgement, stream).
+
+| Route                      | Access                          | Notes                                                                     |
+| -------------------------- | ------------------------------- | ------------------------------------------------------------------------- |
+| `POST /api/alarms/:id/ack` | `alarm:ack` + site scope        | body `{ note? }`; idempotent (second call keeps the first); audited        |
+| `GET /api/alarms/stream`   | `alarm:read`                    | Server-Sent Events, `event: alarm`, data `AlarmStreamEvent`; scoped        |
+| `GET /api/ack/:token`      | public, throttled per client IP | shows the alarm (`AckLinkView`); never changes anything                    |
+| `POST /api/ack/:token`     | public, throttled per client IP | acknowledges as the link's person, channel `EMAIL_LINK`; spends the token  |
+
+`GET /api/alarms` and `GET /api/alarms/:id` now carry `ack` (`null` until acknowledged). Unknown,
+expired and used tokens are one identical `404`.
+
+- **Worker** also runs the alert pipeline: BullMQ queues `alarm-events`, `mail` (limiter
+  `MAIL_RATE_PER_MINUTE`, priorities OPEN > CLOSE > REMINDER > DIGEST) and `alert-sweeps`
+  (reminders every 5 minutes, digest hourly), and sends through SMTP (`MailerService`). Job ids are
+  deterministic (`open-<alarm>`, `close-<alarm>`, the notification id), the `Notification` unique
+  keys are the dedupe.
+- **Budget**: Redis counter per UTC day. Below 90% of `MAIL_DAILY_CAP` everything is sent; from 90%
+  reminders and digests are `SKIPPED` (`budget`); OPEN and CLOSE go until the cap, then everything
+  is `SKIPPED` (`daily-cap`). Skips are counted and logged.
+- **Ack links**: one `AckToken` per notification, SHA-256 stored, 72 h. Every OPEN or REMINDER
+  e-mail has its own token (kept even if the send fails); acknowledging with one burns all tokens
+  of that (alarm, recipient). The recipient must still belong to the alarm's site at send time and
+  at link time (`not-recipient` / 404). The system client is used by
+  the token lookup (`alarms/ack-links.service.ts`) and the worker sweeps
+  (`alerts/sweep-directory.ts`); everything else is tenant-scoped (`AckToken` and `Notification`
+  are in the safety net).
+- **Employees** are deleted after their link to alarms is cleared (`ackedByEmployeeId`); the alarm
+  keeps `ackedByName`.
+- **Live updates**: Redis pub/sub `alarms:<tenantId>` carries only `{ type, alarmId }`; the SSE
+  handler reloads the alarm through the scoped query and drops what the caller may not see. It
+  re-validates the session and reloads the actor at most every 30 s per connection (signed out,
+  inactive or suspended ends the stream with `event: end`) and caps a stream at 10 minutes.
+- **Ingestion and Redis**: announcing a transition waits for Redis at most 1.5 s; after a timeout
+  announcements are fire-and-forget for 30 s (at most 100 in flight, the rest dropped and counted);
+  the 5-minute sweep re-plans alarms without notifications.
 
 ## Environment
 
@@ -140,6 +182,11 @@ node dist/worker.js        # ingestion worker (docker: command of the worker ser
 | `INGEST_QUEUE_LIMIT` | `1000`                                    | worker: messages held in memory; beyond it the newest are dropped |
 | `DEVICE_SILENT_AFTER_S` | `600`                                  | worker: silence before a `DEVICE_SILENT` alarm         |
 | `DEVICE_SILENT_CHECK_S` | `30`                                   | worker: how often the silent check runs                |
+| `REMINDER_INTERVAL_MIN` | `30`                                   | worker: minutes between reminders of an unacknowledged alarm |
+| `REMINDER_MAX`       | `3`                                       | worker: reminders per alarm and person                 |
+| `MAIL_RATE_PER_MINUTE` | `20`                                    | worker: global send rate                               |
+| `MAIL_DAILY_CAP`     | `450`                                     | worker: e-mails per UTC day (reminders/digests stop at 90%) |
+| `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_SECURE` | none         | optional SMTP login (e.g. a Gmail app password in a pilot) |
 | `SEED_DEVICE_PASSWORD` | `sentinela-dev-device`                  | seed only: MQTT password of the four simulator devices |
 | `SMTP_HOST`          | none                                      | Mailpit in development and CI                          |
 | `SMTP_PORT`          | none                                      | `1025` for Mailpit                                     |
@@ -147,7 +194,8 @@ node dist/worker.js        # ingestion worker (docker: command of the worker ser
 | `SEED_PASSWORD`      | `sentinela-dev-password`                  | seed only, development only                            |
 
 The API needs the admin and health accounts; the worker needs `DATABASE_URL`, `REDIS_URL`,
-`MQTT_URL` and the ingest account (`loadWorkerConfig`), and none of the HTTP-only variables.
+`MQTT_URL`, the ingest account, `WEB_URL` and `SMTP_HOST`/`SMTP_PORT` (`loadWorkerConfig`: it sends
+the alert e-mails), and none of the HTTP-only variables.
 
 Invalid or missing values stop the process at startup with a message that names the variables but
 never prints their values. See `.env.example` at the repository root for local defaults.

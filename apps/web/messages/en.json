@@ -148,7 +148,9 @@
     "mismatch": "The passwords do not match.",
     "invalidTitle": "Invalid invitation",
     "invalid": "This invitation is invalid, expired or already used. Ask the account administrator for a new one.",
-    "toLogin": "Go to sign in"
+    "toLogin": "Go to sign in",
+    "tooManyTitle": "Too many attempts",
+    "tooMany": "Too many attempts from your network. Wait a minute and open the link again."
   },
   "Devices": {
     "title": "Devices",
@@ -191,6 +193,49 @@
       "POWER_LOSS": "Power loss",
       "DEVICE_SILENT": "Device silent"
     },
-    "count": "{count, plural, =0 {no alarms} one {# open alarm} other {# open alarms}}"
+    "count": "{count, plural, =0 {no alarms} one {# open alarm} other {# open alarms}}",
+    "ack": "Acknowledge",
+    "ackNote": "Note (optional)",
+    "ackConfirm": "Confirm",
+    "acking": "Confirming...",
+    "ackCancel": "Cancel",
+    "ackError": "Could not acknowledge right now. Try again.",
+    "ackInfo": "Acknowledged by {name} at {time} ({channel})",
+    "ackChannel": {
+      "DASHBOARD": "dashboard",
+      "EMAIL_LINK": "e-mail"
+    }
+  },
+  "Live": {
+    "connected": "Live",
+    "connecting": "Connecting...",
+    "reconnecting": "Reconnecting to the alarm stream...",
+    "newAlarm": "New alarm: {alarm} — {device}",
+    "dismiss": "Dismiss",
+    "signedOut": "Your session ended.",
+    "signIn": "Sign in again"
+  },
+  "Ack": {
+    "title": "Acknowledge alarm",
+    "lead": "Hello, {name}. Confirm that you have seen this alarm.",
+    "site": "Site",
+    "device": "Device",
+    "alarm": "Alarm",
+    "value": "Value",
+    "limit": "Limit",
+    "openedAt": "Opened",
+    "state": "State",
+    "stateOPEN": "Open",
+    "stateCLOSED": "Closed",
+    "probe": "probe {n}",
+    "confirm": "Confirm that I saw the alarm",
+    "confirming": "Confirming...",
+    "done": "Thank you. Acknowledgement recorded.",
+    "already": "This alarm was already acknowledged by {name} on {when}.",
+    "error": "Could not record the acknowledgement. Try again.",
+    "invalidTitle": "Invalid link",
+    "invalid": "This link is invalid, expired or already used. Open the dashboard to see the alarm.",
+    "tooManyTitle": "Too many attempts",
+    "tooMany": "Too many attempts from your network. Wait a minute and open the link again."
   }
 }

@@ -7,12 +7,13 @@ import { SystemPrismaService } from '../db/system-prisma.service.js';
 import { AUTH, createAuth } from './auth.js';
 import { PermissionGuard, TenantStatusGuard } from './guards.js';
 import { OriginGuard } from './origin.guard.js';
-import { SessionGuard } from './session.guard.js';
+import { ActorResolver, SessionGuard } from './session.guard.js';
 
 @Global()
 @Module({
   providers: [
     Throttle,
+    ActorResolver,
     {
       provide: AUTH,
       // SYSTEM CLIENT: the Better Auth adapter reads/writes its own tables before any tenant is known.
@@ -27,6 +28,6 @@ import { SessionGuard } from './session.guard.js';
     { provide: APP_GUARD, useClass: PermissionGuard },
     { provide: APP_FILTER, useClass: ApiExceptionFilter },
   ],
-  exports: [AUTH, Throttle],
+  exports: [AUTH, Throttle, ActorResolver],
 })
 export class AuthModule {}

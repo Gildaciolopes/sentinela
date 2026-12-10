@@ -38,7 +38,17 @@ export interface DbConfig {
   readonly databaseUrl: string;
 }
 
-export interface Config extends DbConfig {
+/** What the SMTP sender needs; both the API and the worker config satisfy it. */
+export interface MailConfig {
+  readonly smtpHost: string;
+  readonly smtpPort: number;
+  readonly mailFrom: string;
+  readonly smtpUser?: string;
+  readonly smtpPassword?: string;
+  readonly smtpSecure: boolean;
+}
+
+export interface Config extends DbConfig, MailConfig {
   readonly port: number;
   readonly redisUrl: string;
   readonly mqttUrl: string;
@@ -124,11 +134,30 @@ const WorkerConfigSchema = z.object({
   DEVICE_SILENT_AFTER_S: z.coerce.number().int().min(10).max(604_800).default(600),
   /** How often the silent check runs. */
   DEVICE_SILENT_CHECK_S: z.coerce.number().int().min(1).max(3600).default(30),
+  /** Public origin of the web app: dashboard and acknowledgement links in e-mails. */
+  WEB_URL: z.url(),
+  SMTP_HOST: z.string().min(1),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535),
+  MAIL_FROM: z.string().min(3).default('Sentinela <no-reply@sentinela.local>'),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASSWORD: z.string().min(1).optional(),
+  SMTP_SECURE: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
+  /** Minutes between reminders of an unacknowledged alarm. */
+  REMINDER_INTERVAL_MIN: z.coerce.number().int().min(1).max(1440).default(30),
+  /** Most reminders sent per alarm and recipient. */
+  REMINDER_MAX: z.coerce.number().int().min(0).max(20).default(3),
+  /** Global send rate (BullMQ limiter). */
+  MAIL_RATE_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(20),
+  /** E-mails per UTC day (Gmail allows 500; the default leaves headroom). */
+  MAIL_DAILY_CAP: z.coerce.number().int().min(1).max(1_000_000).default(450),
   NODE_ENV: z.string().optional(),
 });
 
-/** Configuration of the ingestion worker: no HTTP, auth or SMTP variables. */
-export interface WorkerConfig extends DbConfig {
+/** Configuration of the worker: ingestion, alert pipeline and the SMTP sender. No HTTP or auth. */
+export interface WorkerConfig extends DbConfig, MailConfig {
   readonly redisUrl: string;
   readonly mqttUrl: string;
   readonly mqttUsername: string;
@@ -137,6 +166,12 @@ export interface WorkerConfig extends DbConfig {
   readonly silentAfterS: number;
   readonly silentCheckS: number;
   readonly production: boolean;
+  /** Origin only (no trailing slash). */
+  readonly webUrl: string;
+  readonly reminderIntervalMin: number;
+  readonly reminderMax: number;
+  readonly mailRatePerMinute: number;
+  readonly mailDailyCap: number;
 }
 
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
@@ -153,6 +188,17 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     silentAfterS: d.DEVICE_SILENT_AFTER_S,
     silentCheckS: d.DEVICE_SILENT_CHECK_S,
     production: d.NODE_ENV === 'production',
+    webUrl: new URL(d.WEB_URL).origin,
+    smtpHost: d.SMTP_HOST,
+    smtpPort: d.SMTP_PORT,
+    mailFrom: d.MAIL_FROM,
+    smtpSecure: d.SMTP_SECURE,
+    ...(d.SMTP_USER ? { smtpUser: d.SMTP_USER } : {}),
+    ...(d.SMTP_PASSWORD ? { smtpPassword: d.SMTP_PASSWORD } : {}),
+    reminderIntervalMin: d.REMINDER_INTERVAL_MIN,
+    reminderMax: d.REMINDER_MAX,
+    mailRatePerMinute: d.MAIL_RATE_PER_MINUTE,
+    mailDailyCap: d.MAIL_DAILY_CAP,
   };
 }
 

@@ -40,12 +40,35 @@ public site will live in this one app (route groups); today it holds the foundat
   the cards render without them. Test ids: `device-list`, `device-row-<id>`, `device-temp-<id>`,
   `device-open-alarms-<id>`, `alarm-list`, `alarm-row-<id>`, `claim-form`, `claim-device-id`,
   `claim-code`, `claim-name`, `claim-submit`, `claim-error`.
+- **Live alarms and acknowledgement** (F4, built against the spec and mocks until the API lands):
+  `AlarmStreamProvider` opens one `EventSource('/api/alarms/stream')` on the site page (events
+  filtered to the site) and on the dashboard (all sites; the card open-alarm counts follow the
+  stream). Each event is validated with `AlarmStreamEventSchema` and merged by pure functions in
+  `src/lib/alarm-stream.ts` (opened inserts at the top, closed leaves the open panel,
+  acknowledged shows the ack). A new alarm shows a toast that drops in from the top with a FluidUI
+  spring (appears without motion under `prefers-reduced-motion`), auto-dismisses after 8 s and is
+  announced through an `aria-live="assertive"` region. The browser reconnects by itself; if it
+  gives up we ask `/api/me` why: 401 shows the signed-out state with a link to sign in, 403 stops,
+  anything else reopens with backoff, and a "reconnecting" hint shows after 10 s. `event: end`
+  (the server's 10-minute cap) reconnects immediately, and every open after the first refreshes the
+  server-rendered lists and counts. With `alarm:ack`
+  each open alarm has a "Confirmar" button with an optional note (`POST /api/alarms/:id/ack`), and
+  acknowledged rows read "Confirmado por <name> às <time> (painel | e-mail)". The public
+  `/ack?token=` page (no session) reads `GET /api/ack/:token`, shows the alarm and acknowledges
+  only on an explicit click (`POST /api/ack/:token`, never on load); invalid, expired and used
+  links show one message, and a throttled visit (429) shows "too many attempts" instead. Test ids: `live-status` (`data-state` connected | reconnecting | signed-out), `live-signin`,
+  `alarm-toast`, `alarm-ack-button-<id>`, `alarm-ack-note-<id>`, `alarm-ack-confirm-<id>`,
+  `alarm-ack-info-<id>`, `ack-page`, `ack-confirm`, `ack-done`, `ack-error`, `ack-already`.
 - **`/api/*` proxy** (`src/app/api/[...path]/route.ts`, logic in `src/lib/api-proxy.ts`): forwards
   every method to `API_INTERNAL_URL/api/*` with query, body, cookie and content type, sends
   `Origin` as `WEB_URL` (so Better Auth sees the public origin) and returns status, body and all
   `Set-Cookie` headers unchanged. The browser only talks to its own origin; the session cookie is
-  first-party. `/api/status` keeps its own, more specific route.
-- **Server data access** in `src/lib/api.ts` (forwards the visitor's cookie, validates with the zod
+  first-party. Response bodies are passed through as streams (never buffered), so Server-Sent
+  Events arrive as they are sent (`no-store, no-transform`, `x-accel-buffering: no`), and the
+  client's abort is forwarded to the upstream fetch so a closed tab frees the API connection.
+  `/api/status` keeps its own, more specific route.
+- **Server data access** in `src/lib/api.ts` (forwards the visitor's cookie and address, derived
+  like the proxy does so the API's per-address throttle sees the visitor, not the web server; validates with the zod
   schemas of `@sentinela/schemas`, 401 to login, 404 to not-found, 403 to a result the page renders)
   and `src/lib/client-api.ts` for mutations.
 - **`src/proxy.ts`** keeps `next-intl` and redirects `/dashboard` paths without a Better Auth

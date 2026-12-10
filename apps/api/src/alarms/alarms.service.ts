@@ -1,51 +1,26 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Alarm, AlarmDetail, AlarmQuery } from '@sentinela/schemas';
+import type { AckAlarm, AlarmAck, AlarmDetail, AlarmQuery, AlarmWithAck } from '@sentinela/schemas';
 import type { Actor } from '../auth/actor.js';
 import { forbidden, notFound } from '../common/api-error.js';
+import { AlarmBus } from '../alerts/alarm-bus.js';
+import { auditAs, writeAudit } from '../audit/audit.js';
 import { PrismaService } from '../db/prisma.service.js';
-import type { AlarmCode } from '../generated/prisma/enums.js';
 import { PolicyService } from '../policy/policy.service.js';
+import { toAlarm, WITH_DEVICE } from './alarm-mapping.js';
 
-interface AlarmRow {
-  id: string;
-  siteId: string;
-  deviceId: string;
-  code: AlarmCode;
-  channel: number;
-  state: 'OPEN' | 'CLOSED';
-  openedAt: Date;
-  closedAt: Date | null;
-  peakValue: number | null;
-  threshold: number | null;
-  device: { name: string };
-}
-
-const toAlarm = (a: AlarmRow): Alarm => ({
-  id: a.id,
-  siteId: a.siteId,
-  deviceId: a.deviceId,
-  deviceName: a.device.name,
-  // UNKNOWN codes are kept as raw events only and never open an alarm.
-  code: a.code as Alarm['code'],
-  channel: a.channel,
-  state: a.state,
-  openedAt: a.openedAt.toISOString(),
-  closedAt: a.closedAt?.toISOString() ?? null,
-  peakValue: a.peakValue,
-  threshold: a.threshold,
-});
-
-const WITH_DEVICE = { device: { select: { name: true } } } as const;
+/** The alarm detail with its acknowledgement (a superset of the F3b response). */
+export type AlarmDetailWithAck = AlarmDetail & { ack: AlarmAck | null };
 
 @Injectable()
 export class AlarmsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PolicyService) private readonly policy: PolicyService,
+    @Inject(AlarmBus) private readonly bus: AlarmBus,
   ) {}
 
   /** Newest first, within the actor's scope; `siteId` narrows it and is checked like any site. */
-  async list(actor: Actor, query: AlarmQuery): Promise<Alarm[]> {
+  async list(actor: Actor, query: AlarmQuery): Promise<AlarmWithAck[]> {
     const scope = query.siteId
       ? {
           tenantId: (await this.policy.assertSiteAccess(actor, query.siteId)).tenantId,
@@ -61,7 +36,7 @@ export class AlarmsService {
     return rows.map(toAlarm);
   }
 
-  async get(actor: Actor, id: string): Promise<AlarmDetail> {
+  async get(actor: Actor, id: string): Promise<AlarmDetailWithAck> {
     if (!actor.tenantId || actor.role === 'PLATFORM') throw notFound();
     const alarm = await this.prisma.client.alarm.findFirst({
       where: { id, tenantId: actor.tenantId },
@@ -94,5 +69,70 @@ export class AlarmsService {
           receivedAt: e.receivedAt.toISOString(),
         })),
     };
+  }
+
+  /**
+   * Acknowledges from the dashboard. 404 for another tenant's alarm, 403 for an ADMIN whose
+   * assignments do not include its site. Idempotent: a second acknowledgement changes nothing and
+   * returns the first one. Closed alarms may be acknowledged late.
+   */
+  async acknowledge(actor: Actor, id: string, input: AckAlarm): Promise<AlarmWithAck> {
+    if (!actor.tenantId || actor.role === 'PLATFORM') throw notFound();
+    const tenantId = actor.tenantId;
+    const found = await this.prisma.client.alarm.findFirst({
+      where: { id, tenantId },
+      select: { deviceId: true },
+    });
+    if (!found) throw notFound();
+    await this.policy.assertDeviceAccess(actor, found.deviceId);
+
+    const now = new Date();
+    const changed = await this.prisma.client.$transaction(async (tx) => {
+      const { count } = await tx.alarm.updateMany({
+        where: { id, tenantId, ackedAt: null },
+        data: {
+          ackedAt: now,
+          ackedByUserId: actor.userId,
+          ackedByEmployeeId: null,
+          ackedByName: actor.name,
+          ackChannel: 'DASHBOARD',
+          ackNote: input.note ?? null,
+        },
+      });
+      if (count === 1) {
+        await writeAudit(
+          tx,
+          auditAs(actor, {
+            action: 'alarm.ack',
+            entityType: 'Alarm',
+            entityId: id,
+            data: { channel: 'DASHBOARD' },
+          }),
+        );
+      }
+      return count === 1;
+    });
+    const alarm = await this.prisma.client.alarm.findFirst({
+      where: { id, tenantId },
+      include: WITH_DEVICE,
+    });
+    if (!alarm) throw notFound();
+    if (changed) await this.bus.publish(tenantId, { type: 'acknowledged', alarmId: id });
+    return toAlarm(alarm);
+  }
+
+  /**
+   * One alarm for the live stream, or null when it is not the actor's to see: other tenant or,
+   * for an ADMIN, a site outside the assignments. The signal on Redis carries only an id, so this
+   * scoped read is what decides who receives what.
+   */
+  async forStream(actor: Actor, alarmId: string): Promise<AlarmWithAck | null> {
+    if (!actor.tenantId || actor.role === 'PLATFORM') return null;
+    const alarm = await this.prisma.client.alarm.findFirst({
+      where: { id: alarmId, tenantId: actor.tenantId },
+      include: WITH_DEVICE,
+    });
+    if (!alarm || !this.policy.canReachSite(actor, alarm.siteId)) return null;
+    return toAlarm(alarm);
   }
 }

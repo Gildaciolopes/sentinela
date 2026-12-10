@@ -1,11 +1,11 @@
 import { MeSchema, type Me } from '@sentinela/schemas';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
 
 import { redirect } from '@/i18n/navigation';
 
-import { API_DEFAULT_URL } from './api-proxy';
+import { API_DEFAULT_URL, clientIp } from './api-proxy';
 
 /** Structural subset of a zod schema, so this file needs no direct zod import. */
 export type Parser<T> = {
@@ -17,15 +17,21 @@ export type ServerResult<T> =
 
 export type RawResponse = { status: number; body: unknown };
 
-/** Calls the API from a server component, forwarding the visitor's cookie. */
+/**
+ * Calls the API from a server component, forwarding the visitor's cookie and address. The API
+ * rate-limits public routes per `x-forwarded-for`; without it every visitor's page render would
+ * share the web server's own address and one bucket. The value is derived exactly as the proxy
+ * does (`clientIp`), never copied from the incoming header.
+ */
 export async function serverFetchRaw(path: string): Promise<RawResponse> {
   const base = (process.env.API_INTERNAL_URL ?? API_DEFAULT_URL).replace(/\/+$/, '');
   const cookie = (await cookies()).toString();
+  const ip = clientIp({ headers: await headers() });
   let response: Response;
   try {
     response = await fetch(`${base}/api${path}`, {
       cache: 'no-store',
-      headers: cookie ? { cookie } : {},
+      headers: { 'x-forwarded-for': ip, ...(cookie ? { cookie } : {}) },
     });
   } catch {
     return { status: 502, body: null };

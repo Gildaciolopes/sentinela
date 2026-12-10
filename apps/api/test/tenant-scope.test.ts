@@ -185,6 +185,7 @@ describe('checkTenantScope: other cases', () => {
   it('covers every tenant-owned model', () => {
     expect([...TENANT_MODELS].sort()).toEqual(
       [
+        'AckToken',
         'Alarm',
         'AlarmEvent',
         'AuditLog',
@@ -192,6 +193,7 @@ describe('checkTenantScope: other cases', () => {
         'Employee',
         'EmployeeSite',
         'Invitation',
+        'Notification',
         'Reading',
         'Site',
         'SiteAssignment',
@@ -202,7 +204,7 @@ describe('checkTenantScope: other cases', () => {
   });
 
   it('guards the device, reading and alarm models like any tenant-owned model', () => {
-    for (const model of ['Device', 'Reading', 'AlarmEvent', 'Alarm']) {
+    for (const model of ['Device', 'Reading', 'AlarmEvent', 'Alarm', 'AckToken', 'Notification']) {
       bad(model, 'findMany', { where: { siteId: 's1' } });
       ok(model, 'findMany', { where: { tenantId: T, siteId: 's1' } });
       bad(model, 'findUnique', { where: { id: 'x' } });
