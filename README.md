@@ -67,13 +67,14 @@ firmware/          ESP32-S3 (PlatformIO)
 packages/schemas/  shared TypeScript types and MQTT message schemas
 ml/                Python: detector evaluation and training
 infra/             Docker Compose, Mosquitto, PostgreSQL, Redis, Mailpit
-docs/              architecture, feasibility
+docs/              architecture, feasibility, visual identity
 ```
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
 - [Feasibility study: costs, risks, what can be proven without hardware](docs/feasibility.md)
+- [Visual identity](docs/brand.md)
 
 ## License
 
