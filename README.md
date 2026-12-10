@@ -25,7 +25,10 @@ diagnoses written by a language model.
 - [ ] C++ core: telemetry protocol, alarm state machines (temperature with hysteresis, door, power),
       injected clock, host tests with fault injection
 - [ ] Device simulator publishing over MQTT (the core running on the host)
-- [ ] API: organizations, sites, devices, readings, alarms; device claim
+- [ ] Multi-tenant accounts: tenants with several sites, one owner per tenant, admins and
+      employees scoped to assigned sites, shared permission matrix, isolation proven by API and
+      Playwright tests
+- [ ] API: sites, devices, readings, alarms; device claim
 - [ ] Alerts: deduplicated e-mail (SMTP; Mailpit in development) and dashboard
 - [ ] Dashboard (Next.js, Tailwind CSS, shadcn/ui)
 - [ ] Temperature log PDF for inspections
@@ -41,8 +44,10 @@ diagnoses written by a language model.
 - [ ] Diagnosis per anomaly event, weekly report, questions about a machine (Claude, in a worker)
 
 **Billing (built and tested against the gateway sandbox; live only with customers)**
-- [ ] Plans and subscriptions through a payment-provider adapter (Asaas first: Pix, boleto, card),
-      webhook handling with idempotency, plan limits enforced by the API
+- [ ] One subscription per tenant priced by device count (volume tiers) with a per-site breakdown,
+      checkout configurator with live price and a help assistant, device pool the owner can
+      reallocate between sites, payment-provider adapter (Asaas first: Pix, boleto, card),
+      idempotent webhooks
 
 **Phase 4: hardware**
 - [ ] ESP32-S3 firmware (Wi-Fi + BLE provisioning), bench tests, pilots

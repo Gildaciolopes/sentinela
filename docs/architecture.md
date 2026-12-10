@@ -35,6 +35,8 @@ flowchart LR
 - **Self-hosted and open source.** Every runtime dependency must be self-hostable under an OSI
   license (Mosquitto rather than EMQX, whose newer versions are source-available only).
 - **Privacy by design.** Raw audio stays on the device; only spectral features and scores leave it.
+- **Multi-tenant from day one.** Every tenant-owned row carries `tenantId`; isolation is enforced in
+  the API, backed by a data-layer safety net, and proven by tests.
 - **Monolith first.** One NestJS application with modules (devices, telemetry, alarms, notifications,
   AI, reports, accounts) and separate worker processes from the same codebase.
 
@@ -50,20 +52,85 @@ flowchart LR
 | `ml/` | Offline evaluation of the detector on public datasets and bench recordings |
 | `infra/` | Docker Compose services and configuration |
 
+## Multitenancy and permissions
+
+Sentinela is multi-tenant from the first migration. A **tenant** is the customer company (for
+example a bakery chain); a **site** is one of its units (each bakery). Devices and machines belong
+to a site, so every reading, alarm and report has a tenant.
+
+```
+Tenant (company; status ACTIVE | SUSPENDED | CANCELED)
+ ├── Subscription (status NONE | PENDING | ACTIVE | OVERDUE | CANCELED)
+ └── Site (unit) ──< Device ──< Machine / probes
+User (one tenant, one role) ──< SiteAssignment >── Site
+```
+
+| Role | Scope | Can |
+|---|---|---|
+| `OWNER` | whole tenant | everything in the tenant: sites, users and roles, subscription and device allocation, settings |
+| `ADMIN` | assigned sites | devices, thresholds, alarm rules, employees of those sites, reports |
+| `EMPLOYEE` | assigned sites | see live data, acknowledge alarms, receive alerts, download reports |
+| `PLATFORM` | all tenants (no tenant) | internal operations only (support, tenant status), audited |
+
+One owner login manages the whole company; admins and employees see only the sites they are
+assigned to. Roles map to **permissions** (for example `alarm:ack`, `device:configure`,
+`user:invite`, `billing:manage`) in one shared matrix in `packages/schemas`, used by both the API
+guards and the dashboard, so adding a role later (a read-only viewer, an external refrigeration
+technician) means adding a row, not rewriting checks.
+
+Enforcement, in layers:
+
+1. **Policy service** in the API: `scope*()` helpers return the `where` filter for the current user
+   (`{}` for `PLATFORM`, the tenant for `OWNER`, tenant plus assigned site IDs below that, a
+   match-nothing filter for a user without a tenant); `assertCan…()` helpers check actions on a
+   resource. NestJS guards and decorators (`@RequirePermission(...)`, `@CurrentUser()`) wrap
+   controllers.
+2. **Tenant safety net** in the data layer: a Prisma client extension refuses queries on
+   tenant-owned models without a tenant filter, so a forgotten scope fails in tests instead of
+   leaking data.
+3. **Responses**: a resource of another tenant answers `404` (its existence is not revealed); a
+   resource of the same tenant outside the user's sites answers `403`.
+4. **Tenant and subscription status** gate access: a `SUSPENDED` or `CANCELED` tenant cannot use
+   the dashboard; an `OVERDUE` subscription shows a notice. Alarms and alerts keep working until the
+   tenant is cancelled.
+5. **Tests**: API end-to-end tests and Playwright tests prove that tenant A cannot list, open or
+   modify tenant B's data, and that an admin or employee cannot reach an unassigned site. They run
+   in CI.
+
+Authentication uses Better Auth (open source, self-hosted, email and password), with public
+sign-up disabled: an owner is created when a tenant is onboarded or subscribes, and owners and
+admins invite users, who set their password through an e-mailed link. Devices authenticate to
+Mosquitto with per-device credentials and ACLs limited to their own topics; the server maps
+device → site → tenant, so a device can never publish into another tenant's data.
+
 ## Billing
 
-Payments go through a `PaymentProvider` interface in the billing module, so the gateway can be
-replaced. The first adapter is Asaas (Brazilian gateway: Pix, boleto and card; recurring
-subscriptions; webhooks). Development and CI use the Asaas sandbox or a local fake, never real
-money; production credentials exist only when there are customers.
+One subscription per tenant and one invoice per month. The price follows the **number of devices**,
+with volume tiers (each extra device costs less), and the invoice shows the breakdown **per site**:
 
-- The API owns plans (price, device limit, features) and subscription state; the gateway is the
-  source of truth only for payment events.
-- Webhooks are authenticated, stored before processing, and processed idempotently (the same event
-  may arrive more than once; a subscription may generate many charges).
-- Plan limits (number of devices, AI features) are enforced by the API, and a failed payment moves
-  the account to a grace period before features are restricted; alarms keep working during the
-  grace period.
+```
+Panificadora Fresh — 16 devices
+  Unit 1 (Centro)     3 devices
+  Unit 2 (Jardins)    5 devices
+  Unit 3 (Fábrica)    8 devices
+```
+
+- **Checkout configurator:** the customer adds sites and the equipment in each (cold room,
+  freezer, display fridge); the configurator suggests how many devices that needs and shows the
+  price live. A help panel answers questions (an AI assistant grounded on product docs and pricing,
+  with a hand-off to a human through a support request).
+- **Device pool:** the subscription buys a number of devices for the tenant. The owner can move
+  allocations between sites at any time without changing the price (a freezer moves to another
+  unit, a device is replaced). Increasing the total changes the amount from the next invoice;
+  decreasing takes effect at the next cycle. Claiming a device fails if the pool is full.
+- **Gateway:** payments go through a `PaymentProvider` interface, so the gateway can be replaced.
+  The first adapter is Asaas (Pix, boleto, card; recurring subscriptions; webhooks). Development
+  uses the Asaas sandbox, CI a local fake, never real money; production credentials exist only
+  when there are customers.
+- **The API owns** plans, tiers, allocations and subscription state; the gateway is the source of
+  truth only for payment events. Webhooks are authenticated, stored before processing and processed
+  idempotently (the same event may arrive more than once; a subscription generates many charges).
+- Hardware is priced separately (sale or loan) once the physical product exists.
 
 ## Website
 
