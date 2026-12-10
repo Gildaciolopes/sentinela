@@ -1,7 +1,9 @@
 import type { DiagnosisOutput, QuestionOutput, WeeklyReportOutput } from '@sentinela/schemas';
 import {
   diagnosisRequest,
+  helpRequest,
   questionRequest,
+  type HelpCtx,
   weeklyRequest,
   type DeviceCtx,
   type DiagnosisTrigger,
@@ -12,6 +14,7 @@ import { AiFatalError, AiRetryableError } from './client.js';
 import {
   DIAGNOSED_CODES,
   type DiagnoseJob,
+  type HelpJob,
   type QuestionJob,
   type WeeklySiteJob,
 } from './queue.js';
@@ -84,6 +87,23 @@ export interface AiStore {
   ): Promise<void>;
 }
 
+/** Checkout help questions (billing): the question row and the price list it is answered with. */
+export interface HelpStore {
+  helpRequest(
+    tenantId: string,
+    id: string,
+  ): Promise<{ id: string; question: string; status: string; quote: HelpCtx['quote'] } | null>;
+  helpPricing(): Promise<Pick<HelpCtx, 'tiers' | 'illustrative'>>;
+  finishHelp(
+    tenantId: string,
+    id: string,
+    status: 'answered' | 'failed' | 'budget_exceeded',
+    answer: QuestionOutput | null,
+    failureReason: string | null,
+    now: Date,
+  ): Promise<void>;
+}
+
 /** After a weekly report is stored: the e-mails to the site's owners and admins. */
 export interface WeeklyMailPlanner {
   plan(tenantId: string, siteId: string, reportId: string): Promise<number>;
@@ -115,7 +135,7 @@ async function attempt<T>(
 /** The handlers of the `ai` queue. Pure over their ports, so the tests need no Redis or database. */
 export class AiJobs {
   constructor(
-    private readonly store: AiStore,
+    private readonly store: AiStore & HelpStore,
     private readonly runner: AiRunner,
     private readonly model: string,
     private readonly mail: WeeklyMailPlanner,
@@ -172,6 +192,39 @@ export class AiJobs {
     } else {
       const status = outcome.status === 'budget_exceeded' ? 'budget_exceeded' : 'failed';
       await this.store.finishQuestion(
+        job.tenantId,
+        q.id,
+        status,
+        null,
+        'reason' in outcome ? outcome.reason : null,
+        now,
+      );
+    }
+    return outcome.status;
+  }
+
+  /** Answers one checkout help question; the row says pending until this finishes. */
+  async help(job: HelpJob, finalAttempt: boolean, now = new Date()): Promise<string> {
+    const q = await this.store.helpRequest(job.tenantId, job.helpId);
+    if (!q || q.status !== 'pending') return 'noop';
+    const pricing = await this.store.helpPricing();
+    const ctx: HelpCtx = { ...pricing, quote: q.quote };
+    const outcome = await attempt(
+      () =>
+        this.runner.run(
+          job.tenantId,
+          'help',
+          (level) => (level === 0 ? helpRequest(ctx, q.question) : null),
+          now,
+          `help-${job.helpId}`,
+        ),
+      finalAttempt,
+    );
+    if (outcome.status === 'ok') {
+      await this.store.finishHelp(job.tenantId, q.id, 'answered', outcome.output, null, now);
+    } else {
+      const status = outcome.status === 'budget_exceeded' ? 'budget_exceeded' : 'failed';
+      await this.store.finishHelp(
         job.tenantId,
         q.id,
         status,

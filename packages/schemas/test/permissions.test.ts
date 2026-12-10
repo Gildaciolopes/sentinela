@@ -141,3 +141,19 @@ describe('alerts schemas', () => {
     expect(AlarmStreamEventSchema.safeParse({ type: 'deleted', alarm }).success).toBe(false);
   });
 });
+
+describe('billing pricing', () => {
+  it('prices devices by marginal volume tiers', async () => {
+    const { priceForDevices } = await import('../src/index.js');
+    const tiers = [
+      { from: 1, to: 5, unitCents: 4900 },
+      { from: 6, to: 20, unitCents: 3900 },
+      { from: 21, to: null, unitCents: 2900 },
+    ];
+    expect(priceForDevices(tiers, 0)).toBe(0);
+    expect(priceForDevices(tiers, 5)).toBe(5 * 4900);
+    expect(priceForDevices(tiers, 16)).toBe(5 * 4900 + 11 * 3900);
+    expect(priceForDevices(tiers, 25)).toBe(5 * 4900 + 15 * 3900 + 5 * 2900);
+    expect(() => priceForDevices([{ from: 2, to: null, unitCents: 1 }], 1)).toThrow();
+  });
+});

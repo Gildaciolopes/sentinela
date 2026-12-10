@@ -273,7 +273,8 @@
     "label": "Navegação principal",
     "sites": "Unidades",
     "alarms": "Alarmes",
-    "platform": "Plataforma"
+    "platform": "Plataforma",
+    "billing": "Plano"
   },
   "Risk": {
     "alarm": "Alarme",
@@ -393,7 +394,9 @@
     "ogAlt": "Sentinela: o aparelho em vista explodida, em desenvolvimento",
     "productName": "Sentinela",
     "productDescription": "Monitor de refrigeração para pequenos negócios: alertas de temperatura, porta e energia e saúde do compressor por vibração e som.",
-    "productStatus": "Em desenvolvimento, sem produto à venda"
+    "productStatus": "Em desenvolvimento, sem produto à venda",
+    "pricingTitle": "Preços e configurador | Sentinela",
+    "pricingDescription": "Monte as suas unidades e equipamentos e veja quantos aparelhos e quanto por mês. Preços ilustrativos, ainda em validação."
   },
   "Landing": {
     "nav": {
@@ -407,7 +410,8 @@
       "waitlist": "Lista de espera",
       "login": "Entrar",
       "menu": "Menu",
-      "menuClose": "Fechar menu"
+      "menuClose": "Fechar menu",
+      "pricing": "Preços"
     },
     "hero": {
       "eyebrow": "Em desenvolvimento · lista de espera aberta",
@@ -706,6 +710,192 @@
         "budget": "Limite mensal de IA atingido.",
         "failed": "Não foi possível responder agora.",
         "generic": "Não foi possível enviar a pergunta. Tente de novo."
+      }
+    }
+  },
+  "Pricing": {
+    "label": "05 · Preços",
+    "title": "Pague pelos aparelhos que usar",
+    "intro": "Um valor mensal por aparelho, com faixas: quanto mais aparelhos, menor o preço dos próximos. Uma fatura por mês, com o detalhe por unidade.",
+    "unavailable": "Não foi possível carregar a tabela de preços agora.",
+    "configure": "Montar o meu plano",
+    "back": "Voltar ao início",
+    "tableCaption": "Preço mensal por aparelho, por faixa",
+    "colRange": "Aparelhos",
+    "colUnit": "Preço por mês",
+    "range": "Do {from}º ao {to}º",
+    "rangeOpen": "A partir do {from}º",
+    "perDevice": "por aparelho",
+    "illustrative": "Preços ilustrativos, ainda em validação.",
+    "marginalNote": "Cada aparelho é cobrado pela faixa em que cai: os primeiros pela primeira faixa, os seguintes pela próxima.",
+    "configurator": {
+      "title": "Configurador de plano",
+      "intro": "Informe as unidades e os equipamentos refrigerados de cada uma. Sugerimos os aparelhos e calculamos o valor mensal na hora.",
+      "siteFallback": "Unidade",
+      "siteLegend": "Unidade {n}",
+      "siteName": "Nome da unidade",
+      "siteNamePlaceholder": "Ex.: Padaria Centro",
+      "siteDevices": "{count, plural, one {# aparelho sugerido} other {# aparelhos sugeridos}}",
+      "removeSite": "Remover unidade",
+      "addSite": "Adicionar unidade",
+      "rule": "Sugerimos um aparelho por equipamento refrigerado. Você pode ajustar a quantidade depois de assinar.",
+      "summary": "Resumo",
+      "totalDevices": "Aparelhos no total",
+      "totalPrice": "Valor por mês",
+      "quoteError": "Não foi possível calcular o valor agora. Tente de novo.",
+      "updating": "Calculando...",
+      "howPriced": "Como o valor é calculado",
+      "tierLine": "{devices, plural, one {# aparelho a {unit}} other {# aparelhos a {unit}}}",
+      "illustrative": "Preços ilustrativos, ainda em validação.",
+      "hardware": "O aparelho em si será vendido à parte, em uma etapa futura.",
+      "ctaCheckout": "Continuar para a contratação",
+      "ctaWaitlist": "Entrar na lista de espera"
+    }
+  },
+  "Billing": {
+    "title": "Plano e cobrança",
+    "intro": "Uma assinatura por conta, uma fatura por mês. O número de aparelhos define o valor.",
+    "saving": "Salvando...",
+    "summary": "Assinatura",
+    "devicesInPool": "Aparelhos no plano",
+    "newPrice": "A nova tabela de preços vale para este plano a partir da próxima alteração: {amount} por mês",
+    "monthly": "Valor mensal",
+    "nextDue": "Próximo vencimento",
+    "status": {
+      "NONE": "Sem plano",
+      "PENDING": "Aguardando pagamento",
+      "ACTIVE": "Ativo",
+      "OVERDUE": "Em atraso",
+      "CANCELED": "Cancelado"
+    },
+    "errors": {
+      "poolFull": "Não há aparelhos livres nesta unidade. Aumente o plano ou redistribua.",
+      "belowClaimed": "Há aparelhos já em uso acima desse número. Libere aparelhos primeiro.",
+      "conflict": "A alteração conflita com o estado atual do plano. Recarregue a página e tente de novo.",
+      "forbidden": "Só o proprietário da conta pode alterar o plano.",
+      "rateLimit": "Muitas tentativas em pouco tempo. Tente de novo em alguns minutos.",
+      "validation": "Confira os dados informados e tente de novo.",
+      "generic": "Não foi possível concluir agora. Tente de novo em instantes."
+    },
+    "pay": {
+      "pendingText": "A assinatura foi criada e aguarda o primeiro pagamento.",
+      "openText": "Há uma fatura em aberto.",
+      "link": "Pagar com Pix, boleto ou cartão"
+    },
+    "quantity": {
+      "title": "Aparelhos no plano",
+      "label": "Quantidade",
+      "save": "Salvar quantidade",
+      "claimed": "{claimed, plural, one {# aparelho já em uso} other {# aparelhos já em uso}}",
+      "increaseNote": "O aumento vale já para novos aparelhos e muda o valor a partir da próxima fatura.",
+      "decreaseNote": "A redução vale a partir do próximo ciclo de cobrança. Até lá, o plano continua como está.",
+      "scheduled": "Redução agendada para {quantity} no próximo ciclo.",
+      "invalid": "Informe um número inteiro de 1 a 1000.",
+      "belowClaimed": "Há {claimed} aparelhos em uso. Libere aparelhos antes de reduzir abaixo disso.",
+      "tooMany": "O máximo é 1000 aparelhos. Fale com uma pessoa para valores maiores."
+    },
+    "alloc": {
+      "title": "Aparelhos por unidade",
+      "intro": "Distribua os aparelhos do plano entre as unidades. Mudar a distribuição não muda o valor.",
+      "noSites": "Nenhuma unidade cadastrada ainda.",
+      "claimed": "{claimed} em uso",
+      "over": "A soma ({sum}) passa do total do plano ({quantity}).",
+      "belowClaimed": "Uma unidade ficou abaixo do número de aparelhos que já usa.",
+      "invalid": "Use números inteiros, 0 ou mais.",
+      "sum": "{sum} de {quantity} distribuídos, {free} livres.",
+      "save": "Salvar distribuição"
+    },
+    "invoices": {
+      "title": "Faturas",
+      "due": "Vencimento",
+      "value": "Valor",
+      "status": "Situação",
+      "perSite": "Por unidade",
+      "pay": "Pagar",
+      "state": {
+        "PENDING": "Em aberto",
+        "CONFIRMED": "Confirmada",
+        "RECEIVED": "Paga",
+        "OVERDUE": "Em atraso",
+        "REFUNDED": "Estornada",
+        "CANCELED": "Cancelada"
+      }
+    },
+    "cancel": {
+      "title": "Cancelar assinatura",
+      "intro": "O cancelamento encerra as próximas cobranças. Os alarmes continuam até o cancelamento valer.",
+      "start": "Cancelar assinatura",
+      "confirmText": "Cancelar a assinatura? As próximas faturas deixam de ser geradas.",
+      "confirm": "Sim, cancelar",
+      "canceling": "Cancelando...",
+      "keep": "Manter assinatura"
+    },
+    "checkout": {
+      "title": "Contratar plano",
+      "intro": "Escolha quantos aparelhos e como distribuí-los. A forma de pagamento pode ser escolhida na página de pagamento.",
+      "quantity": "Aparelhos",
+      "quantityHint": "O valor mensal sai do configurador de preços.",
+      "allocations": "Aparelhos por unidade",
+      "noSites": "Cadastre uma unidade antes de contratar.",
+      "allocSum": "{sum} de {quantity} distribuídos.",
+      "billingType": "Forma de pagamento",
+      "types": {
+        "UNDEFINED": "Escolher na página de pagamento",
+        "PIX": "Pix",
+        "BOLETO": "Boleto",
+        "CREDIT_CARD": "Cartão de crédito"
+      },
+      "name": "Nome ou razão social",
+      "cpfCnpj": "CPF ou CNPJ",
+      "cpfCnpjHint": "Só os números. Usado apenas para emitir a cobrança.",
+      "email": "E-mail para a cobrança",
+      "submit": "Contratar",
+      "submitting": "Contratando...",
+      "errors": {
+        "quantity": "Informe de 1 a 1000 aparelhos.",
+        "alloc": "A soma por unidade não pode passar da quantidade.",
+        "name": "Informe o nome.",
+        "cpf": "CPF ou CNPJ inválido.",
+        "email": "Informe um e-mail válido."
+      }
+    },
+    "equipment": {
+      "cold_room": "Câmara fria",
+      "freezer": "Freezer",
+      "display_fridge": "Expositor",
+      "reach_in_fridge": "Geladeira comercial"
+    },
+    "overdue": {
+      "title": "Pagamento em atraso.",
+      "body": "Os alarmes continuam funcionando.",
+      "link": "Ver cobrança"
+    },
+    "help": {
+      "title": "Ajuda com o plano",
+      "label": "Sua dúvida",
+      "placeholder": "Ex.: o que muda se eu aumentar o número de aparelhos?",
+      "submit": "Perguntar",
+      "asking": "Analisando...",
+      "analyzing": "procurando a resposta nas regras do plano...",
+      "timeout": "A resposta está demorando mais que o normal. Tente de novo em instantes.",
+      "confidence": "Confiança: {percent}%",
+      "disclaimer": "Resposta automática. Em caso de dúvida, fale com uma pessoa.",
+      "human": "Falar com uma pessoa",
+      "error": {
+        "rateLimit": "Limite de perguntas por hora atingido. Tente mais tarde.",
+        "budget": "Limite mensal de IA atingido. Fale com uma pessoa.",
+        "failed": "Não foi possível responder agora.",
+        "generic": "Não foi possível enviar a pergunta. Tente de novo."
+      },
+      "support": {
+        "intro": "Conte o que precisa. Uma pessoa responde por e-mail.",
+        "subject": "Assunto",
+        "message": "Mensagem",
+        "submit": "Enviar",
+        "sending": "Enviando...",
+        "cancel": "Cancelar",
+        "success": "Recebemos o seu pedido. Uma pessoa responde por e-mail em breve.",
+        "invalid": "Assunto com pelo menos 3 caracteres e mensagem com pelo menos 10."
       }
     }
   }

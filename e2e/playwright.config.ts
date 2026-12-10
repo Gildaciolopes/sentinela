@@ -79,6 +79,13 @@ export default defineConfig({
       dependencies: ['ingestion'],
     },
     {
+      // Quote, checkout, webhooks, pool and invoices with the FAKE payment provider (never Asaas),
+      // on a tenant it creates. The worker applies the events. Needs `make seed` and AI_MODE=fixture.
+      name: 'billing',
+      testMatch: /billing\.spec\.ts/,
+      dependencies: ['accounts'],
+    },
+    {
       // Stops a dependency on purpose, so it runs after everything else.
       name: 'degraded',
       testMatch: /degraded\.spec\.ts/,
@@ -94,6 +101,7 @@ export default defineConfig({
         'remote-config',
         'report',
         'ai',
+        'billing',
       ],
     },
   ],

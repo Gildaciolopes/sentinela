@@ -192,21 +192,52 @@ describe('checkTenantScope: other cases', () => {
         'Alarm',
         'AlarmEvent',
         'AuditLog',
+        'BillingHelp',
         'Device',
         'DeviceConfig',
         'DeviceConfigHistory',
         'Employee',
         'EmployeeSite',
         'Invitation',
+        'Invoice',
         'Notification',
         'Reading',
         'Site',
+        'SiteAllocation',
         'SiteAssignment',
+        'Subscription',
+        'SupportRequest',
         'User',
         'WeeklyReport',
       ].sort(),
     );
     for (const model of TENANT_MODELS) bad(model, 'findMany', {});
+  });
+
+  it('guards the billing models: subscription, allocations, invoices, support, help', () => {
+    for (const model of [
+      'Subscription',
+      'SiteAllocation',
+      'Invoice',
+      'SupportRequest',
+      'BillingHelp',
+    ]) {
+      bad(model, 'findFirst', { where: { id: 'x' } });
+      ok(model, 'findFirst', { where: { id: 'x', tenantId: T } });
+      bad(model, 'update', { where: { id: 'x' }, data: {} });
+      bad(model, 'deleteMany', { where: {} });
+      bad(model, 'create', { data: { quantity: 1 } });
+      ok(model, 'create', { data: { tenantId: T } });
+      bad(model, 'updateMany', { where: { tenantId: T }, data: { tenantId: 'other' } });
+    }
+    // the compound key of an allocation carries the tenant
+    ok('SiteAllocation', 'upsert', {
+      where: { tenantId_siteId: { tenantId: T, siteId: 's1' } },
+      create: { tenantId: T, siteId: 's1', devices: 1 },
+      update: { devices: 1 },
+    });
+    // platform data is not tenant-owned: no tenantId needed
+    for (const model of ['Plan', 'PriceTier', 'BillingEvent']) ok(model, 'findMany', {});
   });
 
   it('guards the device, reading and alarm models like any tenant-owned model', () => {

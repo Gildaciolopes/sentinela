@@ -198,6 +198,30 @@ account screens and the dashboard.
 - Logic in `src/lib/diagnosis.ts`; strings under `Ai` in both message files. Tested with mocked
   payloads (`test/diagnosis.test.ts`); no real AI calls.
 
+### Billing (F10, web side)
+
+Built against the API contract in `packages/schemas/src/billing.ts`; tested with mocked payloads
+only (no payment provider, no real AI calls). Not exercised end to end until the API side lands.
+
+- **Pricing section** on the landing (`#pricing`): tier table from `GET /api/public/pricing`,
+  "illustrative prices, still being validated" while `illustrative` is true, link to the configurator.
+- **Configurator** at `/precos` and `/en/pricing` (public): sites and equipment (cold room, freezer,
+  display fridge, reach-in fridge), live quote from `POST /api/public/quote` (400 ms debounce, stale
+  answers dropped), suggested devices per site and in total, monthly price in BRL, tier-by-tier
+  explanation. CTA: waitlist when logged out, checkout when the signed-in user has `billing:manage`.
+- **Billing page** `/dashboard/billing` (`billing:manage`, owners): status chip, quantity (a decrease
+  applies next cycle and is refused below the claimed devices), allocations per site (sum within the
+  pool, never below claimed), invoices with per-site breakdown and payment link, cancel with an
+  inline confirmation, and the checkout form (CPF/CNPJ check digits validated, digits only sent)
+  when the status is NONE or CANCELED. After checkout the first open invoice's payment page opens
+  as an external link.
+- **Help panel** (owners): question to `POST /api/billing/help`, polled every 2 s for up to 60 s with
+  the curious owl, answer plus confidence; "talk to a person" sends `POST /api/billing/support`.
+- **Overdue banner** for every tenant user from `GET /api/billing/notice`: "Payment overdue. Alarms
+  keep working." with a link for owners. Never blocks a page.
+- Logic in `src/lib/billing.ts`; strings under `Pricing` and `Billing`, plus `Nav.billing`, in both
+  message files. Tests in `test/billing.test.ts`.
+
 ## Run
 
 From the repository root:

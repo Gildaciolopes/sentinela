@@ -49,6 +49,8 @@ sim-build: ## Build the device simulator image
 
 # The suite never reaches the paid API: the worker runs on recorded fixtures (the specs verify it).
 e2e: export AI_MODE = fixture
+# ... and never the payment gateway: the suite uses the in-process fake (it asserts so).
+e2e: export BILLING_PROVIDER = fake
 e2e: up sim-build ## Stack checks, simulator and browser tests against the running stack
 	pnpm e2e
 

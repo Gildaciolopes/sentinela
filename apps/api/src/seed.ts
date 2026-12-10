@@ -19,12 +19,15 @@ interface SeedTenant {
   sites: string[];
   users: { email: string; name: string; role: 'OWNER' | 'ADMIN'; sites: string[] }[];
   employees: { email: string; name: string; sites: string[] }[];
+  /** Devices the tenant may claim without a subscription (pilot); no subscription is seeded. */
+  pilotDevicePool: number;
 }
 
 const TENANTS: SeedTenant[] = [
   {
     slug: 'panificadora-fresh',
     name: 'Panificadora Fresh',
+    pilotDevicePool: 20,
     sites: ['Padaria Centro', 'Padaria Jardins', 'Padaria Fábrica'],
     users: [
       { email: 'owner@fresh.example', name: 'Marina Fresh', role: 'OWNER', sites: [] },
@@ -56,6 +59,7 @@ const TENANTS: SeedTenant[] = [
   {
     slug: 'sorveteria-polar',
     name: 'Sorveteria Polar',
+    pilotDevicePool: 5,
     sites: ['Loja Praia'],
     users: [{ email: 'owner@polar.example', name: 'Paulo Polar', role: 'OWNER', sites: [] }],
     employees: [{ email: 'marcos@polar.example', name: 'Marcos Praia', sites: ['Loja Praia'] }],
@@ -134,8 +138,9 @@ async function main(): Promise<void> {
     for (const t of TENANTS) {
       const tenant = await db.tenant.upsert({
         where: { slug: t.slug },
-        update: {},
-        create: { slug: t.slug, name: t.name },
+        // The pilot pool keeps the e2e claims working (no subscription is seeded).
+        update: { pilotDevicePool: t.pilotDevicePool },
+        create: { slug: t.slug, name: t.name, pilotDevicePool: t.pilotDevicePool },
       });
       const siteIds = new Map<string, string>();
       for (const name of t.sites) {

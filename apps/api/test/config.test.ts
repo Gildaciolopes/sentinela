@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig, loadWorkerConfig } from '../src/config.js';
 
+const SANDBOX = 'https://api-sandbox.asaas.com/v3';
 const valid = {
   DATABASE_URL: 'postgresql://user:secret@localhost:5432/db',
   REDIS_URL: 'redis://localhost:6379',
@@ -37,6 +38,7 @@ describe('loadConfig', () => {
       leadsIpSalt: 'dev-only-insecure-leads-salt',
       production: false,
       smtpSecure: false,
+      billing: { provider: 'fake', asaasBaseUrl: SANDBOX, production: false },
     });
   });
 
@@ -78,6 +80,9 @@ describe('loadConfig', () => {
       WEB_URL: 'https://app.example.test',
       BETTER_AUTH_SECRET: 'x7Qm2pLw9Zr4Tn8Vb3Kc6Yd1Hs5Jf0Ga',
       LEADS_IP_SALT: 'k3Rz8Wq1Nd5Xv7Bt',
+      BILLING_PROVIDER: 'asaas',
+      ASAAS_API_KEY: 'test-key-not-real',
+      ASAAS_WEBHOOK_TOKEN: 'wh-token-0123456789abcdef',
     };
 
     it('accepts a real secret and an https WEB_URL', () => {
@@ -145,6 +150,7 @@ describe('loadWorkerConfig', () => {
       aiMode: 'off',
       aiModel: 'claude-opus-5-5',
       aiTenantMonthlyBudgetUsd: 5,
+      billing: { provider: 'fake', asaasBaseUrl: SANDBOX, production: false },
     });
   });
 

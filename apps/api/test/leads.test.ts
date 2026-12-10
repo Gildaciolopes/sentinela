@@ -496,6 +496,9 @@ describe('privacy', () => {
       SMTP_HOST: 'localhost',
       SMTP_PORT: '1025',
       NODE_ENV: 'production',
+      BILLING_PROVIDER: 'asaas',
+      ASAAS_API_KEY: 'test-key-not-real',
+      ASAAS_WEBHOOK_TOKEN: 'wh-token-0123456789abcdef',
     };
     expect(() => loadConfig(env)).toThrow(/LEADS_IP_SALT: required/);
     expect(() => loadConfig({ ...env, LEADS_IP_SALT: 'dev-only-insecure-leads-salt' })).toThrow(

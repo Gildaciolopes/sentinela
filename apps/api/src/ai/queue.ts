@@ -15,6 +15,10 @@ export interface QuestionJob {
   tenantId: string;
   questionId: string;
 }
+export interface HelpJob {
+  tenantId: string;
+  helpId: string;
+}
 export interface WeeklySiteJob {
   tenantId: string;
   siteId: string;
@@ -66,6 +70,16 @@ export class AiQueueProducer implements OnModuleDestroy {
   async enqueueQuestion(job: QuestionJob): Promise<void> {
     await this.queue.add('answer-question', job, {
       jobId: `question-${job.questionId}`,
+      priority: AI_PRIORITY.question,
+      ...retry,
+      ...keep,
+    });
+  }
+
+  /** A checkout help question (billing): a person is waiting, so it has the question priority. */
+  async enqueueHelp(job: HelpJob): Promise<void> {
+    await this.queue.add('answer-help', job, {
+      jobId: `help-${job.helpId}`,
       priority: AI_PRIORITY.question,
       ...retry,
       ...keep,

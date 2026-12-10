@@ -4,6 +4,7 @@ import { Throttle } from '../src/common/throttle.js';
 import { CLAIM_PER_MINUTE, ClaimService } from '../src/devices/claim.service.js';
 import { hashClaimCode } from '../src/devices/credentials.js';
 import type { DevicesService } from '../src/devices/devices.service.js';
+import { PoolGate } from '../src/devices/pool-gate.js';
 import type { ProvisionedInventory } from '../src/devices/provisioned-inventory.js';
 import type { PrismaService } from '../src/db/prisma.service.js';
 import { checkTenantScope } from '../src/db/tenant-scope.js';
@@ -46,8 +47,34 @@ function world() {
     name: string;
   }[] = [];
   const audits: unknown[] = [];
+  /** Pool state; by default a pilot pool of 10 per tenant and no subscription. */
+  const pilot: Record<string, number> = { fresh: 10, polar: 10 };
+  const subs: Record<string, { status: string; quantity: number }> = {};
+  const allocations: { tenantId: string; siteId: string; devices: number }[] = [];
+  /** A row lock per tenant, held until the transaction that took it ends (FOR UPDATE). */
+  const locks = new Map<string, Promise<void>>();
 
   const tx = {
+    tenant: {
+      findUnique: (args: { where: { id: string } }) =>
+        Promise.resolve({ pilotDevicePool: pilot[args.where.id] ?? 0 }),
+    },
+    subscription: {
+      findFirst: (args: { where: { tenantId: string } }) => {
+        checkTenantScope('Subscription', 'findFirst', args);
+        return Promise.resolve(subs[args.where.tenantId] ?? null);
+      },
+    },
+    siteAllocation: {
+      findFirst: (args: { where: { tenantId: string; siteId: string } }) => {
+        checkTenantScope('SiteAllocation', 'findFirst', args);
+        return Promise.resolve(
+          allocations.find(
+            (a) => a.tenantId === args.where.tenantId && a.siteId === args.where.siteId,
+          ) ?? null,
+        );
+      },
+    },
     provisionedDevice: {
       updateMany: (args: { where: { id: string; claimedAt: null }; data: { claimedAt: Date } }) => {
         const row = provisioned.find((p) => p.id === args.where.id && p.claimedAt === null);
@@ -56,6 +83,16 @@ function world() {
       },
     },
     device: {
+      count: (args: { where: { tenantId: string; siteId?: string } }) => {
+        checkTenantScope('Device', 'count', args);
+        return Promise.resolve(
+          devices.filter(
+            (d) =>
+              d.tenantId === args.where.tenantId &&
+              (args.where.siteId === undefined || d.siteId === args.where.siteId),
+          ).length,
+        );
+      },
       create: (args: { data: (typeof devices)[number] }) => {
         checkTenantScope('Device', 'create', args);
         const created = { ...args.data, id: `d${devices.length + 1}` };
@@ -87,9 +124,29 @@ function world() {
       },
     },
   };
-  const prisma = {
-    client: { ...tx, $transaction: <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx) },
-  } as unknown as PrismaService;
+  const transaction = async <T>(fn: (t: unknown) => Promise<T>): Promise<T> => {
+    const held: (() => void)[] = [];
+    const t = {
+      ...tx,
+      $queryRaw: async (_strings: TemplateStringsArray, tenantId: string) => {
+        const previous = locks.get(tenantId) ?? Promise.resolve();
+        let release!: () => void;
+        locks.set(
+          tenantId,
+          previous.then(() => new Promise<void>((r) => (release = r))),
+        );
+        await previous;
+        held.push(release);
+        return [];
+      },
+    };
+    try {
+      return await fn(t);
+    } finally {
+      for (const r of held) r();
+    }
+  };
+  const prisma = { client: { ...tx, $transaction: transaction } } as unknown as PrismaService;
   const inventory = {
     findByDeviceId: (deviceId: string) => {
       const p = provisioned.find((x) => x.deviceId === deviceId);
@@ -105,8 +162,9 @@ function world() {
     inventory,
     devicesService,
     new Throttle(),
+    new PoolGate(),
   );
-  return { service, devices, provisioned, audits };
+  return { service, devices, provisioned, audits, pilot, subs, allocations };
 }
 
 const actor = (over: Partial<Actor>): Actor => ({
@@ -249,5 +307,120 @@ describe('ClaimService', () => {
     expect(last).toBe(429);
     // another user is not affected
     expect(await outcome(w.service.claim(polarOwner, body({ siteId: 'praia' })))).toBe(201);
+  });
+
+  describe('device pool', () => {
+    const second = () =>
+      body({ deviceId: 'sim-power-01', claimCode: 'CLAIM-SIM-POWER-01', name: 'Câmara 2' });
+    const messageOf = async (p: Promise<unknown>) => {
+      try {
+        await p;
+        return '';
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+
+    it('without a subscription the PLATFORM-set pilot pool is the limit', async () => {
+      const w = world();
+      w.pilot['fresh'] = 1;
+      expect(await outcome(w.service.claim(owner, body()))).toBe(201);
+      const p = w.service.claim(owner, second());
+      expect(await messageOf(p)).toMatch(/^POOL_FULL/);
+      expect(await outcome(w.service.claim(owner, second()))).toBe(409);
+      expect(w.devices).toHaveLength(1);
+      expect(w.provisioned[1]?.claimedAt).toBeNull(); // the refused device stays claimable
+    });
+
+    it('a pilot pool of zero refuses every claim', async () => {
+      const w = world();
+      w.pilot['fresh'] = 0;
+      expect(await outcome(w.service.claim(owner, body()))).toBe(409);
+      expect(w.provisioned[0]?.claimedAt).toBeNull();
+    });
+
+    it('with a subscription the site allocation decides, per site', async () => {
+      const w = world();
+      w.subs['fresh'] = { status: 'ACTIVE', quantity: 5 };
+      w.allocations.push({ tenantId: 'fresh', siteId: 'centro', devices: 1 });
+      expect(await outcome(w.service.claim(owner, body()))).toBe(201);
+      // centro is full
+      expect(await outcome(w.service.claim(owner, second()))).toBe(409);
+      // jardins has no allocation at all
+      expect(await outcome(w.service.claim(owner, { ...second(), siteId: 'jardins' }))).toBe(409);
+      // freeing room by raising the allocation lets the next claim through
+      w.allocations[0]!.devices = 2;
+      expect(await outcome(w.service.claim(owner, second()))).toBe(201);
+      expect(w.devices).toHaveLength(2);
+    });
+
+    it('the allocation message says what to do', async () => {
+      const w = world();
+      w.subs['fresh'] = { status: 'ACTIVE', quantity: 5 };
+      expect(await messageOf(w.service.claim(owner, body()))).toMatch(
+        /POOL_FULL.*Allocate devices/,
+      );
+      w.allocations.push({ tenantId: 'fresh', siteId: 'centro', devices: 1 });
+      await w.service.claim(owner, body());
+      expect(await messageOf(w.service.claim(owner, second()))).toMatch(
+        /POOL_FULL.*allocated devices are all in use/,
+      );
+    });
+
+    it('never claims beyond the plan quantity even if allocations were inflated', async () => {
+      const w = world();
+      w.subs['fresh'] = { status: 'ACTIVE', quantity: 1 };
+      w.allocations.push({ tenantId: 'fresh', siteId: 'centro', devices: 5 });
+      expect(await outcome(w.service.claim(owner, body()))).toBe(201);
+      expect(await outcome(w.service.claim(owner, second()))).toBe(409);
+    });
+
+    it('OVERDUE and PENDING keep claiming (alarms and claims work until cancellation)', async () => {
+      for (const status of ['OVERDUE', 'PENDING']) {
+        const w = world();
+        w.subs['fresh'] = { status, quantity: 3 };
+        w.allocations.push({ tenantId: 'fresh', siteId: 'centro', devices: 3 });
+        expect(await outcome(w.service.claim(owner, body())), status).toBe(201);
+      }
+    });
+
+    it('a CANCELED subscription falls back to the pilot pool', async () => {
+      const w = world();
+      w.subs['fresh'] = { status: 'CANCELED', quantity: 5 };
+      w.allocations.push({ tenantId: 'fresh', siteId: 'centro', devices: 5 });
+      w.pilot['fresh'] = 0;
+      expect(await outcome(w.service.claim(owner, body()))).toBe(409);
+      w.pilot['fresh'] = 1;
+      expect(await outcome(w.service.claim(owner, body()))).toBe(201);
+    });
+
+    it('two simultaneous claims for the last slot: one 201, one POOL_FULL, one device', async () => {
+      const w = world();
+      w.subs['fresh'] = { status: 'ACTIVE', quantity: 5 };
+      w.allocations.push({ tenantId: 'fresh', siteId: 'centro', devices: 1 });
+      const results = await Promise.all([
+        outcome(w.service.claim(owner, body())),
+        outcome(w.service.claim(owner, second())),
+      ]);
+      expect(results.sort()).toEqual([201, 409]);
+      expect(w.devices).toHaveLength(1);
+    });
+
+    it('simultaneous claims over a pilot pool never exceed it', async () => {
+      const w = world();
+      w.pilot['fresh'] = 1;
+      const results = await Promise.all([
+        outcome(w.service.claim(owner, body())),
+        outcome(w.service.claim(owner, second())),
+      ]);
+      expect(results.sort()).toEqual([201, 409]);
+      expect(w.devices).toHaveLength(1);
+    });
+
+    it('another tenant has its own pool', async () => {
+      const w = world();
+      w.pilot['fresh'] = 0;
+      expect(await outcome(w.service.claim(polarOwner, body({ siteId: 'praia' })))).toBe(201);
+    });
   });
 });

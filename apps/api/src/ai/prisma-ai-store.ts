@@ -4,9 +4,10 @@ import { SweepDirectory } from '../alerts/sweep-directory.js';
 import { PrismaService } from '../db/prisma.service.js';
 import type { RawClient } from '../devices/series.sql.js';
 import { Prisma } from '../generated/prisma/client.js';
-import type { DeviceCtx, SiteCtx, WeeklyCtx } from './context.js';
+import { ConfiguratorRequestSchema } from '@sentinela/schemas';
+import type { DeviceCtx, HelpCtx, SiteCtx, WeeklyCtx } from './context.js';
 import { queryDailyAggregates } from './context.sql.js';
-import type { AiStore, DiagnosisRecord, SiteRef, WeeklyRecord } from './jobs.js';
+import type { AiStore, DiagnosisRecord, HelpStore, SiteRef, WeeklyRecord } from './jobs.js';
 import type { UsageRecord, UsageStore } from './runner.js';
 import { weekRange } from './week.js';
 
@@ -27,7 +28,7 @@ const startOfUtcMonth = (now: Date): Date =>
  * sweep, through the SweepDirectory (it returns ids and zones only).
  */
 @Injectable()
-export class PrismaAiStore implements AiStore, UsageStore {
+export class PrismaAiStore implements AiStore, HelpStore, UsageStore {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(SweepDirectory) private readonly directory: SweepDirectory,
@@ -303,6 +304,48 @@ export class PrismaAiStore implements AiStore, UsageStore {
         answeredAt: now,
         ...(answer ? { answer } : {}),
       },
+    });
+  }
+
+  // --- Checkout help (billing) -------------------------------------------------------------------
+
+  async helpRequest(tenantId: string, id: string) {
+    const row = await this.prisma.client.billingHelp.findFirst({
+      where: { id, tenantId },
+      select: { id: true, question: true, status: true, quote: true },
+    });
+    if (!row) return null;
+    const quote = ConfiguratorRequestSchema.safeParse(row.quote);
+    return { ...row, quote: quote.success ? quote.data : null };
+  }
+
+  /** The price list is platform data (no tenant): the same for every question. */
+  async helpPricing(): Promise<Pick<HelpCtx, 'tiers' | 'illustrative'>> {
+    const plan = await this.prisma.client.plan.findUnique({
+      where: { code: 'default' },
+      include: { tiers: { orderBy: { fromDevices: 'asc' } } },
+    });
+    return {
+      illustrative: plan?.illustrative ?? true,
+      tiers: (plan?.tiers ?? []).map((t) => ({
+        from: t.fromDevices,
+        to: t.toDevices,
+        unitCents: t.unitCents,
+      })),
+    };
+  }
+
+  async finishHelp(
+    tenantId: string,
+    id: string,
+    status: 'answered' | 'failed' | 'budget_exceeded',
+    answer: QuestionOutput | null,
+    failureReason: string | null,
+    now: Date,
+  ): Promise<void> {
+    await this.prisma.client.billingHelp.updateMany({
+      where: { id, tenantId, status: 'pending' },
+      data: { status, failureReason, answeredAt: now, ...(answer ? { answer } : {}) },
     });
   }
 

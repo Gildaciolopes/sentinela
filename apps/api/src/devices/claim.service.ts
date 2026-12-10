@@ -9,6 +9,7 @@ import { PrismaService } from '../db/prisma.service.js';
 import { PolicyService } from '../policy/policy.service.js';
 import { hashClaimCode, hashesEqual } from './credentials.js';
 import { DevicesService } from './devices.service.js';
+import { PoolGate } from './pool-gate.js';
 import { ProvisionedInventory } from './provisioned-inventory.js';
 
 /** Claim attempts per user per minute: a claim code is guessable only if guesses are cheap. */
@@ -23,6 +24,7 @@ class AlreadyClaimed extends Error {}
  * Claiming turns an inventory device into a tenant's Device in one of its sites. An unknown id, a
  * wrong code and a device claimed by another tenant are all the same 404, so the endpoint reveals
  * nothing about the inventory; only a device already claimed by the caller's own tenant says 409.
+ * A claim also needs a free slot in the site's share of the device pool (409 POOL_FULL).
  */
 @Injectable()
 export class ClaimService {
@@ -32,6 +34,7 @@ export class ClaimService {
     @Inject(ProvisionedInventory) private readonly inventory: ProvisionedInventory,
     @Inject(DevicesService) private readonly devices: DevicesService,
     @Inject(Throttle) private readonly throttle: Throttle,
+    @Inject(PoolGate) private readonly pool: PoolGate,
   ) {}
 
   async claim(actor: Actor, input: ClaimDevice): Promise<DeviceSummary> {
@@ -51,6 +54,9 @@ export class ClaimService {
 
     try {
       const device = await this.prisma.client.$transaction(async (tx) => {
+        // The device pool: takes the tenant row lock, so two claims racing for the last slot of a
+        // site cannot both pass. 409 POOL_FULL rolls everything back.
+        await this.pool.assertSlot(tx, tenantId, site.id);
         // Conditional update: of two simultaneous claims exactly one flips claimedAt.
         const flipped = await tx.provisionedDevice.updateMany({
           where: { id: provisioned.id, claimedAt: null },

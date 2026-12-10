@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
 import { LossCalculator } from '@/components/site/calculator';
+import { PricingSection } from '@/components/site/pricing-section';
 import { ContactForm } from '@/components/site/contact-form';
 import { HeroStory } from '@/components/site/hero-story';
 import {
@@ -66,6 +67,7 @@ export default async function LandingPage({ params }: Props) {
         >
           <LossCalculator />
         </SiteSection>
+        <PricingSection />
         <FaqSection />
         <SiteSection
           id="waitlist"

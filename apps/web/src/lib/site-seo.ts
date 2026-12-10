@@ -16,11 +16,12 @@ export function siteOrigin(env: NodeJS.ProcessEnv = process.env): string {
   }
 }
 
-export type SitePage = 'home' | 'privacy' | 'waitlistConfirm';
+export type SitePage = 'home' | 'privacy' | 'waitlistConfirm' | 'pricing';
 
 /** Path of a public page per locale (pt-BR has no prefix; the privacy slug is translated). */
 export function sitePath(page: SitePage, locale: Locale): string {
   if (page === 'home') return locale === 'en' ? '/en' : '/';
+  if (page === 'pricing') return locale === 'en' ? '/en/pricing' : '/precos';
   if (page === 'waitlistConfirm') {
     return locale === 'en' ? '/en/waitlist/confirm' : '/lista-de-espera/confirmar';
   }

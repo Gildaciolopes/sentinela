@@ -171,4 +171,5 @@ export const ASSUMED_OUTPUT_TOKENS: Record<AiTask, number> = {
   diagnosis: 3000,
   weekly_report: 5000,
   question: 2000,
+  help: 1500,
 };

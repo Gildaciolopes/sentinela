@@ -16,6 +16,7 @@ import {
   AI_QUEUE,
   AiQueueProducer,
   type DiagnoseJob,
+  type HelpJob,
   type QuestionJob,
   type WeeklySiteJob,
 } from './queue.js';
@@ -70,6 +71,17 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
         const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
         if (!jobs) {
           // AI_MODE=off: nothing is called. A question must not stay pending forever.
+          if (job.name === 'answer-help') {
+            const d = job.data as HelpJob;
+            await this.store.finishHelp(
+              d.tenantId,
+              d.helpId,
+              'failed',
+              null,
+              'ai_disabled',
+              new Date(),
+            );
+          }
           if (job.name === 'answer-question') {
             const d = job.data as QuestionJob;
             await this.store.finishQuestion(
@@ -87,6 +99,8 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
           this.logger.log(`diagnose ${await jobs.diagnose(job.data as DiagnoseJob, final)}`);
         } else if (job.name === 'answer-question') {
           this.logger.log(`question ${await jobs.answer(job.data as QuestionJob, final)}`);
+        } else if (job.name === 'answer-help') {
+          this.logger.log(`help ${await jobs.help(job.data as HelpJob, final)}`);
         } else if (job.name === 'weekly-site') {
           this.logger.log(
             `weekly report ${await jobs.weeklySite(job.data as WeeklySiteJob, final)}`,

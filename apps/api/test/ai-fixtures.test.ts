@@ -21,6 +21,7 @@ const SCHEMAS = {
   diagnosis: DiagnosisOutputSchema,
   weekly_report: WeeklyReportOutputSchema,
   question: QuestionOutputSchema,
+  help: QuestionOutputSchema,
 } as const;
 
 const fixtures = loadFixtures(defaultFixturesDir());
@@ -54,10 +55,11 @@ describe('fixture files', () => {
       'weekly_report-quiet-week',
       'question-alarms-yesterday',
       'question-normal-this-week',
+      'help-pricing-eight-devices',
     ]) {
       expect(names).toContain(n);
     }
-    for (const task of ['diagnosis', 'weekly_report', 'question'] as const) {
+    for (const task of ['diagnosis', 'weekly_report', 'question', 'help'] as const) {
       expect(fixtures.some((f) => f.task === task && f.generic)).toBe(true);
     }
   });

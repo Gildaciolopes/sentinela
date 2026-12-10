@@ -9,6 +9,11 @@ import { AlarmChangeSink, AlertsRuntime, MailQueue } from '../alerts/alerts.runt
 import { DigestPlanner, PrismaDigestStore } from '../alerts/digest.js';
 import { RedisMailBudget } from '../alerts/mail-budget.js';
 import { AlertPlanner } from '../alerts/planner.js';
+import { BillingPlatformStore } from '../billing/billing-platform.store.js';
+import { BillingRuntime } from '../billing/billing.runtime.js';
+import { BillingEventProcessor } from '../billing/event-processor.js';
+import { PricingService } from '../billing/pricing.service.js';
+import { paymentProviderProviders } from '../billing/provider.factory.js';
 import { PrismaPlannerStore } from '../alerts/prisma-planner-store.js';
 import { PrismaMailSenderStore, PrismaMessageLoader } from '../alerts/prisma-mail.js';
 import { RecipientsService } from '../alerts/recipients.js';
@@ -83,6 +88,12 @@ class WorkerConfigModule {}
       useFactory: (config: WorkerConfig) => createAiClient(config.aiMode, config.aiModel),
     },
     AiRuntime,
+    // Billing (F10): applies stored payment events, turns cycles
+    BillingPlatformStore,
+    PricingService,
+    ...paymentProviderProviders,
+    BillingEventProcessor,
+    BillingRuntime,
   ],
 })
 export class WorkerModule {}

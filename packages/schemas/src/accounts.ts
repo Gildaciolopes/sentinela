@@ -24,6 +24,7 @@ export const ErrorCodeSchema = z.enum([
   'NOT_FOUND',
   'CONFLICT',
   'VALIDATION',
+  'POOL_FULL',
   'RATE_LIMITED',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
