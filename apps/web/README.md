@@ -1,7 +1,7 @@
 # apps/web
 
 Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui. The dashboard and the
-public site will live in this one app (route groups); today it holds the foundation and one page.
+public site will live in this one app (route groups); today it holds the foundation, the status page and the account screens.
 
 ## What exists
 
@@ -22,7 +22,23 @@ public site will live in this one app (route groups); today it holds the foundat
   the springs themselves respect `prefers-reduced-motion`.
 - **Fonts** self-hosted at build time from `@fontsource/*` (IBM Plex Sans, IBM Plex Mono, Doto), no
   runtime CDN. Doto only draws the one large reading.
-- `src/app/[locale]/(dashboard)/layout.tsx` is a layout only, ready for the dashboard.
+- **Accounts UI** (F3a), pt-BR at the root and English under `/en`, English path segments:
+  `/login`, `/invite?token=`, `/dashboard` (site list, "New site" with `site:create`),
+  `/dashboard/sites/[id]` (employees, admins, add-employee with `employee:manage`) and
+  `/dashboard/platform` (tenant list, suspend/reactivate, PLATFORM only). The dashboard layout
+  loads `/api/me` on the server and redirects to `/login` on 401. Actions are shown from the
+  `permissions` returned by `/api/me`; the API stays the authority. A suspended tenant sees a
+  notice instead of data; 403 on a site renders a forbidden panel, 404 the not-found page.
+- **`/api/*` proxy** (`src/app/api/[...path]/route.ts`, logic in `src/lib/api-proxy.ts`): forwards
+  every method to `API_INTERNAL_URL/api/*` with query, body, cookie and content type, sends
+  `Origin` as `WEB_URL` (so Better Auth sees the public origin) and returns status, body and all
+  `Set-Cookie` headers unchanged. The browser only talks to its own origin; the session cookie is
+  first-party. `/api/status` keeps its own, more specific route.
+- **Server data access** in `src/lib/api.ts` (forwards the visitor's cookie, validates with the zod
+  schemas of `@sentinela/schemas`, 401 to login, 404 to not-found, 403 to a result the page renders)
+  and `src/lib/client-api.ts` for mutations.
+- **`src/proxy.ts`** keeps `next-intl` and redirects `/dashboard` paths without a Better Auth
+  session cookie to the locale's `/login` early; the real check is server-side in the layout.
 
 ## Run
 
@@ -36,7 +52,8 @@ pnpm --filter @sentinela/web test
 pnpm --filter @sentinela/web typecheck
 ```
 
-Environment: `API_INTERNAL_URL` (default `http://localhost:4000`), read at request time.
+Environment, read at request time: `API_INTERNAL_URL` (default `http://localhost:4000`) and
+`WEB_URL` (public origin of this app, sent to the API as `Origin`; falls back to the request host).
 
 Container (build context is the repo root, standalone output, non-root):
 
@@ -47,5 +64,5 @@ docker run --rm -p 3000:3000 -e API_INTERNAL_URL=http://host.docker.internal:400
 
 ## Later
 
-Landing page with the 3D exploded view, sign-in, tenant-scoped dashboard, equipment detail,
+Landing page with the 3D exploded view, equipment detail,
 alarm toast and charts (see `docs/brand.md` and the roadmap in the root README).

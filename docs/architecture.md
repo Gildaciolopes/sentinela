@@ -84,30 +84,56 @@ an alarm, ask for the current status, get the AI explanation). Roles map to **pe
 guards and the dashboard, so adding a role later (a read-only viewer for a site supervisor, an
 external refrigeration technician) means adding a row, not rewriting checks.
 
-Enforcement, in layers:
+Enforcement, in layers (all implemented in `apps/api`):
 
-1. **Policy service** in the API: `scope*()` helpers return the `where` filter for the current user
-   (`{}` for `PLATFORM`, the tenant for `OWNER`, tenant plus assigned site IDs below that, a
-   match-nothing filter for a user without a tenant); `assertCan…()` helpers check actions on a
-   resource. NestJS guards and decorators (`@RequirePermission(...)`, `@CurrentUser()`) wrap
-   controllers.
-2. **Tenant safety net** in the data layer: a Prisma client extension refuses queries on
-   tenant-owned models without a tenant filter, so a forgotten scope fails in tests instead of
-   leaking data.
-3. **Responses**: a resource of another tenant answers `404` (its existence is not revealed); a
-   resource of the same tenant outside the user's sites answers `403`.
-4. **Tenant and subscription status** gate access: a `SUSPENDED` or `CANCELED` tenant cannot use
-   the dashboard; an `OVERDUE` subscription shows a notice. Alarms and alerts keep working until the
-   tenant is cancelled.
-5. **Tests**: API end-to-end tests and Playwright tests prove that tenant A cannot list, open or
-   modify tenant B's data, that an admin cannot reach an unassigned site, and that an
-   acknowledgement link works only for its own alarm and expires. They run in CI.
+1. **Authentication** is Better Auth running inside the API at `/api/auth/*` (e-mail and password,
+   public sign-up disabled, sessions in PostgreSQL). The web app proxies `/api/*` to the API, so
+   the session cookie is first-party. A global `SessionGuard` validates the cookie on every
+   request, loads the user fresh from the database (role, tenant, tenant status, assigned sites)
+   and sets the request's actor from that row, never from anything the client sent. A deactivated
+   user is refused at sign-in and at every request, and deactivating a user deletes their sessions.
+2. **Permissions**: `@RequirePermission(...)` is checked against the shared matrix by a guard. A
+   route with no annotation is denied (fail closed); only public routes (health, invitation
+   lookup and accept) and `/api/me` opt out explicitly. A tenant that is `SUSPENDED` or
+   `CANCELED` gets `403 TENANT_INACTIVE` on every route except `/api/me`.
+3. **Policy service**: `scope*()` helpers return the `where` filter for the current user (the tenant
+   for `OWNER`, the tenant plus assigned site IDs for `ADMIN`, a match-nothing filter for
+   `PLATFORM` or a user without a tenant); `assert*()` helpers resolve a concrete site and decide
+   the status code.
+4. **Tenant safety net** in the data layer: the application Prisma client is wrapped by a client
+   extension that throws `TenantScopeError` for any read, update, delete, count, aggregate or upsert
+   on a tenant-owned model without a `tenantId` condition (top level or inside `AND`; `OR` and
+   `NOT` do not count), for a `findUnique` without `tenantId`, for a create without `tenantId`,
+   and for any attempt to change a row's `tenantId`. A violation is a logged `500`, never data.
+   The decision is a pure function with its own unit tests. Raw SQL and nested writes are outside
+   its reach and are covered by review and the isolation tests. A second, unwrapped **system
+   client** exists for the few places that cannot know the tenant yet: the Better Auth adapter,
+   the session guard (it reads the user to learn the tenant), PLATFORM routes, token-based
+   invitation lookup and acceptance, the cross-tenant e-mail uniqueness check, and the seed. A
+   test fails the build if any other file imports it.
+5. **Database constraints** back the application up: every link between tenant-owned rows is a
+   composite foreign key that includes the tenant (an assignment can never point at another
+   tenant's site), and a check constraint requires `tenantId IS NULL` exactly for `PLATFORM` users.
+6. **Responses**: a resource of another tenant, or an id that does not exist, answers `404` (its
+   existence is not revealed); a site of the same tenant outside an admin's assignments answers
+   `403`. Errors share one body, `{ statusCode, code, message }`, with the codes in
+   `packages/schemas`.
+7. **Audit**: every mutation, and every PLATFORM action, writes an `AuditLog` row in the same
+   transaction as the change.
+8. **Tests**: unit tests for the matrix, policy, guards and safety net, plus API and Playwright
+   isolation tests that prove tenant A cannot list, open or modify tenant B's data and that an
+   admin cannot reach an unassigned site. An acknowledgement link works only for its own alarm and
+   expires (alerts, later). They run in CI.
 
-Authentication uses Better Auth (open source, self-hosted, email and password), with public
-sign-up disabled: an owner is created when a tenant is onboarded or subscribes, and owners and
-admins invite users, who set their password through an e-mailed link. Devices authenticate to
-Mosquitto with per-device credentials and ACLs limited to their own topics; the server maps
-device → site → tenant, so a device can never publish into another tenant's data.
+**Invitations** create every account except platform operators and the seed. An owner (or PLATFORM,
+for a new tenant's first owner) invites an e-mail address; the API stores only the SHA-256 of a
+32-byte random token, sends a link valid for 7 days by SMTP, and the invitee sets a name and a
+password (12 characters or more). The token works once; accepting creates the user, its Better Auth
+credential and the site assignments in one transaction. An e-mail that already has an account or a
+pending invitation is rejected with `409`.
+
+Devices authenticate to Mosquitto with per-device credentials and ACLs limited to their own topics;
+the server maps device → site → tenant, so a device can never publish into another tenant's data.
 
 ## Billing
 

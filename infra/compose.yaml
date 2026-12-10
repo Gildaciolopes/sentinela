@@ -62,6 +62,17 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-sentinela}:${POSTGRES_PASSWORD:-sentinela-dev}@postgres:5432/${POSTGRES_DB:-sentinela}
       REDIS_URL: redis://redis:6379
       MQTT_URL: mqtt://mosquitto:1883
+      # The dev stack is not production: the seed (make seed) refuses NODE_ENV=production.
+      NODE_ENV: development
+      # Public origin of the web app, which proxies /api to this service.
+      WEB_URL: ${WEB_URL:-http://localhost:3000}
+      AUTH_SIGNIN_RATE_LIMIT: ${AUTH_SIGNIN_RATE_LIMIT:-10}
+      # Development-only placeholder; set a real random value (openssl rand -base64 48) anywhere else.
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-dev-only-insecure-secret-change-me-0123456789}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      MAIL_FROM: ${MAIL_FROM:-Sentinela <no-reply@sentinela.local>}
+      SEED_PASSWORD: ${SEED_PASSWORD:-sentinela-dev-password}
     ports:
       - '127.0.0.1:${API_PORT:-4000}:4000'
     depends_on:
@@ -70,6 +81,8 @@ services:
       redis:
         condition: service_healthy
       mosquitto:
+        condition: service_healthy
+      mailpit:
         condition: service_healthy
     healthcheck:
       # Liveness only: the process answers HTTP. A degraded dependency (503) must not mark it
@@ -88,6 +101,7 @@ services:
     environment:
       PORT: 3000
       API_INTERNAL_URL: http://api:4000
+      WEB_URL: ${WEB_URL:-http://localhost:3000}
     ports:
       - '127.0.0.1:${WEB_PORT:-3000}:3000'
     depends_on:

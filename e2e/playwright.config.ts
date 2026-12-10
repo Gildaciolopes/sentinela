@@ -22,11 +22,18 @@ export default defineConfig({
     },
     { name: 'simulator', testMatch: /simulator\.spec\.ts/, dependencies: ['stack'] },
     {
+      // Needs `make seed`. Isolation through the real stack, API and UI.
+      name: 'accounts',
+      testMatch: /(isolation-api|isolation-ui|invitation)\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+      dependencies: ['stack'],
+    },
+    {
       // Stops a dependency on purpose, so it runs after everything else.
       name: 'degraded',
       testMatch: /degraded\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
-      dependencies: ['browser', 'simulator'],
+      dependencies: ['browser', 'simulator', 'accounts'],
     },
   ],
 });

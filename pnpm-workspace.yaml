@@ -7,3 +7,5 @@ allowBuilds:
   '@swc/core': false
   esbuild: false
   '@parcel/watcher': false
+  '@prisma/engines': true
+  prisma: true
