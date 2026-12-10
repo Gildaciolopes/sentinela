@@ -10,9 +10,9 @@ export const RANGES: Record<SeriesRange, { bucketSeconds: number; buckets: numbe
 
 /**
  * A reading within this many degrees of the high or the low limit counts as "near limit". The
- * limits are the thresholds of the latest TEMP_HIGH / TEMP_LOW alarm of the device until remote
- * configuration (feature 007) provides them; a device that never alarmed has none and is never
- * "near".
+ * limits are the probe 1 limits of the device's configuration (applied, else desired); a device
+ * never configured uses the thresholds of its latest TEMP_HIGH / TEMP_LOW alarm, and one that
+ * never alarmed has none and is never "near".
  */
 export const NEAR_LIMIT_C = 1.0;
 

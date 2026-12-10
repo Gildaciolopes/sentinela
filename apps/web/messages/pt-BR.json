@@ -311,5 +311,45 @@
     "emptyHistoryTitle": "Nenhum alarme encerrado ainda",
     "emptyHistoryBody": "Os alarmes que normalizarem aparecem aqui.",
     "loadError": "Não foi possível carregar os alarmes agora."
+  },
+  "Config": {
+    "title": "Limites",
+    "probe": "Sonda {n}",
+    "device": "Dispositivo",
+    "high": "Limite alto",
+    "low": "Limite baixo",
+    "lowEnabled": "Usar limite baixo",
+    "lowOff": "desligado",
+    "hysteresis": "Histerese",
+    "raiseDelay": "Atraso para alarmar",
+    "clearDelay": "Atraso para normalizar",
+    "door": "Porta aberta por mais de",
+    "power": "Falta de energia após",
+    "save": "Salvar limites",
+    "saving": "Salvando...",
+    "saveHint": "O dispositivo aplica os novos limites assim que os receber.",
+    "state": {
+      "none": "Padrão",
+      "pending": "Pendente",
+      "applied": "Aplicado",
+      "rejected": "Rejeitado (versão {version})"
+    },
+    "pendingHint": "Aguardando o dispositivo confirmar os novos limites.",
+    "rejectedHint": "O dispositivo rejeitou a versão {version} dos limites e mantém os anteriores. Confira os valores e salve de novo.",
+    "noneHint": "Este dispositivo usa os limites de fábrica até você salvar os seus.",
+    "loadError": "Não foi possível carregar os limites agora.",
+    "saveInvalid": "Alguns valores não são válidos para este dispositivo. Confira os campos e tente de novo.",
+    "saveForbidden": "Você não tem permissão para alterar os limites deste dispositivo.",
+    "saveConflict": "Os limites mudaram enquanto você editava. Recarregue a página e tente de novo.",
+    "saveError": "Não foi possível salvar os limites. Tente de novo.",
+    "error": {
+      "number": "Informe um número.",
+      "integer": "Informe um número inteiro.",
+      "range": "Entre {min} e {max}.",
+      "precision": "No máximo 2 casas decimais.",
+      "low_vs_high": "Deve ficar abaixo do limite alto menos duas vezes a histerese."
+    },
+    "summaryProbe": "alto {high} °C · baixo {low} · histerese {hysteresis} °C · alarma após {raise} s · normaliza após {clear} s",
+    "updated": "Última alteração em {when} por {by}."
   }
 }

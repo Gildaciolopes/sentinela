@@ -20,6 +20,25 @@ export class DeviceDirectory {
     return this.system.client.device.findUnique({ where: { deviceId }, select: SELECT });
   }
 
+  /**
+   * Online devices whose desired configuration the device has not answered yet and that was last
+   * sent before `cutoff` (or never). Raw SQL: Prisma cannot compare two columns of a row. Carries
+   * no tenant condition by design (a sweep across tenants); it returns ids only.
+   */
+  async findConfigDue(cutoff: Date, limit: number): Promise<IngestDevice[]> {
+    return this.system.client.$queryRaw<IngestDevice[]>`
+      SELECT d."id", d."tenantId", d."siteId", d."deviceId", d."bootId"
+      FROM "DeviceConfig" c
+      JOIN "Device" d ON d."id" = c."deviceId" AND d."tenantId" = c."tenantId"
+      WHERE d."online" = true
+        AND c."version" > 0
+        AND c."appliedVersion" IS DISTINCT FROM c."version"
+        AND c."lastResultVersion" IS DISTINCT FROM c."version"
+        AND (c."lastSentAt" IS NULL OR c."lastSentAt" < ${cutoff.toISOString()}::timestamp)
+      ORDER BY c."lastSentAt" ASC NULLS FIRST
+      LIMIT ${limit}`;
+  }
+
   /** Devices whose last sign of life (or claim time, if never heard) is older than `cutoff`. */
   async findSilent(cutoff: Date, limit: number): Promise<IngestDevice[]> {
     return this.system.client.device.findMany({

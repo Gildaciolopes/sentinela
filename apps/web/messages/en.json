@@ -311,5 +311,45 @@
     "emptyHistoryTitle": "No closed alarms yet",
     "emptyHistoryBody": "Alarms that have cleared will be listed here.",
     "loadError": "Could not load the alarms right now."
+  },
+  "Config": {
+    "title": "Limits",
+    "probe": "Probe {n}",
+    "device": "Device",
+    "high": "High limit",
+    "low": "Low limit",
+    "lowEnabled": "Use a low limit",
+    "lowOff": "off",
+    "hysteresis": "Hysteresis",
+    "raiseDelay": "Delay to alarm",
+    "clearDelay": "Delay to clear",
+    "door": "Door open for more than",
+    "power": "Power loss after",
+    "save": "Save limits",
+    "saving": "Saving...",
+    "saveHint": "The device applies the new limits when it receives them.",
+    "state": {
+      "none": "Default",
+      "pending": "Pending",
+      "applied": "Applied",
+      "rejected": "Rejected (version {version})"
+    },
+    "pendingHint": "Waiting for the device to confirm the new limits.",
+    "rejectedHint": "The device rejected version {version} of the limits and keeps the previous ones. Check the values and save again.",
+    "noneHint": "This device uses its factory limits until you save your own.",
+    "loadError": "Could not load the limits right now.",
+    "saveInvalid": "Some values are not valid for this device. Check the fields and try again.",
+    "saveForbidden": "You are not allowed to change the limits of this device.",
+    "saveConflict": "The limits changed meanwhile. Reload the page and try again.",
+    "saveError": "Could not save the limits. Try again.",
+    "error": {
+      "number": "Enter a number.",
+      "integer": "Enter a whole number.",
+      "range": "Between {min} and {max}.",
+      "precision": "At most 2 decimal places.",
+      "low_vs_high": "Must be below the high limit minus twice the hysteresis."
+    },
+    "summaryProbe": "high {high} °C · low {low} · hysteresis {hysteresis} °C · alarm after {raise} s · clear after {clear} s",
+    "updated": "Last changed {when} by {by}."
   }
 }

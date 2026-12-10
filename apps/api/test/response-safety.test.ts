@@ -46,7 +46,12 @@ describe('list responses survive one bad stored row', () => {
     const service = {
       list: () => Promise.resolve([{ id: 'broken' }]),
     } as unknown as DevicesService;
-    const controller = new DevicesController(service, {} as ClaimService, {} as DashboardService);
+    const controller = new DevicesController(
+      service,
+      {} as ClaimService,
+      {} as DashboardService,
+      {} as never,
+    );
     expect(await controller.list(actor, {})).toEqual({ devices: [] });
   });
 
@@ -54,7 +59,12 @@ describe('list responses survive one bad stored row', () => {
     const service = {
       readings: () => Promise.resolve([{ at: 'not-a-reading' }]),
     } as unknown as DevicesService;
-    const controller = new DevicesController(service, {} as ClaimService, {} as DashboardService);
+    const controller = new DevicesController(
+      service,
+      {} as ClaimService,
+      {} as DashboardService,
+      {} as never,
+    );
     expect(await controller.readings(actor, 'd1', {})).toEqual({ readings: [] });
   });
 });

@@ -8,10 +8,14 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import {
   ClaimDeviceSchema,
+  DeviceConfigViewSchema,
+  UpdateDeviceConfigSchema,
+  type DeviceConfigView,
   DeviceSeriesSchema,
   DeviceSummarySchema,
   OverviewSchema,
@@ -33,6 +37,7 @@ import { parse } from '../common/parse.js';
 import { parseRows } from '../common/parse-rows.js';
 import { ClaimService } from './claim.service.js';
 import { DashboardService } from './dashboard.service.js';
+import { DeviceConfigService } from './device-config.service.js';
 import { DevicesService } from './devices.service.js';
 import { ProvisioningService } from './provisioning.service.js';
 
@@ -45,6 +50,7 @@ export class DevicesController {
     @Inject(DevicesService) private readonly devices: DevicesService,
     @Inject(ClaimService) private readonly claims: ClaimService,
     @Inject(DashboardService) private readonly dashboard: DashboardService,
+    @Inject(DeviceConfigService) private readonly configs: DeviceConfigService,
   ) {}
 
   @Get()
@@ -96,6 +102,27 @@ export class DevicesController {
   ): Promise<DeviceSeries> {
     const { range } = parse(SeriesQuerySchema, query);
     return DeviceSeriesSchema.parse(await this.dashboard.series(actor, id, range));
+  }
+
+  @Get(':id/config')
+  @RequirePermission('device:read')
+  async getConfig(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+  ): Promise<DeviceConfigView> {
+    return DeviceConfigViewSchema.parse(await this.configs.get(actor, id));
+  }
+
+  @Put(':id/config')
+  @RequirePermission('threshold:configure')
+  async putConfig(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<DeviceConfigView> {
+    return DeviceConfigViewSchema.parse(
+      await this.configs.update(actor, id, parse(UpdateDeviceConfigSchema, body)),
+    );
   }
 
   @Get(':id/readings')

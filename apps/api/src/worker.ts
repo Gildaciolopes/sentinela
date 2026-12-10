@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AlertsRuntime } from './alerts/alerts.runtime.js';
 import { loadWorkerConfig } from './config.js';
+import { ConfigScheduler } from './ingest/config-scheduler.js';
 import { MqttIngestService } from './ingest/mqtt-ingest.service.js';
 import { SilentScheduler } from './ingest/silent-scheduler.js';
 import { WorkerModule } from './ingest/worker.module.js';
@@ -27,6 +28,7 @@ async function bootstrap(): Promise<void> {
     try {
       await app.get(MqttIngestService).stop();
       await app.get(SilentScheduler).stop();
+      await app.get(ConfigScheduler).stop();
       await app.get(AlertsRuntime).stop();
       await app.close();
     } catch (error) {

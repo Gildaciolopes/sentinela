@@ -2,8 +2,11 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs
 import { deviceTopics, parseDeviceTopic } from '@sentinela/schemas';
 import mqtt from 'mqtt';
 import { CONFIG, type WorkerConfig } from '../config.js';
+import { BullConfigJobs } from '../devices/config-jobs.js';
 import { BoundedQueue } from './bounded-queue.js';
+import { ConfigSender } from './config-sender.js';
 import { IngestHandler } from './ingest-handler.js';
+import { PrismaConfigStore } from './prisma-config-store.js';
 import { PrismaIngestStore } from './prisma-ingest-store.js';
 
 const UP = 'sentinela/v1/d/+/up';
@@ -22,11 +25,30 @@ export class MqttIngestService implements OnApplicationBootstrap {
   private handler!: IngestHandler;
   private queue!: BoundedQueue<{ topic: string; payload: Buffer }>;
   private metrics?: NodeJS.Timeout;
+  /** Sends the desired configuration; used by the handler (on HELLO) and the config scheduler. */
+  readonly configSender: ConfigSender;
 
   constructor(
     @Inject(CONFIG) private readonly config: WorkerConfig,
     @Inject(PrismaIngestStore) private readonly store: PrismaIngestStore,
-  ) {}
+    @Inject(PrismaConfigStore) configStore: PrismaConfigStore,
+    @Inject(BullConfigJobs) jobs: BullConfigJobs,
+  ) {
+    this.configSender = new ConfigSender(
+      configStore,
+      (deviceId, frame) => this.publishDown(deviceId, frame),
+      jobs,
+      this.logger,
+    );
+  }
+
+  /** One server frame to a device's `down` topic, QoS 1. */
+  private publishDown(deviceId: string, frame: Uint8Array): Promise<void> {
+    if (!this.client) return Promise.reject(new Error('mqtt client not started'));
+    return this.client
+      .publishAsync(deviceTopics(deviceId).down, Buffer.from(frame), { qos: 1 })
+      .then(() => undefined);
+  }
 
   onApplicationBootstrap(): void {
     this.queue = new BoundedQueue(this.config.queueLimit, ({ topic, payload }) =>
@@ -46,11 +68,9 @@ export class MqttIngestService implements OnApplicationBootstrap {
     this.client = client;
     this.handler = new IngestHandler(
       this.store,
-      (deviceId, frame) =>
-        client
-          .publishAsync(deviceTopics(deviceId).down, Buffer.from(frame), { qos: 1 })
-          .then(() => undefined),
+      (deviceId, frame) => this.publishDown(deviceId, frame),
       this.logger,
+      this.configSender,
     );
 
     client.on('connect', () => {

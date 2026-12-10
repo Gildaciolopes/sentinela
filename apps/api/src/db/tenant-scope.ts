@@ -18,6 +18,7 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'AuditLog',
   'User',
   'Device',
+  'DeviceConfig',
   'Reading',
   'AlarmEvent',
   'Alarm',

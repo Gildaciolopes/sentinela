@@ -6,13 +6,17 @@ import {
   FrameParser,
   MSG_ACK,
   crc16CcittFalse,
+  DeviceConfigSchema,
+  decodeConfig,
   decodeFrame,
   decodeMessage,
   deviceTopics,
   encodeAck,
+  encodeConfig,
   encodeFrame,
   formatFrame,
   parseDeviceTopic,
+  validateDeviceConfig,
 } from '../src/index.js';
 import type { Frame } from '../src/index.js';
 
@@ -51,7 +55,7 @@ describe('crc', () => {
 
 describe('vectors', () => {
   it('has every expected vector', () => {
-    expect(vectors.size).toBe(18);
+    expect(vectors.size).toBe(22);
   });
 
   it('hello', () => {
@@ -192,6 +196,7 @@ describe('vectors', () => {
       reject_bad_version: { frame: 'bad_version' },
       // ACK is server -> device, so a device-message decoder never accepts it at any length.
       reject_bad_length_ack: { message: 'bad_length' },
+      reject_bad_length_config: { message: 'bad_length' },
       reject_bad_length_telemetry: { message: 'bad_length' },
       reject_oversized_len: { frame: 'oversized' },
     };
@@ -399,5 +404,139 @@ describe('topics', () => {
     ]) {
       expect(parseDeviceTopic(bad)).toBeNull();
     }
+  });
+});
+
+describe('remote configuration', () => {
+  const expected = {
+    configVersion: 7,
+    probes: [
+      { highC: 5, lowC: null, hysteresisC: 1, raiseDelayS: 600, clearDelayS: 60 },
+      { highC: -15, lowC: -25, hysteresisC: 2, raiseDelayS: 900, clearDelayS: 120 },
+      { highC: 8, lowC: null, hysteresisC: 1, raiseDelayS: 900, clearDelayS: 60 },
+      { highC: 8, lowC: null, hysteresisC: 1, raiseDelayS: 900, clearDelayS: 60 },
+    ],
+    doorMaxOpenS: 180,
+    powerLossDelayS: 45,
+    faultDelayS: 90,
+    telemetryIntervalS: 30,
+  };
+
+  it('decodes config_two_probes', () => {
+    expect(decodeConfig(frameOf('config_two_probes'))).toEqual({ ok: true, config: expected });
+  });
+
+  it('encodes the same values to the vector bytes', () => {
+    const { probes, ...rest } = expected;
+    expect(encodeConfig({ ...rest, probes: probes.slice(0, 2) }, 20)).toEqual(
+      v('config_two_probes'),
+    );
+  });
+
+  it('rejects a CONFIG of the wrong length', () => {
+    expect(decodeConfig(frameOf('reject_bad_length_config'))).toEqual({
+      ok: false,
+      reason: 'bad_length',
+    });
+    expect(decodeMessage(frameOf('reject_bad_length_config'))).toEqual({
+      ok: false,
+      reason: 'bad_length',
+    });
+  });
+
+  it('decodes CONFIG_RESULT as a device message', () => {
+    expect(msg('config_result_applied')).toEqual({
+      type: 'config_result',
+      configVersion: 7,
+      result: 'applied',
+    });
+    expect(msg('config_result_rejected')).toEqual({
+      type: 'config_result',
+      configVersion: 8,
+      result: 'rejected',
+    });
+    expect(formatFrame(frameOf('config_result_applied'))).toBe(
+      'CONFIG_RESULT seq=21 version=7 result=applied',
+    );
+  });
+
+  it('decodes the stale result and flags an unknown one', () => {
+    const payload = new Uint8Array([9, 0, 0, 0, 2, 0, 0, 0]);
+    const stale = decodeFrame(encodeFrame(0x05, 1, payload));
+    expect(stale.ok && decodeMessage(stale.frame)).toMatchObject({
+      ok: true,
+      message: { result: 'stale', configVersion: 9 },
+    });
+    payload[4] = 7;
+    const bad = decodeFrame(encodeFrame(0x05, 1, payload));
+    expect(bad.ok && decodeMessage(bad.frame)).toEqual({ ok: false, reason: 'invalid' });
+  });
+
+  describe('validation', () => {
+    const base = () => ({
+      probes: [
+        { highC: 5, lowC: -2 as number | null, hysteresisC: 1, raiseDelayS: 600, clearDelayS: 60 },
+      ],
+      doorMaxOpenS: 300,
+      powerLossDelayS: 30,
+      faultDelayS: 120,
+      telemetryIntervalS: 60,
+    });
+    const paths = (c: ReturnType<typeof base>) => validateDeviceConfig(c).map((i) => i.path);
+
+    it('accepts a valid config', () => {
+      expect(validateDeviceConfig(base())).toEqual([]);
+      expect(DeviceConfigSchema.safeParse(base()).success).toBe(true);
+    });
+
+    it('checks every range', () => {
+      const c = base();
+      c.probes[0]!.highC = 126;
+      c.probes[0]!.hysteresisC = 0;
+      c.probes[0]!.raiseDelayS = 0;
+      c.probes[0]!.clearDelayS = 43201;
+      c.doorMaxOpenS = 7201;
+      c.powerLossDelayS = 0;
+      c.faultDelayS = 9;
+      c.telemetryIntervalS = 4;
+      expect(paths(c).sort()).toEqual(
+        [
+          'probes.0.highC',
+          'probes.0.hysteresisC',
+          'probes.0.raiseDelayS',
+          'probes.0.clearDelayS',
+          'doorMaxOpenS',
+          'powerLossDelayS',
+          'faultDelayS',
+          'telemetryIntervalS',
+        ].sort(),
+      );
+    });
+
+    it('requires low below high minus twice the hysteresis', () => {
+      const c = base();
+      c.probes[0]!.lowC = 3;
+      expect(validateDeviceConfig(c)).toMatchObject([
+        { path: 'probes.0.lowC', code: 'low_vs_high' },
+      ]);
+      c.probes[0]!.lowC = 2.99;
+      expect(validateDeviceConfig(c)).toEqual([]);
+      c.probes[0]!.lowC = null;
+      c.probes[0]!.highC = -5;
+      expect(validateDeviceConfig(c)).toEqual([]);
+    });
+
+    it('rejects more than 2 decimals and reports zod paths', () => {
+      const c = base();
+      c.probes[0]!.highC = 5.001;
+      expect(validateDeviceConfig(c)).toMatchObject([{ code: 'precision' }]);
+      const r = DeviceConfigSchema.safeParse(c);
+      expect(r.success).toBe(false);
+      expect(!r.success && r.error.issues[0]!.path).toEqual(['probes', 0, 'highC']);
+    });
+
+    it('needs 1 to 4 probes', () => {
+      expect(DeviceConfigSchema.safeParse({ ...base(), probes: [] }).success).toBe(false);
+    });
   });
 });

@@ -229,6 +229,39 @@ closes it. Server-generated events use boot id 0 and a per-device sequence.
 the site, like every other link). They are read through the policy service by their site: another
 tenant's device or alarm is `404`, one in a site outside an ADMIN's assignments is `403`.
 
+## Remote threshold configuration
+
+An owner (or an ADMIN of the device's site) changes a device's alarm limits from the dashboard; the
+device applies them and confirms. The alarm decision stays on the device: it keeps running with the
+configuration it has until a valid new one arrives, so a lost message or a down server never
+disarms anything. Wire format: `CONFIG` / `CONFIG_RESULT` in [protocol.md](protocol.md).
+
+```
+PUT /api/devices/:id/config (threshold:configure, device in scope)
+  -> validate (same ranges as the device) -> DeviceConfig.version = max(desired, reported) + 1, audit
+  -> BullMQ job `device-config`
+worker: job -> CONFIG frame on sentinela/v1/d/<id>/down (QoS 1), lastSentAt
+device: validates, applies atomically (machines reset, a raised alarm is cleared first), answers
+        CONFIG_RESULT(version, applied | rejected | stale) on .../up
+worker: stores the answer; applied for the desired version -> appliedVersion + appliedValues
+```
+
+- `DeviceConfig` is tenant-owned, one row per device: the desired `values` (the `DeviceConfig` of
+  `packages/schemas`) and `version`, who changed it, the applied version and values, the last
+  result and the last send. `Device.configVersion` keeps the version the device reported in its
+  last `HELLO` (or confirmed), so a new version is always above what the device runs.
+- State shown in the dashboard: `none` (never configured, factory defaults), `pending` (desired
+  version not answered yet), `applied`, `rejected` (the device refused the desired version).
+- Delivery: a `send` job right after the change; a repeatable sweep every 30 s resends to online
+  devices that have not answered for their desired version and were last sent to over 30 s ago; a
+  `HELLO` whose `config_version` differs from the desired one (a device that was offline, or
+  rebooted to its factory defaults) queues a send. A version the device rejected is not resent.
+- Overview, charts and near-limit risk use the limits the device runs (else the desired ones) for
+  probe 1, and fall back to the thresholds of its latest TEMP_HIGH / TEMP_LOW alarm when it was
+  never configured.
+- Every change is audited (`device.config.update`); every route is tenant-scoped (other tenant
+  404, site outside an ADMIN's scope 403).
+
 ## Alerts
 
 ```mermaid

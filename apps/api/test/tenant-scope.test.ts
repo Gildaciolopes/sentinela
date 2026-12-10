@@ -190,6 +190,7 @@ describe('checkTenantScope: other cases', () => {
         'AlarmEvent',
         'AuditLog',
         'Device',
+        'DeviceConfig',
         'Employee',
         'EmployeeSite',
         'Invitation',
@@ -204,7 +205,15 @@ describe('checkTenantScope: other cases', () => {
   });
 
   it('guards the device, reading and alarm models like any tenant-owned model', () => {
-    for (const model of ['Device', 'Reading', 'AlarmEvent', 'Alarm', 'AckToken', 'Notification']) {
+    for (const model of [
+      'Device',
+      'DeviceConfig',
+      'Reading',
+      'AlarmEvent',
+      'Alarm',
+      'AckToken',
+      'Notification',
+    ]) {
       bad(model, 'findMany', { where: { siteId: 's1' } });
       ok(model, 'findMany', { where: { tenantId: T, siteId: 's1' } });
       bad(model, 'findUnique', { where: { id: 'x' } });

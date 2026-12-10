@@ -79,6 +79,7 @@ model User {
   assignments SiteAssignment[]
   invitations Invitation[]
   ackedAlarms Alarm[]
+  configsEdited DeviceConfig[]
 
   @@index([tenantId])
   @@map("user")
@@ -273,6 +274,8 @@ model Device {
   fwVersion     String?
   /// u32 from HELLO; BigInt because it exceeds a Postgres int4.
   bootId        BigInt?
+  /// config_version the device reported in its last HELLO (0 = factory defaults).
+  configVersion Int       @default(0)
   createdAt     DateTime  @default(now())
 
   provisioned ProvisionedDevice @relation(fields: [provisionedId], references: [id], onDelete: Restrict)
@@ -281,6 +284,7 @@ model Device {
   readings    Reading[]
   alarmEvents AlarmEvent[]
   alarms      Alarm[]
+  config      DeviceConfig?
 
   @@unique([tenantId, id])
   @@index([tenantId, siteId])
@@ -452,4 +456,39 @@ model Notification {
   @@unique([recipientKind, recipientId, kind, digestDate])
   @@index([tenantId])
   @@index([status, createdAt])
+}
+
+// --- Remote threshold configuration (F5, feature 007) -----------------------------------------
+
+enum ConfigResultKind {
+  APPLIED
+  REJECTED
+  STALE
+}
+
+/// The alarm configuration the owner wants for one device (1:1 with Device), and what the device
+/// reported back. `version` increases with every change and is never reused: it is the
+/// config_version of the CONFIG frame. `values` is the DeviceConfig of packages/schemas.
+model DeviceConfig {
+  id                String            @id @default(cuid())
+  tenantId          String
+  deviceId          String            @unique
+  version           Int
+  values            Json
+  updatedById       String?
+  updatedAt         DateTime          @default(now())
+  /// The version the device confirmed, with the values it runs (kept while a newer one is pending).
+  appliedVersion    Int?
+  appliedAt         DateTime?
+  appliedValues     Json?
+  lastResultVersion Int?
+  lastResult        ConfigResultKind?
+  lastResultAt      DateTime?
+  lastSentAt        DateTime?
+
+  device    Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
+  updatedBy User?  @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, deviceId])
+  @@index([tenantId])
 }

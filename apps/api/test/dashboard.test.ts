@@ -254,6 +254,7 @@ interface Fake {
   devices: ReturnType<typeof mkDevice>[];
   alarms: { deviceId: string; code: string; channel?: number; state?: string }[];
   limits: Record<string, number>;
+  configs?: { deviceId: string; values: unknown; appliedValues: unknown }[];
   buckets: BucketRow[];
   rawCalls: { text: string; values: unknown[] }[];
   limitCalls: { text: string; values: unknown[] }[];
@@ -292,6 +293,12 @@ function build(fake: Fake) {
               (d) => d.id === args.where.id && d.tenantId === args.where.tenantId,
             ) ?? null,
           );
+        },
+      },
+      deviceConfig: {
+        findMany: (args: { where: { tenantId: string } }) => {
+          checkTenantScope('DeviceConfig', 'findMany', args);
+          return Promise.resolve(fake.configs ?? []);
         },
       },
       alarm: {
@@ -473,6 +480,48 @@ describe('GET /devices/:id/series', () => {
     expect(fake.rawCalls[0]!.text).toMatch(/r\."tenantId" = \$\d+/);
   });
 
+  it('configured limits win over alarm thresholds: applied values first, else desired', async () => {
+    const fake = newFake();
+    const cfg = (highC: number, lowC: number | null) => ({
+      probes: [{ highC, lowC, hysteresisC: 1, raiseDelayS: 60, clearDelayS: 60 }],
+      doorMaxOpenS: 300,
+      powerLossDelayS: 30,
+      faultDelayS: 120,
+      telemetryIntervalS: 60,
+    });
+    fake.configs = [
+      { deviceId: 'd-ok', values: cfg(3, null), appliedValues: cfg(6, -10) },
+      { deviceId: 'd-alarm', values: cfg(7, -5), appliedValues: null },
+    ];
+    const svc = build(fake);
+    const applied = await svc.series(owner, 'd-ok', '6h', T0);
+    expect([applied.highLimitC, applied.lowLimitC]).toEqual([6, -10]);
+    const desired = await svc.series(owner, 'd-alarm', '6h', T0);
+    expect([desired.highLimitC, desired.lowLimitC]).toEqual([7, -5]);
+    const overview = await svc.overview(owner, T0);
+    const ok = overview.sites[0]!.devices.find((d) => d.id === 'd-ok')!;
+    expect(ok.highLimitC).toBe(6);
+  });
+
+  it('a configuration without a low limit clears the low limit of an old alarm', async () => {
+    const fake = newFake();
+    fake.configs = [
+      {
+        deviceId: 'd-ok',
+        values: {
+          probes: [{ highC: 5, lowC: null, hysteresisC: 1, raiseDelayS: 60, clearDelayS: 60 }],
+          doorMaxOpenS: 300,
+          powerLossDelayS: 30,
+          faultDelayS: 120,
+          telemetryIntervalS: 60,
+        },
+        appliedValues: null,
+      },
+    ];
+    const res = await build(fake).series(owner, 'd-ok', '6h', T0);
+    expect([res.highLimitC, res.lowLimitC]).toEqual([5, null]);
+  });
+
   it('limits are null when unknown; 7d has 168 points', async () => {
     const fake = newFake();
     const res = await build(fake).series(owner, 'd-alarm', '7d', T0);
@@ -512,6 +561,7 @@ describe('routes', () => {
       {
         series: () => Promise.resolve({}),
       } as never,
+      {} as never,
     );
     expect(await status(controller.series(owner, 'd', { range: '1y' }))).toBe(422);
   });

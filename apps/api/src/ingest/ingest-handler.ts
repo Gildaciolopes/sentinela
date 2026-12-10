@@ -2,6 +2,7 @@ import {
   ALARM_NAMES,
   PAYLOAD_LENGTH,
   MSG_ALARM_EVENT,
+  MSG_CONFIG_RESULT,
   MSG_HELLO,
   MSG_TELEMETRY,
   decodeFrame,
@@ -13,6 +14,7 @@ import {
 } from '@sentinela/schemas';
 import type {
   AlarmEventData,
+  IngestDevice,
   IngestStore,
   RecordResult,
   TelemetryData,
@@ -45,6 +47,12 @@ export const emptyCounters = (): IngestCounters => ({
   dropped_overflow: 0,
   telemetry_duplicate_counter: 0,
 });
+
+/** What the handler tells the configuration sender; see ConfigSender. */
+export interface ConfigHooks {
+  /** A device said HELLO; resend the desired configuration if the device runs another version. */
+  onHello(device: IngestDevice, reportedVersion: number): Promise<void>;
+}
 
 /** Sends one server frame to a device's `down` topic (QoS 1). */
 export type AckPublisher = (deviceId: string, frame: Uint8Array) => Promise<void>;
@@ -125,6 +133,7 @@ export class IngestHandler {
     private readonly store: IngestStore,
     private readonly publishAck: AckPublisher,
     private readonly log: IngestLogger = { warn: () => undefined },
+    private readonly config?: ConfigHooks,
   ) {}
 
   /** Returns and zeroes the counters (for the periodic metrics line). */
@@ -150,7 +159,11 @@ export class IngestHandler {
       await this.handleAlarmEvent(deviceId, frame.payload, now);
       return;
     }
-    if (frame.type !== MSG_HELLO && frame.type !== MSG_TELEMETRY) {
+    if (
+      frame.type !== MSG_HELLO &&
+      frame.type !== MSG_TELEMETRY &&
+      frame.type !== MSG_CONFIG_RESULT
+    ) {
       this.counters.ignored++; // reserved or server-direction types, unknown types
       return;
     }
@@ -168,9 +181,13 @@ export class IngestHandler {
     if (m.type === 'hello') {
       await this.store.recordHello(
         device,
-        { fwVersion: fwVersion(m), bootId: BigInt(m.bootId) },
+        { fwVersion: fwVersion(m), bootId: BigInt(m.bootId), configVersion: m.configVersion },
         now,
       );
+      this.counters.stored++;
+      await this.afterHello(device, m.configVersion);
+    } else if (m.type === 'config_result') {
+      await this.store.recordConfigResult(device, m.configVersion, m.result, now);
       this.counters.stored++;
     } else if (m.type === 'telemetry') {
       const result = await this.store.recordTelemetry(device, telemetryData(m), now);
@@ -181,6 +198,19 @@ export class IngestHandler {
         this.log.warn(`telemetry counter ${m.counter} of ${deviceId} repeats a stored one`);
       }
       this.count(result);
+    }
+  }
+
+  /** The HELLO is stored; a failure to queue the configuration send must not undo that. */
+  private async afterHello(device: IngestDevice, reportedVersion: number): Promise<void> {
+    if (!this.config) return;
+    try {
+      await this.config.onHello(device, reportedVersion);
+    } catch (error) {
+      this.counters.errors++;
+      this.log.warn(
+        `config check after HELLO of ${device.deviceId} failed: ${error instanceof Error ? error.message : 'error'}`,
+      );
     }
   }
 
