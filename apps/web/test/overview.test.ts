@@ -79,6 +79,7 @@ describe('risk presentation', () => {
     expect(rankForCode('DOOR_OPEN')).toBe(1);
     expect(rankForCode('PROBE_FAULT')).toBe(2);
     expect(rankForCode('DEVICE_SILENT')).toBe(2);
+    expect(rankForCode('ANOMALY')).toBe(2);
   });
 
   it('maps ranks to a labelled chip and a semantic tone', () => {

@@ -31,6 +31,7 @@ describe('risk ranking', () => {
     ['DOOR_OPEN', 1],
     ['PROBE_FAULT', 2],
     ['DEVICE_SILENT', 2],
+    ['ANOMALY', 2],
   ] as const)('open %s ranks %i', (code, rank) => {
     expect(alarmRank(code)).toBe(rank);
     expect(deviceRisk({ ...base, openCodes: [code] })).toBe(rank);

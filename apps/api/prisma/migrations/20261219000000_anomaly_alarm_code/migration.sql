@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "AlarmCode" ADD VALUE 'ANOMALY' BEFORE 'UNKNOWN';

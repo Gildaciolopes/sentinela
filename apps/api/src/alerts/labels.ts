@@ -8,7 +8,25 @@ export const ALARM_LABEL: Record<AlarmCode, { pt: string; en: string }> = {
   DOOR_OPEN: { pt: 'Porta aberta', en: 'Door open' },
   POWER_LOSS: { pt: 'Falta de energia', en: 'Power loss' },
   DEVICE_SILENT: { pt: 'Dispositivo sem comunicação', en: 'Device silent' },
+  // Overridden per channel by alarmLabel(); this is the channel-less fallback.
+  ANOMALY: { pt: 'Comportamento anormal do compressor', en: 'Abnormal compressor behaviour' },
 };
+
+const ANOMALY_CHANNEL_LABEL: Record<number, { pt: string; en: string }> = {
+  0: {
+    pt: 'Comportamento anormal do compressor (som)',
+    en: 'Abnormal compressor behaviour (sound)',
+  },
+  1: {
+    pt: 'Comportamento anormal do compressor (vibração)',
+    en: 'Abnormal compressor behaviour (vibration)',
+  },
+};
+
+/** The wording of an alarm; ANOMALY names its channel (sound or vibration). */
+export function alarmLabel(code: AlarmCode, channel: number): { pt: string; en: string } {
+  return (code === 'ANOMALY' ? ANOMALY_CHANNEL_LABEL[channel] : undefined) ?? ALARM_LABEL[code];
+}
 
 const TEMP_CODES: ReadonlySet<AlarmCode> = new Set(['TEMP_HIGH', 'TEMP_LOW']);
 
@@ -16,12 +34,22 @@ function num(n: number): string {
   return (Math.round(n * 10) / 10).toString().replace('.', ',');
 }
 
-/** °C for temperature codes, minutes for DOOR_OPEN (see AlarmSchema); null when there is no value. */
+function num2(n: number): string {
+  return (Math.round(n * 100) / 100).toFixed(2).replace('.', ',');
+}
+
+/** °C for temperature codes, minutes for DOOR_OPEN, null otherwise (ANOMALY: see anomalyValueLine); null when there is no value. */
 export function formatAlarmValue(code: AlarmCode, value: number | null): string | null {
   if (value === null) return null;
   if (TEMP_CODES.has(code)) return `${num(value)} °C`;
   if (code === 'DOOR_OPEN') return `${num(value)} min`;
   return null;
+}
+
+/** `pontuação 7,42 (limite 4,00)` for an ANOMALY alarm; the limit part is left out when unknown. */
+export function anomalyValueLine(score: number | null, threshold: number | null): string | null {
+  if (score === null) return null;
+  return `pontuação ${num2(score)}${threshold === null ? '' : ` (limite ${num2(threshold)})`}`;
 }
 
 /** The probe a channel refers to; door, power and silence alarms have none worth naming. */

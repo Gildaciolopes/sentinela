@@ -1,7 +1,14 @@
 import { decodeFrame, decodeMessage, encodeFrame } from '@sentinela/schemas';
 import { describe, expect, it } from 'vitest';
 import { IngestHandler } from '../src/ingest/ingest-handler.js';
-import { alarmFrame, FakeStore, helloFrame, telemetryFrame } from './ingest-fakes.js';
+import {
+  alarmFrame,
+  anomalyFrame,
+  DEVICE,
+  FakeStore,
+  helloFrame,
+  telemetryFrame,
+} from './ingest-fakes.js';
 
 function setup() {
   const store = new FakeStore();
@@ -235,5 +242,90 @@ describe('IngestHandler: counters', () => {
   it('decodeMessage agrees on the test frames (guards the fixtures)', () => {
     const decoded = decodeFrame(alarmFrame({ bootId: 1, eventId: 1 }));
     expect(decoded.ok && decodeMessage(decoded.frame).ok).toBe(true);
+  });
+});
+
+describe('IngestHandler: anomaly events', () => {
+  it('stores a sound raise as an ANOMALY event on channel 0 and acknowledges it', async () => {
+    const { store, handler, acks, order } = setup();
+    await handler.handleUp(
+      'sim-door-01',
+      anomalyFrame({ bootId: 77, eventId: 5, channel: 0, epochS: 1765370000 }),
+    );
+    expect(store.events).toHaveLength(1);
+    expect(store.events[0]).toMatchObject({
+      bootId: 77n,
+      eventId: 5n,
+      code: 'ANOMALY',
+      channel: 0,
+      kind: 'RAISE',
+      value: 7.42,
+      threshold: 4,
+      deviceTime: new Date(1765370000 * 1000),
+    });
+    expect(store.events[0]?.raw).toBeUndefined();
+    expect(acks).toEqual([{ deviceId: 'sim-door-01', boot: 77, event: 5 }]);
+    expect(order).toEqual(['store', 'ack']);
+    expect(handler.counters).toMatchObject({ stored: 1, acks: 1 });
+  });
+
+  it('a vibration raise then clear are two events on channel 1, in arrival order', async () => {
+    const { store, handler, acks } = setup();
+    await handler.handleUp('sim-door-01', anomalyFrame({ bootId: 4, eventId: 1, channel: 1 }));
+    await handler.handleUp(
+      'sim-door-01',
+      anomalyFrame({ bootId: 4, eventId: 2, channel: 1, kind: 2, scoreX100: 180, topBand: 255 }),
+    );
+    expect(store.events.map((e) => [e.code, e.channel, e.kind, e.value])).toEqual([
+      ['ANOMALY', 1, 'RAISE', 7.42],
+      ['ANOMALY', 1, 'CLEAR', 1.8],
+    ]);
+    expect(acks).toHaveLength(2);
+  });
+
+  it('acknowledges an anomaly of an unknown device and a duplicate, storing nothing new', async () => {
+    const { store, handler, acks } = setup();
+    store.device = null;
+    await handler.handleUp('sim-ghost-01', anomalyFrame({ bootId: 9, eventId: 2 }));
+    expect(store.events).toHaveLength(0);
+    store.device = DEVICE;
+    store.alarmResult = 'duplicate';
+    await handler.handleUp('sim-door-01', anomalyFrame({ bootId: 9, eventId: 2 }));
+    expect(acks).toHaveLength(2);
+    expect(handler.counters).toMatchObject({ unknown_device: 1, duplicates: 1, acks: 2 });
+  });
+
+  it('keeps an undecodable anomaly (bad channel or kind) raw-only and acknowledges it', async () => {
+    const { store, handler, acks } = setup();
+    await handler.handleUp('sim-door-01', anomalyFrame({ bootId: 3, eventId: 8, channel: 5 }));
+    await handler.handleUp('sim-door-01', anomalyFrame({ bootId: 3, eventId: 9, kind: 7 }));
+    expect(acks).toEqual([
+      { deviceId: 'sim-door-01', boot: 3, event: 8 },
+      { deviceId: 'sim-door-01', boot: 3, event: 9 },
+    ]);
+    expect(store.events).toHaveLength(2);
+    for (const e of store.events) {
+      expect(e).toMatchObject({ code: 'UNKNOWN', kind: 'UNKNOWN', value: null });
+      expect(e.raw).toHaveLength(24);
+    }
+  });
+
+  it('does not acknowledge a wrong-length anomaly frame, and does not acknowledge when the write fails', async () => {
+    const { store, handler, acks } = setup();
+    await handler.handleUp('sim-door-01', anomalyFrame({ bootId: 3, eventId: 1, length: 23 }));
+    expect(acks).toHaveLength(0);
+    expect(store.events).toHaveLength(0);
+    store.failWrites = true;
+    await expect(
+      handler.handleUp('sim-door-01', anomalyFrame({ bootId: 3, eventId: 2 })),
+    ).rejects.toThrow('database down');
+    expect(acks).toHaveLength(0);
+  });
+
+  it('boot id 0 is reserved: acknowledged, not stored', async () => {
+    const { store, handler, acks } = setup();
+    await handler.handleUp('sim-door-01', anomalyFrame({ bootId: 0, eventId: 1 }));
+    expect(store.events).toHaveLength(0);
+    expect(acks).toHaveLength(1);
   });
 });

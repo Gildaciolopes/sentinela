@@ -31,7 +31,7 @@ export interface TelemetryData {
 export interface AlarmEventData {
   bootId: bigint;
   eventId: bigint;
-  code: AlarmName | 'UNKNOWN';
+  code: AlarmName | 'ANOMALY' | 'UNKNOWN';
   channel: number;
   kind: 'RAISE' | 'CLEAR' | 'UNKNOWN';
   value: number | null;

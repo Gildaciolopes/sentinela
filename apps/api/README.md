@@ -112,10 +112,14 @@ in a site outside an ADMIN's assignments is `403`. Bodies and responses are the 
   MQTT as the `ingest` account with a persistent session (`clean: false`; the broker sets the client id to the
   username, so run one worker instance), QoS 1 on `sentinela/v1/d/+/up` and `.../status`.
   It stores readings, raw alarm events and the open/closed alarm state, acknowledges every valid
-  alarm event on the device's `down` topic, and runs the silent device check as a BullMQ repeatable
+  alarm or anomaly event on the device's `down` topic, and runs the silent device check as a BullMQ repeatable
   job. It needs no HTTP or auth variables (SMTP only for alerts, see Alerts). Counters are logged every minute.
 - **Silent device**: a claimed device not heard from for `DEVICE_SILENT_AFTER_S` gets a
   `DEVICE_SILENT` alarm; any later message closes it.
+- **Anomaly events**: an `ANOMALY_EVENT` is stored like an alarm event (code `ANOMALY`, channel 0
+  sound or 1 vibration, `value` = score, `threshold` = limit) and opens or closes an `ANOMALY` alarm
+  per device and channel. It counts as risk rank 2, and the e-mails show
+  `pontuação 7,42 (limite 4,00)`.
 - **Alarm ordering**: events of a boot apply by event id. A clear older than the raise that opened
   the alarm is ignored; a raise that arrives after its clear is recorded as already closed.
 - **Data**: `Device`, `Reading`, `AlarmEvent` and `Alarm` are tenant-owned (covered by the safety
@@ -131,7 +135,7 @@ node dist/worker.js        # ingestion worker (docker: command of the worker ser
 
 | Route | Permission | Response |
 |---|---|---|
-| `GET /api/overview` | `site:read` | Sites in the actor's scope (ordered by risk, then name), each with its devices: the device summary plus `risk` (0 open TEMP_HIGH/TEMP_LOW/POWER_LOSS, 1 open DOOR_OPEN, 2 open PROBE_FAULT/DEVICE_SILENT, 3 offline, 4 within 1.0 C of the high or the low limit, 5 normal; ranks 3 and up order by distance to the nearest known limit, then name. Limits are the probe 1 limits of the applied configuration while the device still reports that version and, otherwise, the thresholds of its latest TEMP_HIGH / TEMP_LOW alarm), `worstAlarm`, `highLimitC` and a `spark` of the last 6 h of the first probe (72 buckets of 5 min, min/avg/max in C, null where there is no valid reading). |
+| `GET /api/overview` | `site:read` | Sites in the actor's scope (ordered by risk, then name), each with its devices: the device summary plus `risk` (0 open TEMP_HIGH/TEMP_LOW/POWER_LOSS, 1 open DOOR_OPEN, 2 open PROBE_FAULT/DEVICE_SILENT/ANOMALY, 3 offline, 4 within 1.0 C of the high or the low limit, 5 normal; ranks 3 and up order by distance to the nearest known limit, then name. Limits are the probe 1 limits of the applied configuration while the device still reports that version and, otherwise, the thresholds of its latest TEMP_HIGH / TEMP_LOW alarm), `worstAlarm`, `highLimitC` and a `spark` of the last 6 h of the first probe (72 buckets of 5 min, min/avg/max in C, null where there is no valid reading). |
 | `GET /api/devices/:id/series?range=6h\|24h\|7d` | `device:read` | One series per probe in use (`6h`: 5 min, `24h`: 15 min, `7d`: 1 h buckets, at most 200 points), `highLimitC`/`lowLimitC` and the alarm intervals overlapping the range (open ones end with `to: null`). Another tenant's device is 404, a device outside an ADMIN's sites is 403. |
 
 `highLimitC`/`lowLimitC` come from the first probe's applied limits, while the device still reports

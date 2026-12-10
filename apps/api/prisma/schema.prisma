@@ -221,6 +221,8 @@ enum AlarmCode {
   DOOR_OPEN
   POWER_LOSS
   DEVICE_SILENT
+  /// On-device anomaly detector (channel 0 sound, 1 vibration); value = score, threshold = limit.
+  ANOMALY
   /// Raw event of a code this server does not know (newer firmware); kept for inspection only.
   UNKNOWN
 }

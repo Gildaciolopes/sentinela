@@ -86,6 +86,9 @@ const ptCodes = {
   DOOR_OPEN: 'Porta aberta',
   POWER_LOSS: 'Falta de energia',
   DEVICE_SILENT: 'Dispositivo sem comunicação',
+  ANOMALY: 'Comportamento anormal do compressor',
+  ANOMALY_0: 'Comportamento anormal do compressor (som)',
+  ANOMALY_1: 'Comportamento anormal do compressor (vibração)',
 } as const;
 
 const enCodes = {
@@ -95,6 +98,9 @@ const enCodes = {
   DOOR_OPEN: 'Door open',
   POWER_LOSS: 'Power loss',
   DEVICE_SILENT: 'Device silent',
+  ANOMALY: 'Abnormal compressor behaviour',
+  ANOMALY_0: 'Abnormal compressor behaviour (sound)',
+  ANOMALY_1: 'Abnormal compressor behaviour (vibration)',
 } as const;
 
 const pt: ReportStrings = {

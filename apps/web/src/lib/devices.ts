@@ -26,7 +26,12 @@ export function isTemperatureCode(code: AlarmCode): boolean {
   return code === 'TEMP_HIGH' || code === 'TEMP_LOW';
 }
 
-/** Value with its unit: °C for temperature codes, minutes for DOOR_OPEN, null for the rest. */
+/** ANOMALY alarms name the sensor (0 sound, 1 vibration) instead of a probe. */
+export function anomalyChannelKey(channel: number): '0' | '1' {
+  return channel === 1 ? '1' : '0';
+}
+
+/** Value with its unit: °C for temperature codes, minutes for DOOR_OPEN, the score for ANOMALY. */
 export function formatAlarmValue(
   code: AlarmCode,
   value: number | null,
@@ -34,6 +39,12 @@ export function formatAlarmValue(
 ): string | null {
   if (value === null) return null;
   if (isTemperatureCode(code)) return formatTemp(value, locale);
+  if (code === 'ANOMALY') {
+    return new Intl.NumberFormat(locale, {
+      maximumFractionDigits: 2,
+      minimumFractionDigits: 2,
+    }).format(value);
+  }
   if (code === 'DOOR_OPEN') {
     return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value)} min`;
   }

@@ -1,5 +1,12 @@
 import type { AlarmCode } from '@sentinela/schemas';
-import { ALARM_LABEL, escapeHtml, formatAlarmValue, formatLocal, probeLabel } from './labels.js';
+import {
+  alarmLabel,
+  anomalyValueLine,
+  escapeHtml,
+  formatAlarmValue,
+  formatLocal,
+  probeLabel,
+} from './labels.js';
 
 /** What a message needs. Built from one tenant's rows only; the templates add nothing else. */
 export interface AlarmMailInput {
@@ -38,7 +45,7 @@ export const ackUrl = (webUrl: string, token: string): string =>
   `${webUrl}/ack?token=${encodeURIComponent(token)}`;
 
 function subjectOf(i: AlarmMailInput): string {
-  const what = `${ALARM_LABEL[i.code].pt} — ${i.siteName} / ${i.deviceName}`;
+  const what = `${alarmLabel(i.code, i.channel).pt} — ${i.siteName} / ${i.deviceName}`;
   if (i.kind === 'OPEN') return `[Sentinela] ALARME: ${what}`;
   if (i.kind === 'REMINDER') {
     return `[Sentinela] LEMBRETE ${i.sequence}/${i.reminderMax}: ${what}`;
@@ -47,7 +54,7 @@ function subjectOf(i: AlarmMailInput): string {
 }
 
 function lead(i: AlarmMailInput): { pt: string; en: string } {
-  const label = ALARM_LABEL[i.code];
+  const label = alarmLabel(i.code, i.channel);
   if (i.kind === 'OPEN') {
     return {
       pt: `Um alarme foi aberto em ${i.siteName}.`,
@@ -66,15 +73,23 @@ function lead(i: AlarmMailInput): { pt: string; en: string } {
   };
 }
 
+function valueRows(i: AlarmMailInput): [string, string | null][] {
+  const peakLabel = i.kind === 'CLOSE' ? 'Valor máximo' : 'Valor';
+  if (i.code === 'ANOMALY') return [[peakLabel, anomalyValueLine(i.peakValue, i.threshold)]];
+  return [
+    [peakLabel, formatAlarmValue(i.code, i.peakValue)],
+    ['Limite', formatAlarmValue(i.code, i.threshold)],
+  ];
+}
+
 /** Label/value rows, in order; null values are left out. */
 function rows(i: AlarmMailInput): [string, string][] {
   const out: [string, string | null][] = [
     ['Local', i.siteName],
     ['Dispositivo', i.deviceName],
-    ['Alarme', ALARM_LABEL[i.code].pt],
+    ['Alarme', alarmLabel(i.code, i.channel).pt],
     ['Sonda', probeLabel(i.code, i.channel)],
-    [i.kind === 'CLOSE' ? 'Valor máximo' : 'Valor', formatAlarmValue(i.code, i.peakValue)],
-    ['Limite', formatAlarmValue(i.code, i.threshold)],
+    ...valueRows(i),
     ['Aberto em', formatLocal(i.openedAt, i.timezone)],
     ['Encerrado em', i.closedAt ? formatLocal(i.closedAt, i.timezone) : null],
   ];
@@ -191,7 +206,7 @@ export function buildDigestMail(i: DigestInput): MailContent {
     const state = a.closedAt ? `encerrado ${formatLocal(a.closedAt, i.timezone)}` : 'ainda aberto';
     const probe = probeLabel(a.code, a.channel);
     const ack = a.ackedByName ? `reconhecido por ${a.ackedByName}` : 'sem reconhecimento';
-    return `${ALARM_LABEL[a.code].pt} (${a.deviceName}${probe ? `, ${probe}` : ''}): aberto ${formatLocal(a.openedAt, i.timezone)}, ${state}, ${ack}`;
+    return `${alarmLabel(a.code, a.channel).pt} (${a.deviceName}${probe ? `, ${probe}` : ''}): aberto ${formatLocal(a.openedAt, i.timezone)}, ${state}, ${ack}`;
   };
 
   const text = [
