@@ -12,15 +12,54 @@ vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   cache: <T>(fn: T) => fn,
 }));
-vi.mock('next/headers', () => ({ cookies: async () => ({ toString: () => 'a=b' }) }));
+let incoming: Record<string, string> = {};
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ toString: () => 'a=b' }),
+  headers: async () => new Headers(incoming),
+}));
 vi.mock('next/navigation', () => ({ notFound: () => notFound() }));
 vi.mock('@/i18n/navigation', () => ({ redirect: (arg: unknown) => redirect(arg) }));
 
-const { mapResponse, serverGet } = await import('../src/lib/api');
+const { mapResponse, serverFetchRaw, serverGet } = await import('../src/lib/api');
 
 beforeEach(() => {
   redirect.mockClear();
   notFound.mockClear();
+});
+
+describe('serverFetchRaw', () => {
+  const fetchMock = vi.fn((..._args: unknown[]) =>
+    Promise.resolve(new Response('{}', { status: 200 })),
+  );
+  beforeEach(() => {
+    fetchMock.mockClear();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  const sent = () => (fetchMock.mock.calls[0]?.[1] as { headers: Record<string, string> }).headers;
+
+  it("forwards the visitor's address derived like the proxy (last entry) plus the cookie", async () => {
+    incoming = { 'x-forwarded-for': '9.9.9.9, 203.0.113.7' };
+    await serverFetchRaw('/ack/abc');
+    expect(sent()['x-forwarded-for']).toBe('203.0.113.7');
+    expect(sent().cookie).toBe('a=b');
+  });
+
+  it('never copies a garbage client value: it falls back to the shared bucket', async () => {
+    incoming = { 'x-forwarded-for': 'not-an-ip' };
+    await serverFetchRaw('/ack/abc');
+    expect(sent()['x-forwarded-for']).toBe('0.0.0.0');
+  });
+
+  it('two visitors are forwarded with their own addresses', async () => {
+    incoming = { 'x-forwarded-for': '198.51.100.1' };
+    await serverFetchRaw('/ack/abc');
+    incoming = { 'x-forwarded-for': '198.51.100.2' };
+    await serverFetchRaw('/ack/abc');
+    const ips = fetchMock.mock.calls.map(
+      (c) => (c[1] as { headers: Record<string, string> }).headers['x-forwarded-for'],
+    );
+    expect(ips).toEqual(['198.51.100.1', '198.51.100.2']);
+  });
 });
 
 describe('mapResponse', () => {
@@ -88,7 +127,7 @@ describe('serverGet', () => {
     expect(result).toEqual({ ok: true, data: { sites: [] } });
     const calls = fn.mock.calls as unknown as [string, RequestInit][];
     expect(calls[0]![0]).toBe('http://api.test:4000/api/sites');
-    expect(calls[0]![1].headers).toEqual({ cookie: 'a=b' });
+    expect(calls[0]![1].headers).toMatchObject({ cookie: 'a=b' });
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });

@@ -3,6 +3,7 @@ import { AlarmChangeSink } from '../alerts/alerts.runtime.js';
 import type { AlarmEventType } from '../alerts/planner.js';
 import type { AppTx } from '../db/clients.js';
 import { PrismaService } from '../db/prisma.service.js';
+import { AnnounceGate } from './announce-gate.js';
 import { decideClear, decideRaise } from './alarm-state.js';
 import { DeviceDirectory } from './device-directory.js';
 import type {
@@ -44,6 +45,8 @@ export class PrismaIngestStore implements IngestStore {
     @Inject(AlarmChangeSink) private readonly sink: AlarmChangeSink,
   ) {}
 
+  private readonly gate = new AnnounceGate(ANNOUNCE_WAIT_MS);
+
   /**
    * Announces committed transitions: notification planning and live updates. Runs after the
    * transaction, so a rolled-back write is never announced; a failure here is absorbed by the sink
@@ -51,21 +54,13 @@ export class PrismaIngestStore implements IngestStore {
    */
   private async announce(changes: readonly Change[]): Promise<void> {
     if (changes.length === 0) return;
-    // Bounded wait: with Redis down the queue add would wait for it, and the device's ACK (sent
-    // after this returns) must not. The announcement carries on in the background and the
-    // 5-minute sweep recovers a transition whose job was never queued.
-    const work = (async () => {
+    // Bounded wait with a circuit breaker (see AnnounceGate): with Redis down the queue add would
+    // wait for it, and the device's ACK (sent after this returns) must not. The announcement
+    // carries on in the background and the 5-minute sweep recovers a transition whose job was
+    // never queued.
+    await this.gate.run(async () => {
       for (const c of changes) await this.sink.changed(c.type, c.tenantId, c.alarmId);
-    })();
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, ANNOUNCE_WAIT_MS);
     });
-    try {
-      await Promise.race([work, timeout]);
-    } finally {
-      clearTimeout(timer);
-    }
   }
 
   findDevice(deviceId: string): Promise<IngestDevice | null> {

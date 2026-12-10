@@ -3,7 +3,10 @@ import type { OpenAlarmRef, QueuedRef, TransitionRef } from './sweep-directory.j
 
 export interface SweepSource {
   openUnacknowledged(): Promise<OpenAlarmRef[]>;
-  staleQueued(cutoff: Date): Promise<QueuedRef[]>;
+  /** QUEUED rows created between `oldest` and `cutoff`, newest first. */
+  staleQueued(cutoff: Date, oldest: Date): Promise<QueuedRef[]>;
+  /** Marks QUEUED rows created before `oldest` as SKIPPED (reason `stale`); returns how many. */
+  expireStale(oldest: Date): Promise<number>;
   openedWithoutNotification(since: Date, before: Date): Promise<TransitionRef[]>;
   closedWithoutNotification(since: Date, before: Date): Promise<TransitionRef[]>;
 }
@@ -15,6 +18,11 @@ export interface SweepLogger {
 
 /** A notification still QUEUED after this long has probably lost its mail job. */
 export const STALE_QUEUED_MS = 2 * 60_000;
+/**
+ * A QUEUED row older than this is not re-queued: an alert that late is noise, so it is SKIPPED
+ * (`stale`). It also keeps old rows from starving new ones in the sweep's bounded batch.
+ */
+export const STALE_QUEUED_MAX_AGE_MS = 6 * 3_600_000;
 /** Recovery looks back this far for transitions whose `alarm-events` job never ran. */
 export const RECOVERY_WINDOW_MS = 30 * 60_000;
 /** Fresh transitions are left to the normal path for this long before recovery looks at them. */
@@ -69,7 +77,17 @@ export class ReminderSweep {
       }
     }
 
-    for (const n of await this.source.staleQueued(new Date(now.getTime() - STALE_QUEUED_MS))) {
+    const oldest = new Date(now.getTime() - STALE_QUEUED_MAX_AGE_MS);
+    try {
+      const expired = await this.source.expireStale(oldest);
+      if (expired > 0) this.log.warn(`sweep: ${expired} queued notification(s) expired (stale)`);
+    } catch (error) {
+      this.warn('expire', 'stale', error);
+    }
+    for (const n of await this.source.staleQueued(
+      new Date(now.getTime() - STALE_QUEUED_MS),
+      oldest,
+    )) {
       try {
         await this.queue.enqueue(n); // same job id as before: a no-op while the job still exists
       } catch (error) {

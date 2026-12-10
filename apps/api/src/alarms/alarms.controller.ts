@@ -16,11 +16,14 @@ import {
   AlarmDetailSchema,
   AlarmQuerySchema,
   AlarmWithAckSchema,
+  can,
   type AlarmWithAck,
 } from '@sentinela/schemas';
+import { fromNodeHeaders } from 'better-auth/node';
 import type { Request, Response } from 'express';
 import { AlarmBus } from '../alerts/alarm-bus.js';
 import { type Actor, CurrentActor, RequirePermission } from '../auth/actor.js';
+import { ActorResolver } from '../auth/session.guard.js';
 import { parse } from '../common/parse.js';
 import { parseRows } from '../common/parse-rows.js';
 import { serveAlarmStream } from './alarm-stream.js';
@@ -33,6 +36,7 @@ export class AlarmsController {
   constructor(
     @Inject(AlarmsService) private readonly alarms: AlarmsService,
     @Inject(AlarmBus) private readonly bus: AlarmBus,
+    @Inject(ActorResolver) private readonly actors: ActorResolver,
   ) {}
 
   @Get()
@@ -52,8 +56,15 @@ export class AlarmsController {
   @Get('stream')
   @RequirePermission('alarm:read')
   stream(@CurrentActor() actor: Actor, @Req() req: Request, @Res() res: Response): void {
+    const headers = fromNodeHeaders(req.headers);
     serveAlarmStream(actor, req, res, {
       bus: this.bus,
+      // The connection outlives the guard's check: the session and the actor are read again with
+      // the cookie of the original request.
+      authorize: async () => {
+        const fresh = await this.actors.resolve(headers);
+        return fresh && can(fresh.role, 'alarm:read') ? fresh : null;
+      },
       load: (a, id) => this.alarms.forStream(a, id),
     });
   }

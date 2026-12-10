@@ -48,14 +48,26 @@ export class SweepDirectory {
     });
   }
 
-  /** Notifications still QUEUED since before `cutoff`: their mail job is probably lost. */
-  staleQueued(cutoff: Date, limit = 500): Promise<QueuedRef[]> {
+  /**
+   * Notifications still QUEUED since before `cutoff` (and not older than `oldest`): their mail job
+   * is probably lost. Newest first, so a backlog of old rows cannot starve the recent ones.
+   */
+  staleQueued(cutoff: Date, oldest: Date, limit = 500): Promise<QueuedRef[]> {
     return this.system.client.notification.findMany({
-      where: { status: 'QUEUED', createdAt: { lt: cutoff } },
+      where: { status: 'QUEUED', createdAt: { lt: cutoff, gte: oldest } },
       select: { id: true, tenantId: true, kind: true },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: limit,
     });
+  }
+
+  /** QUEUED rows older than `oldest` are given up on: SKIPPED with reason `stale`. */
+  async expireStale(oldest: Date): Promise<number> {
+    const { count } = await this.system.client.notification.updateMany({
+      where: { status: 'QUEUED', createdAt: { lt: oldest } },
+      data: { status: 'SKIPPED', reason: 'stale' },
+    });
+    return count;
   }
 
   /** Alarms opened since `since` that have no OPEN notification row at all (the event job was lost). */

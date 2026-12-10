@@ -221,6 +221,7 @@ describe('ReminderSweep', () => {
     const source: SweepSource = {
       openUnacknowledged: () => Promise.resolve([{ id: 'a1', tenantId: T1, openedAt: OPENED }]),
       staleQueued: () => Promise.resolve([{ id: 'n-stale', tenantId: T1, kind: 'OPEN' }]),
+      expireStale: () => Promise.resolve(0),
       openedWithoutNotification: () => Promise.resolve([]),
       closedWithoutNotification: () => Promise.resolve([{ id: 'lost', tenantId: T1 }]),
     };
@@ -236,6 +237,39 @@ describe('ReminderSweep', () => {
       'a1:REMINDER',
       'lost:CLOSE',
     ]);
+  });
+
+  it('expires QUEUED rows older than 6 hours and re-queues only the window, newest-first order left to the source', async () => {
+    const planner = new AlertPlanner(new FakePlannerStore(), new FakeMailQueue(), {
+      reminderIntervalMin: 30,
+      reminderMax: 3,
+    });
+    const calls: { cutoff: Date; oldest: Date }[] = [];
+    const expired: Date[] = [];
+    const source: SweepSource = {
+      openUnacknowledged: () => Promise.resolve([]),
+      staleQueued: (cutoff, oldest) => {
+        calls.push({ cutoff, oldest });
+        return Promise.resolve([{ id: 'recent', tenantId: T1, kind: 'OPEN' }]);
+      },
+      expireStale: (oldest) => (expired.push(oldest), Promise.resolve(3)),
+      openedWithoutNotification: () => Promise.resolve([]),
+      closedWithoutNotification: () => Promise.resolve([]),
+    };
+    const requeued: string[] = [];
+    const sweep = new ReminderSweep(
+      source,
+      planner,
+      { enqueue: (n: { id: string }) => (requeued.push(n.id), Promise.resolve()) } as never,
+      { log: () => undefined, warn: () => undefined },
+    );
+    const now = at(600);
+    await sweep.run(now);
+    const sixHoursAgo = new Date(now.getTime() - 6 * 3_600_000);
+    expect(expired).toEqual([sixHoursAgo]);
+    expect(calls[0]?.oldest).toEqual(sixHoursAgo);
+    expect(calls[0]?.cutoff).toEqual(new Date(now.getTime() - 2 * MIN));
+    expect(requeued).toEqual(['recent']);
   });
 
   it('one failing alarm does not stop the sweep', async () => {
@@ -254,6 +288,7 @@ describe('ReminderSweep', () => {
           { id: 'ok', tenantId: T1, openedAt: OPENED },
         ]),
       staleQueued: () => Promise.resolve([]),
+      expireStale: () => Promise.resolve(0),
       openedWithoutNotification: () => Promise.resolve([]),
       closedWithoutNotification: () => Promise.resolve([]),
     };

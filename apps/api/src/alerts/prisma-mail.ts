@@ -4,6 +4,7 @@ import { CONFIG, type WorkerConfig } from '../config.js';
 import { PrismaService } from '../db/prisma.service.js';
 import { generateToken } from '../invitations/invitation-token.js';
 import { DigestPlanner } from './digest.js';
+import { recipientAtSite } from './recipients.js';
 import type {
   MailSenderStore,
   MessageLoader,
@@ -38,8 +39,9 @@ export class PrismaMailSenderStore implements MailSenderStore {
 
 /**
  * Builds the e-mail of a notification from its tenant's rows only. For OPEN and REMINDER it creates
- * the recipient's personal acknowledgement link: one AckToken row per (alarm, recipient), whose hash is replaced by
- * every e-mail (so only the newest link works) and whose expiry restarts at 72 hours.
+ * the recipient's personal acknowledgement link: one AckToken row per notification, valid for 72
+ * hours. Every link already delivered stays valid until it expires or is used; using any of them
+ * burns all tokens of that (alarm, recipient).
  */
 @Injectable()
 export class PrismaMessageLoader implements MessageLoader {
@@ -69,27 +71,32 @@ export class PrismaMessageLoader implements MessageLoader {
       return { skip: alarm.ackedAt ? 'acknowledged' : 'closed' };
     }
 
-    const recipientName = await this.recipientName(tenantId, n);
-    if (recipientName === null) return { skip: 'recipient-gone' };
+    // Checked again now: the recipient may have been deactivated, deleted or moved off the site
+    // since the notification was planned.
+    const who = await recipientAtSite(
+      this.prisma,
+      tenantId,
+      alarm.siteId,
+      n.recipientKind,
+      n.recipientId,
+    );
+    if (!who) return { skip: 'not-recipient' };
+    const recipientName = who.name;
 
     let link: string | null = null;
     if (n.kind === 'OPEN' || n.kind === 'REMINDER') {
       const { token, tokenHash } = generateToken();
       const expiresAt = new Date(now.getTime() + ACK_TOKEN_TTL_HOURS * 3_600_000);
+      // One token per notification, kept even if the send fails (it was never delivered, so it is
+      // harmless): a retry of the same job replaces it, a later e-mail never touches this one.
       await this.prisma.client.ackToken.upsert({
-        where: {
-          alarmId_recipientKind_recipientId: {
-            alarmId: alarm.id,
-            recipientKind: n.recipientKind,
-            recipientId: n.recipientId,
-          },
-          tenantId,
-        },
+        where: { notificationId: n.id, tenantId },
         create: {
           tenantId,
           alarmId: alarm.id,
           recipientKind: n.recipientKind,
           recipientId: n.recipientId,
+          notificationId: n.id,
           tokenHash,
           expiresAt,
         },
@@ -119,22 +126,6 @@ export class PrismaMessageLoader implements MessageLoader {
         alarm.ackedAt && alarm.ackedByName ? { name: alarm.ackedByName, at: alarm.ackedAt } : null,
     };
     return { content: buildAlarmMail(input) };
-  }
-
-  /** The name to greet, or null when the recipient was deleted or deactivated since. */
-  private async recipientName(tenantId: string, n: NotificationRecord): Promise<string | null> {
-    if (n.recipientKind === 'USER') {
-      const u = await this.prisma.client.user.findFirst({
-        where: { id: n.recipientId, tenantId, active: true },
-        select: { name: true },
-      });
-      return u?.name ?? null;
-    }
-    const e = await this.prisma.client.employee.findFirst({
-      where: { id: n.recipientId, tenantId },
-      select: { name: true },
-    });
-    return e?.name ?? null;
   }
 
   private async loadDigest(

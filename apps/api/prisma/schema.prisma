@@ -199,7 +199,8 @@ model AuditLog {
   id          String   @id @default(cuid())
   tenantId    String?
   actorUserId String?
-  actorRole   Role
+  /// null for a signed acknowledgement link used by an employee (no role); see `data`.
+  actorRole   Role?
   action      String
   entityType  String
   entityId    String
@@ -410,14 +411,18 @@ model AckToken {
   alarmId       String
   recipientKind RecipientKind
   recipientId   String
+  /// One token per notification: a link already delivered is never replaced by a later e-mail.
+  /// Null only on rows from before this column existed.
+  notificationId String?      @unique
   tokenHash     String        @unique
   expiresAt     DateTime
   usedAt        DateTime?
   createdAt     DateTime      @default(now())
 
-  alarm Alarm @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
+  alarm        Alarm         @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
+  notification Notification? @relation(fields: [notificationId], references: [id], onDelete: SetNull)
 
-  @@unique([alarmId, recipientKind, recipientId])
+  @@index([alarmId, recipientKind, recipientId])
   @@index([tenantId])
 }
 
@@ -440,7 +445,8 @@ model Notification {
   createdAt     DateTime           @default(now())
   sentAt        DateTime?
 
-  alarm Alarm? @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
+  alarm     Alarm?     @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
+  ackTokens AckToken[]
 
   @@unique([alarmId, recipientKind, recipientId, kind, sequence])
   @@unique([recipientKind, recipientId, kind, digestDate])

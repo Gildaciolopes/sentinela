@@ -24,12 +24,31 @@ export default async function InvitePage({
   const token = Array.isArray(rawToken) ? rawToken[0] : rawToken;
 
   let lookup = null;
+  let limited = false;
   if (token) {
     const { status, body } = await serverFetchRaw(
       `/invitations/lookup?token=${encodeURIComponent(token)}`,
     );
     const parsed = status === 200 ? InvitationLookupSchema.safeParse(body) : null;
     if (parsed?.success) lookup = parsed.data;
+    limited = status === 429;
+  }
+
+  // Throttled is not invalid: the invitation may be fine, the visitor only has to wait.
+  if (limited) {
+    return (
+      <Panel title={t('tooManyTitle')} titleId="invite-title">
+        <div className="px-5 py-6">
+          <p
+            role="alert"
+            data-testid="invite-rate-limited"
+            className="rounded-md border border-state-warning bg-state-warning-surface px-3 py-2 text-sm text-state-warning"
+          >
+            {t('tooMany')}
+          </p>
+        </div>
+      </Panel>
+    );
   }
 
   if (!token || !lookup) {

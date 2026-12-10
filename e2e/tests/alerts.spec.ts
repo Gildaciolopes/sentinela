@@ -239,6 +239,71 @@ test('a new alarm appears live in the open dashboard and is acknowledged there',
   await publishAs(device, [alarmFrame(2, boot, 2, 2)]);
 });
 
+test('a stream open when the user signs out ends and never delivers a later alarm', async () => {
+  test.setTimeout(150_000);
+  const login = await signedIn(users.adminCentro);
+  const cookie = (await login.storageState()).cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+
+  // Read the stream through the web proxy with plain fetch: Playwright's request API buffers.
+  const controller = new AbortController();
+  const response = await fetch(`${env.webUrl}/api/alarms/stream`, {
+    headers: { cookie, accept: 'text/event-stream' },
+    signal: controller.signal,
+  });
+  expect(response.status).toBe(200);
+  let received = '';
+  let closed = false;
+  const reading = (async () => {
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += decoder.decode(value, { stream: true });
+      }
+    } catch {
+      // aborted by the test at the very end
+    }
+    closed = true;
+  })();
+  await expect.poll(() => received, { timeout: 10_000 }).toContain(': connected');
+
+  // Sign out with the same context (the session row is deleted).
+  const out = await login.post('/api/auth/sign-out', { data: {} });
+  expect(out.ok()).toBe(true);
+
+  // The server re-checks the session at most every 30 s per connection: the stream must end.
+  await expect.poll(() => closed, { timeout: 90_000, intervals: [1_000] }).toBe(true);
+  expect(received).toContain('event: end');
+
+  // An alarm raised afterwards never reaches that connection.
+  const name = `Stream logout ${randomUUID().slice(0, 6)}`;
+  const { device } = await newCentroDevice(name);
+  const boot = bootId + 11;
+  await publishAs(device, [helloFrame(boot), alarmFrame(1, boot, 1, 1)]);
+  await expect
+    .poll(
+      async () =>
+        AlarmWithAckListSchema.parse(
+          await (await freshOwner.get(`/api/alarms?state=open&siteId=${centro}`)).json(),
+        ).alarms.some((a) => a.deviceName === name),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  expect(received).not.toContain(name);
+
+  // And the old cookie cannot open a new stream.
+  const again = await fetch(`${env.webUrl}/api/alarms/stream`, { headers: { cookie } });
+  expect(again.status).toBe(401);
+  await again.body?.cancel();
+
+  controller.abort();
+  await reading;
+  await publishAs(device, [alarmFrame(2, boot, 2, 2)]);
+  await login.dispose();
+});
+
 test('the simulator door scenario reached the Centro employees by e-mail', async () => {
   // The ingestion suite ran the seeded door-left-open scenario on sim-door-01 (Padaria Centro).
   const got = await mails(

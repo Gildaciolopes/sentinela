@@ -148,7 +148,9 @@
     "mismatch": "The passwords do not match.",
     "invalidTitle": "Invalid invitation",
     "invalid": "This invitation is invalid, expired or already used. Ask the account administrator for a new one.",
-    "toLogin": "Go to sign in"
+    "toLogin": "Go to sign in",
+    "tooManyTitle": "Too many attempts",
+    "tooMany": "Too many attempts from your network. Wait a minute and open the link again."
   },
   "Devices": {
     "title": "Devices",
@@ -209,7 +211,9 @@
     "connecting": "Connecting...",
     "reconnecting": "Reconnecting to the alarm stream...",
     "newAlarm": "New alarm: {alarm} — {device}",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "signedOut": "Your session ended.",
+    "signIn": "Sign in again"
   },
   "Ack": {
     "title": "Acknowledge alarm",
@@ -230,6 +234,8 @@
     "already": "This alarm was already acknowledged by {name} on {when}.",
     "error": "Could not record the acknowledgement. Try again.",
     "invalidTitle": "Invalid link",
-    "invalid": "This link is invalid, expired or already used. Open the dashboard to see the alarm."
+    "invalid": "This link is invalid, expired or already used. Open the dashboard to see the alarm.",
+    "tooManyTitle": "Too many attempts",
+    "tooMany": "Too many attempts from your network. Wait a minute and open the link again."
   }
 }

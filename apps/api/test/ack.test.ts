@@ -9,6 +9,7 @@ import { alarmChannel, parseSignal } from '../src/alerts/alarm-bus.js';
 import type { Actor } from '../src/auth/actor.js';
 import { checkTenantScope } from '../src/db/tenant-scope.js';
 import { hashToken } from '../src/invitations/invitation-token.js';
+import { Throttle } from '../src/common/throttle.js';
 import { PolicyService } from '../src/policy/policy.service.js';
 
 const NOW = new Date('2026-12-10T12:00:00Z');
@@ -36,7 +37,14 @@ interface TokenRow {
 }
 
 function makeLinks(
-  over: { token?: Partial<TokenRow> | null; alarmAcked?: boolean; employeeGone?: boolean } = {},
+  over: {
+    token?: Partial<TokenRow> | null;
+    alarmAcked?: boolean;
+    employeeGone?: boolean;
+    /** The site the employee is linked to (the alarm is at `site-1`). */
+    employeeSite?: string;
+    userAssignedTo?: string[];
+  } = {},
 ) {
   const token: TokenRow | null =
     over.token === null
@@ -108,12 +116,33 @@ function makeLinks(
   const prisma = {
     client: {
       employee: {
-        findFirst: (args: unknown) => {
+        findFirst: (args: { where: { sites?: { some: { siteId: string } } } }) => {
           checkTenantScope('Employee', 'findFirst', args);
-          return Promise.resolve(over.employeeGone ? null : { id: 'emp-1', name: 'Ana Souza' });
+          const site = args.where.sites?.some.siteId;
+          const linked = (over.employeeSite ?? 'site-1') === site;
+          return Promise.resolve(
+            over.employeeGone || !linked ? null : { id: 'emp-1', name: 'Ana Souza' },
+          );
         },
       },
-      user: { findFirst: () => Promise.resolve({ id: 'u1', name: 'Marina', role: 'OWNER' }) },
+      user: {
+        findFirst: (args: {
+          where: { OR: { role: string; assignments?: { some: { siteId: string } } }[] };
+        }) => {
+          // An owner reaches every site; an admin only the assigned ones.
+          const admin = args.where.OR.find((c) => c.role === 'ADMIN');
+          const assigned = (over.userAssignedTo ?? []).includes(
+            admin?.assignments?.some.siteId ?? '',
+          );
+          return Promise.resolve(
+            over.userAssignedTo === undefined
+              ? { id: 'u1', name: 'Marina', role: 'OWNER' }
+              : assigned
+                ? { id: 'u1', name: 'Marina', role: 'ADMIN' }
+                : null,
+          );
+        },
+      },
       alarm: {
         findFirst: (args: unknown) => {
           checkTenantScope('Alarm', 'findFirst', args);
@@ -171,7 +200,55 @@ describe('AckLinksService', () => {
       data: { usedAt: NOW },
     });
     expect(t.bus.publish).toHaveBeenCalledWith('t1', { type: 'acknowledged', alarmId: 'alarm-1' });
-    expect(t.calls.audits).toHaveLength(0); // employees have no audit role; the alarm row records it
+    // The sibling tokens of the same (alarm, recipient) are burned in the same transaction.
+    expect(t.calls.tokenUpdates[1]).toMatchObject({
+      where: {
+        tenantId: 't1',
+        alarmId: 'alarm-1',
+        recipientKind: 'EMPLOYEE',
+        recipientId: 'emp-1',
+        usedAt: null,
+      },
+      data: { usedAt: NOW },
+    });
+  });
+
+  it('an employee acknowledgement is audited without an actor user or role', async () => {
+    const t = makeLinks();
+    await t.service.acknowledge(TOKEN, NOW);
+    expect(t.calls.audits).toEqual([
+      {
+        data: {
+          tenantId: 't1',
+          actorUserId: null,
+          actorRole: null,
+          action: 'alarm.ack',
+          entityType: 'Alarm',
+          entityId: 'alarm-1',
+          data: { employeeId: 'emp-1', channel: 'EMAIL_LINK' },
+        },
+      },
+    ]);
+  });
+
+  it('a recipient moved off the alarm site gets 404 on GET and POST (employee, admin)', async () => {
+    const employee = makeLinks({ employeeSite: 'site-2' });
+    expect(await status(employee.service.lookup(TOKEN, NOW))).toBe(404);
+    expect(await status(employee.service.acknowledge(TOKEN, NOW))).toBe(404);
+    expect(employee.calls.alarmUpdates).toHaveLength(0);
+
+    const admin = makeLinks({
+      token: { recipientKind: 'USER', recipientId: 'u1' },
+      userAssignedTo: ['site-2'],
+    });
+    expect(await status(admin.service.lookup(TOKEN, NOW))).toBe(404);
+    expect(await status(admin.service.acknowledge(TOKEN, NOW))).toBe(404);
+
+    const assigned = makeLinks({
+      token: { recipientKind: 'USER', recipientId: 'u1' },
+      userAssignedTo: ['site-1'],
+    });
+    expect(await status(assigned.service.lookup(TOKEN, NOW))).toBe(200);
   });
 
   it('unknown, expired and used tokens are the same 404, for GET and POST', async () => {
@@ -214,6 +291,26 @@ describe('AckLinksService', () => {
       );
     expect(meta('view')).toBe(true);
     expect(meta('acknowledge')).toBe(true);
+  });
+
+  it('two different forwarded addresses get separate throttle buckets (real Throttle)', async () => {
+    const controller = new AckLinksController(
+      { lookup: () => Promise.reject(new Error('x')) } as never,
+      new Throttle(),
+      { invitePublicRateLimit: 2 } as never,
+    );
+    const call = (ip: string) =>
+      controller.view({ headers: { 'x-forwarded-for': ip } } as never, TOKEN).then(
+        () => 0,
+        (e: { getStatus?: () => number }) => e.getStatus?.() ?? 0,
+      );
+    expect([await call('1.2.3.4'), await call('1.2.3.4'), await call('1.2.3.4')]).toEqual([
+      0, 0, 429,
+    ]);
+    // another visitor is not affected by the first one's bucket
+    expect(await call('5.6.7.8')).toBe(0);
+    expect(await call('5.6.7.8')).toBe(0);
+    expect(await call('5.6.7.8')).toBe(429);
   });
 
   it('public routes are throttled per client address', async () => {

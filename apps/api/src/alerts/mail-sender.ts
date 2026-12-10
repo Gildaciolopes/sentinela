@@ -69,13 +69,33 @@ export class MailSender {
   ): Promise<SendOutcome> {
     const n = await this.store.find(tenantId, notificationId);
     if (!n || n.status !== 'QUEUED') return 'noop';
+    let reason = 'load-error';
+    try {
+      return await this.deliver(n, now, (r) => void (reason = r));
+    } catch (error) {
+      // Any failure on the last attempt ends the row: a QUEUED row nobody will retry would only
+      // be re-queued by the sweep forever.
+      if (finalAttempt) {
+        await this.store.finish(n.tenantId, n.id, 'FAILED', reason, null).catch(() => undefined);
+        this.log.warn(`${n.kind} notification ${n.id} failed after the last attempt (${reason})`);
+      }
+      throw error;
+    }
+  }
 
+  private async deliver(
+    n: NotificationRecord,
+    now: Date,
+    stage: (reason: string) => void,
+  ): Promise<SendOutcome> {
+    stage('budget-error');
     const reservation = await this.budget.reserve(n.kind, now);
     if (!reservation.ok) {
       await this.skip(n, reservation.reason === 'cap' ? 'daily-cap' : 'budget', now);
       return 'skipped';
     }
 
+    stage('load-error');
     let loaded: Awaited<ReturnType<MessageLoader['load']>>;
     try {
       loaded = await this.loader.load(n, now);
@@ -89,16 +109,14 @@ export class MailSender {
       return 'skipped';
     }
 
+    stage('smtp-error');
     try {
       await this.transport.sendMessage({ to: n.email, ...loaded.content });
     } catch (error) {
       await this.budget.release(now);
-      if (finalAttempt) {
-        await this.store.finish(n.tenantId, n.id, 'FAILED', 'smtp-error', null);
-        this.log.warn(`${n.kind} notification ${n.id} failed after the last attempt`);
-      }
       throw error;
     }
+    stage('store-error');
     await this.store.finish(n.tenantId, n.id, 'SENT', null, now);
     this.log.log(`${n.kind} e-mail sent (notification ${n.id})`);
     return 'sent';

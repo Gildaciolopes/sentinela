@@ -281,30 +281,40 @@ priority `OPEN` (1) > `CLOSE` (2) > `REMINDER` (3) > `DIGEST` (4). A Redis count
 everything is sent; from 90% `REMINDER` and `DIGEST` are marked `SKIPPED` (`budget`); `OPEN` and
 `CLOSE` go on until the cap itself, after which everything is `SKIPPED` (`daily-cap`). Skips are
 counted (`mail:skipped:<day>:<kind>`) and logged. SMTP errors are retried 3 times with exponential
-backoff; after the last the row is `FAILED`. E-mail is plain text plus minimal HTML (no external
+backoff; after the last attempt any error (load, budget or SMTP) marks the row `FAILED` with a reason. The 5-minute sweep re-queues rows still `QUEUED` after 2 minutes, newest first, and gives up on rows older than 6 hours (`SKIPPED`, `stale`). Before sending, the recipient is checked again: an e-mail to someone who no longer belongs to the alarm's site (deactivated owner or admin, admin unassigned, employee unlinked) is `SKIPPED` (`not-recipient`). E-mail is plain text plus minimal HTML (no external
 images or styles), pt-BR with an English line, with the site, device, alarm, value and limit with
 units, the time in the site's time zone, the dashboard link and, for `OPEN` and `REMINDER`, the
 personal acknowledgement link.
 
-**Acknowledgement links.** One `AckToken` per `(alarm, recipient)`: 32 random bytes, only their
-SHA-256 stored, valid for 72 hours, single use, bound to that alarm and that person. Every `OPEN`
-or `REMINDER` e-mail replaces the stored hash and restarts the 72 hours, so only the newest link
-in the mailbox works (older ones answer 404). `GET /api/ack/<token>` only shows the alarm (mail
+**Acknowledgement links.** One `AckToken` per notification: 32 random bytes, only their SHA-256
+stored, valid for 72 hours, bound to that alarm and that person. Every `OPEN` or `REMINDER` e-mail
+has its own token, created in the mail job just before sending and kept even if the send fails
+(it was never delivered), so a link already in the mailbox is never invalidated by a later e-mail.
+Acknowledging with any of them burns all tokens of that `(alarm, recipient)` in the same
+transaction, so the other links answer 404 afterwards. Opening or using a link re-checks that the
+person still belongs to the alarm's site (else 404). `GET /api/ack/<token>` only shows the alarm (mail
 scanners and link previews issue GETs); `POST` acknowledges as that person with channel
 `EMAIL_LINK` and spends the token with a conditional update. An unknown, expired or used token is
-always the same 404; both routes are throttled per client address. The token row is found with the
+always the same 404; both routes are throttled per client address. The web app forwards the
+visitor's address (derived like the proxy does) when it renders the public pages server-side, so
+one visitor's attempts do not use up everyone's bucket; a throttled page says "too many attempts",
+not "invalid link". The token row is found with the
 system client (the caller has no tenant yet) and everything after is tenant-scoped. Acknowledging
 a closed alarm is allowed (late acknowledgement); a second acknowledgement keeps the first. In the
 dashboard `POST /api/alarms/:id/ack` (`alarm:ack`, optional note) follows the usual scope rules
 (other tenant 404, out-of-scope site 403) and is audited; link acknowledgements by users are audited
-too, employees' are recorded on the alarm itself (the audit log records a role, employees have none).
+too, and so are employees' (no actor user and no role; the employee id is in the entry's data).
 
 **Live updates.** The worker and the API publish `{ type, alarmId }` on Redis channel
 `alarms:<tenantId>` (opened, closed, acknowledged). `GET /api/alarms/stream` (`alarm:read`) is a
 Server-Sent Events endpoint: for each signal it loads the alarm through the scoped query and sends
-`event: alarm` only if the caller's scope includes its site (an ADMIN sees only assigned sites; the
-assignment list is read when the connection opens, so a change applies after a reconnect). It
-sends a heartbeat comment every 15 seconds, answers `Cache-Control: no-cache, no-transform` and
+`event: alarm` only if the caller's scope includes its site (an ADMIN sees only assigned sites). The connection outlives the request's checks, so
+the session (Better Auth, with the original cookie) and the actor (active, tenant status, role, site
+assignments) are reloaded at most every 30 seconds per connection, before an event is sent and on
+the heartbeat: a signed-out session, an inactive user or a tenant that is not `ACTIVE` ends the
+stream with `event: end`, and a changed assignment applies at the next check. Each stream also ends
+after 10 minutes with `event: end`; the client reconnects, which authenticates again, and refreshes
+its data after every reconnect. It sends a heartbeat comment every 15 seconds, answers `Cache-Control: no-cache, no-transform` and
 `X-Accel-Buffering: no`, and releases its subscription when the client disconnects. A reverse
 proxy in front must not buffer it.
 

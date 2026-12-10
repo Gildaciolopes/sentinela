@@ -177,6 +177,44 @@ describe('MailSender', () => {
     expect(t.finished).toEqual([{ id: 'n1', status: 'FAILED', reason: 'smtp-error' }]);
   });
 
+  it('on the last attempt any error ends in FAILED with a reason, not only SMTP', async () => {
+    const load = setup(10, [record('n1', 'OPEN')]);
+    const failing = (over: Partial<MessageLoader>, budget = load.budget) => {
+      const store: MailSenderStore = {
+        find: (_t, id) => Promise.resolve(load.rows.find((r) => r.id === id) ?? null),
+        finish: (_t, id, status, reason) => {
+          load.finished.push({ id, status, reason });
+          return Promise.resolve(true);
+        },
+      };
+      return new MailSender(
+        store,
+        {
+          load: () => Promise.resolve({ content: { subject: 's', text: 't', html: 'h' } }),
+          ...over,
+        },
+        { sendMessage: () => Promise.resolve() },
+        budget,
+        { log: () => undefined, warn: () => undefined },
+      );
+    };
+    const loadFails = failing({ load: () => Promise.reject(new Error('db')) });
+    await expect(loadFails.process('t1', 'n1', true, NOW)).rejects.toThrow('db');
+    expect(load.finished.at(-1)).toEqual({ id: 'n1', status: 'FAILED', reason: 'load-error' });
+
+    // not the last attempt: stays QUEUED for the retry
+    const before = load.finished.length;
+    await expect(loadFails.process('t1', 'n1', false, NOW)).rejects.toThrow('db');
+    expect(load.finished).toHaveLength(before);
+
+    const brokenBudget = Object.assign(Object.create(load.budget) as typeof load.budget, {
+      reserve: () => Promise.reject(new Error('redis')),
+    });
+    const budgetFails = failing({}, brokenBudget);
+    await expect(budgetFails.process('t1', 'n1', true, NOW)).rejects.toThrow('redis');
+    expect(load.finished.at(-1)).toEqual({ id: 'n1', status: 'FAILED', reason: 'budget-error' });
+  });
+
   it('a message that turned moot (e.g. the alarm was acknowledged) is SKIPPED and does not use the budget', async () => {
     const t = setup(10, [record('r1', 'REMINDER', { sequence: 1 })]);
     const rows = t.rows;

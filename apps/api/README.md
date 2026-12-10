@@ -149,15 +149,22 @@ expired and used tokens are one identical `404`.
 - **Budget**: Redis counter per UTC day. Below 90% of `MAIL_DAILY_CAP` everything is sent; from 90%
   reminders and digests are `SKIPPED` (`budget`); OPEN and CLOSE go until the cap, then everything
   is `SKIPPED` (`daily-cap`). Skips are counted and logged.
-- **Ack links**: one `AckToken` per (alarm, recipient), SHA-256 stored, 72 h, single use. Each OPEN
-  or REMINDER e-mail replaces the hash (only the newest link works). The system client is used by
+- **Ack links**: one `AckToken` per notification, SHA-256 stored, 72 h. Every OPEN or REMINDER
+  e-mail has its own token (kept even if the send fails); acknowledging with one burns all tokens
+  of that (alarm, recipient). The recipient must still belong to the alarm's site at send time and
+  at link time (`not-recipient` / 404). The system client is used by
   the token lookup (`alarms/ack-links.service.ts`) and the worker sweeps
   (`alerts/sweep-directory.ts`); everything else is tenant-scoped (`AckToken` and `Notification`
   are in the safety net).
 - **Employees** are deleted after their link to alarms is cleared (`ackedByEmployeeId`); the alarm
   keeps `ackedByName`.
 - **Live updates**: Redis pub/sub `alarms:<tenantId>` carries only `{ type, alarmId }`; the SSE
-  handler reloads the alarm through the scoped query and drops what the caller may not see.
+  handler reloads the alarm through the scoped query and drops what the caller may not see. It
+  re-validates the session and reloads the actor at most every 30 s per connection (signed out,
+  inactive or suspended ends the stream with `event: end`) and caps a stream at 10 minutes.
+- **Ingestion and Redis**: announcing a transition waits for Redis at most 1.5 s; after a timeout
+  announcements are fire-and-forget for 30 s (at most 100 in flight, the rest dropped and counted);
+  the 5-minute sweep re-plans alarms without notifications.
 
 ## Environment
 

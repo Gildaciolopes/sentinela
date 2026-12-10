@@ -36,7 +36,7 @@ describe('list responses survive one bad stored row', () => {
           { ...goodAlarm, id: 'a4' },
         ]),
     } as unknown as AlarmsService;
-    const controller = new AlarmsController(service, {} as AlarmBus);
+    const controller = new AlarmsController(service, {} as AlarmBus, {} as never);
     const res = await controller.list(actor, {});
     expect(res.alarms.map((a) => a.id)).toEqual(['a1', 'a4']);
   });

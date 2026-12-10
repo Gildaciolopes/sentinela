@@ -17,20 +17,24 @@ import {
 
 import {
   applyCountEvent,
+  backoffDelay,
+  decideAfterError,
   dismissToast,
   emptyCounts,
   parseStreamEvent,
   pushToast,
+  shouldResync,
   toastFor,
   TOAST_MS,
   type CountState,
   type Toast,
 } from '@/lib/alarm-stream';
+import { Link, useRouter } from '@/i18n/navigation';
 import { cn } from '@/lib/utils';
 
 const STREAM_URL = '/api/alarms/stream';
+const ME_URL = '/api/me';
 const HINT_AFTER_MS = 10_000;
-const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000];
 
 type Listener = (event: AlarmStreamEvent) => void;
 type Ctx = { subscribe(listener: Listener): () => void; counts: CountState };
@@ -55,7 +59,8 @@ export function useLiveOpenCount(siteId: string, initial: number): number {
 
 /**
  * One EventSource for the page. EventSource reconnects by itself; when the browser gives up
- * (readyState CLOSED, e.g. after a non-200) we reopen with backoff. `siteId` limits toasts to
+ * (readyState CLOSED, e.g. after a non-200) `/api/me` says why: 401 shows the signed-out state, 403
+ * stops, anything else reopens with backoff. Every open after the first refreshes the page data. `siteId` limits toasts to
  * one site; without it every site announces.
  */
 export function AlarmStreamProvider({
@@ -67,7 +72,8 @@ export function AlarmStreamProvider({
 }) {
   const t = useTranslations('Live');
   const listeners = useRef(new Set<Listener>());
-  const [state, setState] = useState<'connected' | 'reconnecting'>('connected');
+  const router = useRouter();
+  const [state, setState] = useState<'connected' | 'reconnecting' | 'signed-out'>('connected');
   const [hint, setHint] = useState(false);
   const [counts, setCounts] = useState<CountState>(emptyCounts);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -76,7 +82,24 @@ export function AlarmStreamProvider({
     let source: EventSource | null = null;
     let retry: number | undefined;
     let attempt = 0;
+    let opens = 0;
     let stopped = false;
+
+    // The stream gave up (non-200 or closed by the server). Ask `/api/me` why before retrying.
+    const failed = async () => {
+      const meStatus = await fetch(ME_URL, { credentials: 'same-origin', cache: 'no-store' }).then(
+        (r) => r.status,
+        () => null,
+      );
+      if (stopped) return;
+      const decision = decideAfterError(meStatus);
+      if (decision === 'signed-out') {
+        setState('signed-out');
+        return;
+      }
+      if (decision === 'stop') return;
+      retry = window.setTimeout(open, backoffDelay(attempt++));
+    };
 
     const open = () => {
       const es = new EventSource(STREAM_URL);
@@ -84,6 +107,12 @@ export function AlarmStreamProvider({
       es.onopen = () => {
         attempt = 0;
         setState('connected');
+        // Events sent while the stream was down are gone: re-read the server-rendered lists and
+        // counts (the counters restart from the fresh server numbers).
+        if (shouldResync(opens++)) {
+          setCounts(emptyCounts);
+          router.refresh();
+        }
       };
       es.addEventListener('alarm', (message) => {
         const event = parseStreamEvent((message as MessageEvent<string>).data);
@@ -96,11 +125,17 @@ export function AlarmStreamProvider({
         }
         for (const l of listeners.current) l(event);
       });
+      // The server ends a stream on purpose (lifetime cap, session or scope change): reconnect
+      // right away, which authenticates again.
+      es.addEventListener('end', () => {
+        es.close();
+        if (!stopped) open();
+      });
       es.onerror = () => {
         setState('reconnecting');
         if (es.readyState === EventSource.CLOSED && !stopped) {
           es.close();
-          retry = window.setTimeout(open, BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)]);
+          void failed();
         }
       };
     };
@@ -110,11 +145,11 @@ export function AlarmStreamProvider({
       window.clearTimeout(retry);
       source?.close();
     };
-  }, [siteId]);
+  }, [siteId, router]);
 
   // The "reconnecting" hint only shows after 10 s of trouble, so a blip stays quiet.
   useEffect(() => {
-    if (state === 'connected') {
+    if (state !== 'reconnecting') {
       setHint(false);
       return;
     }
@@ -141,12 +176,27 @@ export function AlarmStreamProvider({
           aria-hidden="true"
           className={cn(
             'inline-block size-2 rounded-full',
-            state === 'connected' ? 'bg-state-ok' : 'bg-state-warning',
+            state === 'connected'
+              ? 'bg-state-ok'
+              : state === 'signed-out'
+                ? 'bg-state-alarm'
+                : 'bg-state-warning',
           )}
         />
         <span>
-          {state === 'connected' ? t('connected') : hint ? t('reconnecting') : t('connecting')}
+          {state === 'connected'
+            ? t('connected')
+            : state === 'signed-out'
+              ? t('signedOut')
+              : hint
+                ? t('reconnecting')
+                : t('connecting')}
         </span>
+        {state === 'signed-out' ? (
+          <Link href="/login" data-testid="live-signin" className="underline">
+            {t('signIn')}
+          </Link>
+        ) : null}
       </p>
       {children}
       <div

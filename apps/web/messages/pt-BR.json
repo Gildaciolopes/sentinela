@@ -148,7 +148,9 @@
     "mismatch": "As senhas não conferem.",
     "invalidTitle": "Convite inválido",
     "invalid": "Este convite é inválido, expirou ou já foi usado. Peça um novo ao administrador da conta.",
-    "toLogin": "Ir para o login"
+    "toLogin": "Ir para o login",
+    "tooManyTitle": "Muitas tentativas",
+    "tooMany": "Muitas tentativas a partir da sua rede. Aguarde um minuto e abra o link novamente."
   },
   "Devices": {
     "title": "Dispositivos",
@@ -209,7 +211,9 @@
     "connecting": "Conectando...",
     "reconnecting": "Reconectando ao fluxo de alarmes...",
     "newAlarm": "Novo alarme: {alarm} — {device}",
-    "dismiss": "Fechar"
+    "dismiss": "Fechar",
+    "signedOut": "Sua sessão terminou.",
+    "signIn": "Entrar novamente"
   },
   "Ack": {
     "title": "Confirmar alarme",
@@ -230,6 +234,8 @@
     "already": "Este alarme já foi confirmado por {name} em {when}.",
     "error": "Não foi possível registrar a confirmação. Tente novamente.",
     "invalidTitle": "Link inválido",
-    "invalid": "Este link é inválido, expirou ou já foi usado. Abra o painel para ver o alarme."
+    "invalid": "Este link é inválido, expirou ou já foi usado. Abra o painel para ver o alarme.",
+    "tooManyTitle": "Muitas tentativas",
+    "tooMany": "Muitas tentativas a partir da sua rede. Aguarde um minuto e abra o link novamente."
   }
 }

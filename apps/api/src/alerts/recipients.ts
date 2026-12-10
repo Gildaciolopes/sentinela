@@ -66,3 +66,35 @@ export class RecipientsService {
     ]);
   }
 }
+
+/**
+ * The recipient as of now, or null when it no longer belongs to the site: an owner must be an
+ * active OWNER of the tenant, an admin active and assigned to the site, an employee linked to it.
+ * Used when an e-mail is sent and when an acknowledgement link is opened, so a person moved off a
+ * site after the notification was planned neither gets the mail nor can use an older link.
+ */
+export async function recipientAtSite(
+  prisma: Pick<PrismaService, 'client'>,
+  tenantId: string,
+  siteId: string,
+  kind: RecipientKind,
+  id: string,
+): Promise<{ id: string; name: string; role: 'OWNER' | 'ADMIN' | null } | null> {
+  if (kind === 'USER') {
+    const u = await prisma.client.user.findFirst({
+      where: {
+        id,
+        tenantId,
+        active: true,
+        OR: [{ role: 'OWNER' }, { role: 'ADMIN', assignments: { some: { siteId, tenantId } } }],
+      },
+      select: { id: true, name: true, role: true },
+    });
+    return u ? { id: u.id, name: u.name, role: u.role as 'OWNER' | 'ADMIN' } : null;
+  }
+  const e = await prisma.client.employee.findFirst({
+    where: { id, tenantId, sites: { some: { siteId, tenantId } } },
+    select: { id: true, name: true },
+  });
+  return e ? { id: e.id, name: e.name, role: null } : null;
+}

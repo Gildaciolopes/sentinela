@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   applyCountEvent,
+  backoffDelay,
+  decideAfterError,
   dismissToast,
   emptyCounts,
   mergeAlarmEvent,
   parseStreamEvent,
   pushToast,
+  shouldResync,
   toastFor,
 } from '../src/lib/alarm-stream';
 
@@ -111,5 +114,26 @@ describe('toast queue', () => {
     q = pushToast(q, { id: 'c', alarm: alarm('c') }, 2);
     expect(q.map((t) => t.id)).toEqual(['c', 'a']);
     expect(dismissToast(q, 'c').map((t) => t.id)).toEqual(['a']);
+  });
+});
+
+describe('reconnect decisions', () => {
+  it('resyncs on every open after the first, never on the first', () => {
+    expect([0, 1, 2, 5].map(shouldResync)).toEqual([false, true, true, true]);
+  });
+
+  it('after a failure: 401 on /api/me shows signed-out, 403 stops, anything else retries', () => {
+    expect(decideAfterError(401)).toBe('signed-out');
+    expect(decideAfterError(403)).toBe('stop');
+    expect(decideAfterError(200)).toBe('retry');
+    expect(decideAfterError(502)).toBe('retry');
+    expect(decideAfterError(null)).toBe('retry'); // the probe itself failed: offline
+  });
+
+  it('backs off 1, 2, 5, 10, then 30 seconds at most', () => {
+    expect([0, 1, 2, 3, 4, 5, 50].map(backoffDelay)).toEqual([
+      1000, 2000, 5000, 10_000, 30_000, 30_000, 30_000,
+    ]);
+    expect(backoffDelay(-1)).toBe(1000);
   });
 });

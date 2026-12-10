@@ -61,7 +61,7 @@ export function publicOrigin(request: Request, env: NodeJS.ProcessEnv = process.
  * present; production must run behind one (docs/architecture.md). Earlier entries are ignored.
  * An unparsable or missing value falls back to one shared bucket, which fails closed.
  */
-export function clientIp(request: Request): string {
+export function clientIp(request: { headers: { get(name: string): string | null } }): string {
   const raw = request.headers.get('x-forwarded-for');
   if (!raw) return FALLBACK_IP;
   const last = raw.split(',').at(-1)?.trim() ?? '';
