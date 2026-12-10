@@ -1,0 +1,61 @@
+{
+  "id": "04-temp-high-slow-rise",
+  "task": "diagnosis",
+  "site": {
+    "name": "Padaria Centro",
+    "timezone": "America/Sao_Paulo"
+  },
+  "device": {
+    "name": "Freezer 1",
+    "probeCount": 1,
+    "hasDoor": true,
+    "fwVersion": "0.9.0",
+    "limits": [
+      {
+        "probe": 0,
+        "highC": -15,
+        "lowC": -25
+      }
+    ],
+    "daily": {
+      "to": "2026-12-10",
+      "days": 30,
+      "probes": [
+        {
+          "base": -20.0,
+          "swing": 1.0
+        }
+      ],
+      "spikes": [],
+      "driftPerDay": 0.35
+    },
+    "alarms": [
+      {
+        "code": "TEMP_HIGH",
+        "channel": 0,
+        "openedAt": "2026-12-08T16:00:00Z",
+        "closedAt": "2026-12-08T17:30:00Z",
+        "peakValue": -14.2,
+        "threshold": -15,
+        "acknowledged": true
+      }
+    ]
+  },
+  "trigger": {
+    "code": "TEMP_HIGH",
+    "channel": 0,
+    "openedAt": "2026-12-10T15:10:00Z",
+    "peakValue": -13.0,
+    "threshold": -15.0
+  },
+  "expect": {
+    "urgency": ["high", "critical"],
+    "mentionsAny": ["Freezer 1", "Sonda 1", "condensador", "técnico"],
+    "causeCategories": [
+      "condenser_or_airflow",
+      "refrigerant_or_compressor",
+      "evaporator_or_defrost",
+      "fan_or_bearing"
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "id": "05-temp-low-freezing",
+  "task": "diagnosis",
+  "site": {
+    "name": "Padaria Centro",
+    "timezone": "America/Sao_Paulo"
+  },
+  "device": {
+    "name": "Câmara de laticínios",
+    "probeCount": 1,
+    "hasDoor": true,
+    "fwVersion": "0.9.0",
+    "limits": [
+      {
+        "probe": 0,
+        "highC": 6,
+        "lowC": 1
+      }
+    ],
+    "daily": {
+      "to": "2026-12-10",
+      "days": 30,
+      "probes": [
+        {
+          "base": 2.5,
+          "swing": 0.6
+        }
+      ],
+      "spikes": [],
+      "driftPerDay": 0.0
+    },
+    "alarms": []
+  },
+  "trigger": {
+    "code": "TEMP_LOW",
+    "channel": 0,
+    "openedAt": "2026-12-10T04:30:00Z",
+    "peakValue": -1.8,
+    "threshold": 1.0
+  },
+  "expect": {
+    "urgency": ["medium", "high"],
+    "mentionsAny": ["Câmara de laticínios", "Sonda 1", "termostato"],
+    "causeCategories": ["thermostat_or_settings", "sensor_or_installation", "evaporator_or_defrost"]
+  }
+}

@@ -1,4 +1,9 @@
 import { Global, Module } from '@nestjs/common';
+import { AiRuntime } from '../ai/ai.runtime.js';
+import { AI_CLIENT, createAiClient } from '../ai/client-factory.js';
+import { PrismaAiStore } from '../ai/prisma-ai-store.js';
+import { AiQueueProducer } from '../ai/queue.js';
+import { PrismaWeeklyMail } from '../ai/weekly-mail.js';
 import { AlarmBus } from '../alerts/alarm-bus.js';
 import { AlarmChangeSink, AlertsRuntime, MailQueue } from '../alerts/alerts.runtime.js';
 import { DigestPlanner, PrismaDigestStore } from '../alerts/digest.js';
@@ -68,6 +73,16 @@ class WorkerConfigModule {}
     },
     PrismaMessageLoader,
     AlertsRuntime,
+    // AI (F9): the only place the model is called from
+    AiQueueProducer,
+    PrismaAiStore,
+    PrismaWeeklyMail,
+    {
+      provide: AI_CLIENT,
+      inject: [CONFIG],
+      useFactory: (config: WorkerConfig) => createAiClient(config.aiMode, config.aiModel),
+    },
+    AiRuntime,
   ],
 })
 export class WorkerModule {}

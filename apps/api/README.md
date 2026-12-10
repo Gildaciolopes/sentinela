@@ -23,6 +23,7 @@ reports.
   worker and the silent device alarm.
 - Alerts (below): recipients, notification pipeline, mail budget, acknowledgement (dashboard and
   signed e-mail link) and live alarm updates (SSE).
+- AI diagnosis, weekly reports and machine questions (below): Claude in the worker only.
 - Graceful shutdown on SIGTERM/SIGINT.
 
 ## Accounts and multitenancy
@@ -238,6 +239,30 @@ expired and used tokens are one identical `404`.
   announcements are fire-and-forget for 30 s (at most 100 in flight, the rest dropped and counted);
   the 5-minute sweep re-plans alarms without notifications.
 
+## AI (worker)
+
+`src/ai/`: the AI worker of the alarm pipeline. Claude is called only from the BullMQ consumer of the
+queue `ai` in the worker process (`AiRuntime`), per event, with structured output; the API only reads
+results and enqueues questions. Design, budget and flow: `docs/architecture.md`.
+
+- Jobs: `diagnose` (queued by the alarm-opened announcement for `ANOMALY`, `TEMP_HIGH`, `TEMP_LOW`,
+  `POWER_LOSS`), `weekly-sweep` (hourly) and `weekly-site`, `answer-question`.
+- API: the alarm detail carries `diagnosis`; `GET /api/sites/:id/weekly-reports`,
+  `GET /api/weekly-reports/:id`, `POST /api/devices/:id/questions` (202, 10/hour/user),
+  `GET /api/questions/:id`, `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM).
+- `AI_MODE`: `off` (default), `fixture` replays `test/fixtures/ai` (CI, `make e2e`), `live` calls the
+  API and must be set explicitly (a key alone never enables it; `live` without a key fails at start).
+  The worker announces the mode and `GET /api/platform/ai-mode` (PLATFORM) returns `{ mode }`; the e2e
+  suite refuses to run unless it says `fixture`.
+- Budget: the per-tenant check can be overshot by up to the worker concurrency (2) in calls; an
+  unpriced model is estimated at the most expensive known price.
+- Scripts (never run in CI, need `ANTHROPIC_API_KEY` in your shell, cost money):
+  - `pnpm --filter @sentinela/api ai:record`: prints the token and cost estimate per case and in
+    total, then exits; `ai:record --yes` re-records the fixtures (`"recorded": true`).
+  - `pnpm --filter @sentinela/api ai:eval`: prints the token and cost estimate per case and exits;
+    `ai:eval --yes` runs the eight cases live, checks them and writes `eval/results/<date>.md`.
+- Tests are unit tests with a mocked SDK and fixtures; no test calls the API.
+
 ## Environment
 
 | Variable             | Default                                   | Notes                                                  |
@@ -258,6 +283,10 @@ expired and used tokens are one identical `404`.
 | `REMINDER_MAX`       | `3`                                       | worker: reminders per alarm and person                 |
 | `MAIL_RATE_PER_MINUTE` | `20`                                    | worker: global send rate                               |
 | `MAIL_DAILY_CAP`     | `450`                                     | worker: e-mails per UTC day (reminders/digests stop at 90%) |
+| `AI_MODE`            | `off`                                     | worker: `live` (explicit, needs the key), `fixture` (CI, `make e2e`) or `off` |
+| `ANTHROPIC_API_KEY`  | none                                      | worker only, never committed; never reaches the API process |
+| `AI_MODEL`           | `claude-opus-5-5`                         | worker: model of every AI task                         |
+| `AI_TENANT_MONTHLY_BUDGET_USD` | `5`                             | worker: per-tenant monthly AI budget (estimated cost)  |
 | `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_SECURE` | none         | optional SMTP login (e.g. a Gmail app password in a pilot) |
 | `SEED_DEVICE_PASSWORD` | `sentinela-dev-device`                  | seed only: MQTT password of the four simulator devices |
 | `SMTP_HOST`          | none                                      | Mailpit in development and CI                          |

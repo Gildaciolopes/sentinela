@@ -1,0 +1,22 @@
+{
+  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones.",
+  "recorded": false,
+  "task": "diagnosis",
+  "case": "power-loss",
+  "contextSummary": "code=POWER_LOSS;channel=0",
+  "model": "claude-opus-5-5",
+  "usage": {
+    "inputTokens": 2900,
+    "outputTokens": 1700,
+    "cacheReadTokens": 2900,
+    "cacheWriteTokens": 0
+  },
+  "response": {
+    "causeCategory": "power_supply",
+    "likelyCause": "O equipamento perdeu a energia da rede e passou a operar na bateria do sensor. A refrigeração está parada até a energia voltar.",
+    "urgency": "high",
+    "recommendedAction": "Verifique o disjuntor e a tomada do equipamento e se há falta de luz no local. Mantenha as portas fechadas para conservar o frio. Se a energia não voltar em cerca de 2 horas, transfira os produtos perecíveis para outro equipamento.",
+    "confidence": 0.7,
+    "evidence": ["Alarme de falta de energia aberto", "Sensor operando na bateria"]
+  }
+}

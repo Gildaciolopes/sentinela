@@ -165,6 +165,22 @@ const WorkerConfigSchema = z.object({
   MAIL_RATE_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(20),
   /** E-mails per UTC day (Gmail allows 500; the default leaves headroom). */
   MAIL_DAILY_CAP: z.coerce.number().int().min(1).max(1_000_000).default(450),
+  /**
+   * `live` calls the API, `fixture` replays recorded fixtures (CI, e2e), `off` disables the AI worker.
+   * Default `off`: a key alone never turns the paid API on, `live` must be asked for explicitly.
+   */
+  AI_MODE: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.enum(['live', 'fixture', 'off']).optional(),
+  ),
+  /** Worker only: never reaches the API process, a device or a browser. Never logged. */
+  ANTHROPIC_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
+  AI_MODEL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(1).default('claude-opus-5-5'),
+  ),
+  /** Per-tenant monthly AI budget in USD; over it, new calls are refused (alarms are unaffected). */
+  AI_TENANT_MONTHLY_BUDGET_USD: z.coerce.number().min(0).max(100_000).default(5),
   NODE_ENV: z.string().optional(),
 });
 
@@ -184,12 +200,19 @@ export interface WorkerConfig extends DbConfig, MailConfig {
   readonly reminderMax: number;
   readonly mailRatePerMinute: number;
   readonly mailDailyCap: number;
+  readonly aiMode: 'live' | 'fixture' | 'off';
+  readonly aiModel: string;
+  readonly aiTenantMonthlyBudgetUsd: number;
 }
 
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   const parsed = WorkerConfigSchema.safeParse(env);
   if (!parsed.success) throw new Error(describeIssues(parsed.error));
   const d = parsed.data;
+  const aiMode = d.AI_MODE ?? 'off';
+  if (aiMode === 'live' && !d.ANTHROPIC_API_KEY) {
+    throw new Error('Invalid configuration: ANTHROPIC_API_KEY: required when AI_MODE is live');
+  }
   return {
     databaseUrl: d.DATABASE_URL,
     redisUrl: d.REDIS_URL,
@@ -211,6 +234,9 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     reminderMax: d.REMINDER_MAX,
     mailRatePerMinute: d.MAIL_RATE_PER_MINUTE,
     mailDailyCap: d.MAIL_DAILY_CAP,
+    aiMode,
+    aiModel: d.AI_MODEL,
+    aiTenantMonthlyBudgetUsd: d.AI_TENANT_MONTHLY_BUDGET_USD,
   };
 }
 

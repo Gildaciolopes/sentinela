@@ -7,6 +7,7 @@ import {
 } from '@sentinela/schemas';
 import { setRequestLocale } from 'next-intl/server';
 
+import { AskBox } from '@/components/ask-box';
 import { ConfigPanel } from '@/components/config-panel';
 import { DeviceAlarms } from '@/components/device-alarms';
 import { DeviceView } from '@/components/device-view';
@@ -84,6 +85,7 @@ export default async function DevicePage({
         timeZone={site?.timezone ?? 'UTC'}
         latestTempsC={device.lastReading?.tempsC ?? []}
       />
+      {me.permissions.includes('device:read') ? <AskBox deviceId={device.id} /> : null}
       {canReadAlarms ? (
         <DeviceAlarms
           alarms={alarms}

@@ -20,6 +20,8 @@ COPY apps/api/prisma apps/api/prisma
 COPY apps/api/prisma.config.ts apps/api/
 # The report's embedded fonts (IBM Plex, OFL): read at runtime from assets/fonts, never the network.
 COPY apps/api/assets apps/api/assets
+# Recorded-style AI fixtures: the worker replays them when AI_MODE=fixture (CI and e2e, no API calls).
+COPY apps/api/test/fixtures/ai apps/api/test/fixtures/ai
 # `build` runs `prisma generate` first, so the client is compiled into dist/generated.
 RUN pnpm --filter @sentinela/schemas build \
  && pnpm --filter @sentinela/api build \
@@ -34,6 +36,7 @@ COPY --from=build --chown=node:node /out ./
 # Migrations ship with the image; the entrypoint applies them, then starts the API.
 COPY --from=build --chown=node:node /repo/apps/api/prisma ./prisma
 COPY --from=build --chown=node:node /repo/apps/api/prisma.config.ts ./prisma.config.ts
+COPY --from=build --chown=node:node /repo/apps/api/test/fixtures/ai ./test/fixtures/ai
 COPY --chown=node:node apps/api/docker-entrypoint.sh ./docker-entrypoint.sh
 USER node
 EXPOSE 4000

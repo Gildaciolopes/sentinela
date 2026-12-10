@@ -14,7 +14,7 @@ export interface SiteRef {
 export interface QueuedRef {
   id: string;
   tenantId: string;
-  kind: 'OPEN' | 'REMINDER' | 'CLOSE' | 'DIGEST';
+  kind: 'OPEN' | 'REMINDER' | 'CLOSE' | 'DIGEST' | 'WEEKLY';
 }
 export interface TransitionRef {
   id: string;

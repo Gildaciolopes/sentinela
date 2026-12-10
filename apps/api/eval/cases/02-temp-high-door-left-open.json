@@ -1,0 +1,56 @@
+{
+  "id": "02-temp-high-door-left-open",
+  "task": "diagnosis",
+  "site": {
+    "name": "Padaria Centro",
+    "timezone": "America/Sao_Paulo"
+  },
+  "fixtureCase": "temp-high-door",
+  "device": {
+    "name": "Câmara fria",
+    "probeCount": 1,
+    "hasDoor": true,
+    "fwVersion": "0.9.0",
+    "limits": [
+      {
+        "probe": 0,
+        "highC": 5,
+        "lowC": 0
+      }
+    ],
+    "daily": {
+      "to": "2026-12-10",
+      "days": 30,
+      "probes": [
+        {
+          "base": 3.2,
+          "swing": 0.8
+        }
+      ],
+      "spikes": [],
+      "driftPerDay": 0.0
+    },
+    "alarms": [
+      {
+        "code": "DOOR_OPEN",
+        "channel": 0,
+        "openedAt": "2026-12-10T13:40:00Z",
+        "closedAt": null,
+        "peakValue": 18,
+        "threshold": 5
+      }
+    ]
+  },
+  "trigger": {
+    "code": "TEMP_HIGH",
+    "channel": 0,
+    "openedAt": "2026-12-10T14:05:00Z",
+    "peakValue": 7.8,
+    "threshold": 5.0
+  },
+  "expect": {
+    "urgency": ["medium", "high", "critical"],
+    "mentionsAny": ["Câmara fria", "Sonda 1", "porta"],
+    "causeCategories": ["door_or_usage"]
+  }
+}

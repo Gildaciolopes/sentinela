@@ -1,5 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { AckAlarm, AlarmAck, AlarmDetail, AlarmQuery, AlarmWithAck } from '@sentinela/schemas';
+import type {
+  AckAlarm,
+  AlarmAck,
+  AlarmDetail,
+  AlarmQuery,
+  AlarmWithAck,
+  DiagnosisView,
+} from '@sentinela/schemas';
+import { toDiagnosisView } from '../ai/diagnosis-view.js';
 import type { Actor } from '../auth/actor.js';
 import { forbidden, notFound } from '../common/api-error.js';
 import { AlarmBus } from '../alerts/alarm-bus.js';
@@ -9,7 +17,11 @@ import { PolicyService } from '../policy/policy.service.js';
 import { toAlarm, WITH_DEVICE } from './alarm-mapping.js';
 
 /** The alarm detail with its acknowledgement (a superset of the F3b response). */
-export type AlarmDetailWithAck = AlarmDetail & { ack: AlarmAck | null };
+export type AlarmDetailWithAck = AlarmDetail & {
+  ack: AlarmAck | null;
+  /** null while the AI has not answered (or is off). */
+  diagnosis: DiagnosisView | null;
+};
 
 @Injectable()
 export class AlarmsService {
@@ -75,8 +87,12 @@ export class AlarmsService {
       orderBy: [{ receivedAt: 'asc' }, { eventId: 'asc' }],
       take: 200,
     });
+    const diagnosis = await this.prisma.client.aiDiagnosis.findFirst({
+      where: { tenantId: alarm.tenantId, alarmId: alarm.id },
+    });
     return {
       ...toAlarm(alarm),
+      diagnosis: diagnosis ? toDiagnosisView(diagnosis) : null,
       events: events
         .filter((e) => e.kind !== 'UNKNOWN')
         .map((e) => ({

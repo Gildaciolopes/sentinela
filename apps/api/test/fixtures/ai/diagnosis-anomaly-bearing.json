@@ -1,0 +1,26 @@
+{
+  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones.",
+  "recorded": false,
+  "task": "diagnosis",
+  "case": "anomaly-bearing",
+  "contextSummary": "code=ANOMALY;channel=1",
+  "model": "claude-opus-5-5",
+  "usage": {
+    "inputTokens": 3100,
+    "outputTokens": 2400,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 2900
+  },
+  "response": {
+    "causeCategory": "fan_or_bearing",
+    "likelyCause": "A vibração do compressor mudou em relação ao padrão aprendido para esta máquina, o que costuma indicar desgaste de rolamento ou fixação solta. A temperatura ainda está dentro da faixa.",
+    "urgency": "medium",
+    "recommendedAction": "Peça a um técnico de refrigeração para inspecionar o compressor e as fixações nos próximos dias, antes que a vibração evolua para falha. Enquanto isso, mantenha o equipamento ligado e acompanhe a temperatura da Sonda 1.",
+    "confidence": 0.62,
+    "evidence": [
+      "Alarme de comportamento anormal (vibração) com pontuação acima do limite",
+      "Sem alarme de temperatura aberto no mesmo período",
+      "Agregados diários da Sonda 1 dentro dos limites configurados"
+    ]
+  }
+}

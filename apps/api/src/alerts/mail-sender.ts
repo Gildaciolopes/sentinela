@@ -9,6 +9,8 @@ export interface NotificationRecord {
   id: string;
   tenantId: string;
   alarmId: string | null;
+  /** WEEKLY only. */
+  weeklyReportId?: string | null;
   recipientKind: Recipient['kind'];
   recipientId: string;
   email: string;

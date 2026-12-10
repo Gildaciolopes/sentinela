@@ -182,6 +182,21 @@ account screens and the dashboard.
   and `src/lib/client-api.ts` for mutations.
 - **`src/proxy.ts`** keeps `next-intl` and redirects `/dashboard` paths without a Better Auth
   session cookie to the locale's `/login` early; the real check is server-side in the layout.
+- **AI diagnosis (F9)**: every alarm row (device history, alarms page, site panel) has an
+  expandable "Diagnóstico automático" section (`DiagnosisPanel`). It fetches `GET /api/alarms/:id`
+  when first opened and shows urgency chip (critical/high = alarm token, medium = warning, low =
+  muted), cause category, likely cause, recommended action, confidence with a meter, evidence and
+  the "confirm with a refrigeration technician" disclaimer. A missing diagnosis reads "generating"
+  only for alarms opened less than 5 minutes ago; failed, refused or over-budget diagnoses read
+  "unavailable". No owl next to an alarm.
+- **Weekly reports**: `/dashboard/sites/[id]/reports` (list, calm owl empty state) and
+  `/dashboard/reports/[id]` (summary, highlights, risks, actions, per-equipment lines, model and
+  date); linked from the site page for users with `report:read`.
+- **Ask box** on the device page (`device:read`): 5 to 500 characters, `POST /api/devices/:id/questions`,
+  then `GET /api/questions/:id` every 2 s for up to 60 s with the curious owl while pending. 429
+  shows the hourly question limit, a budget error the monthly AI limit.
+- Logic in `src/lib/diagnosis.ts`; strings under `Ai` in both message files. Tested with mocked
+  payloads (`test/diagnosis.test.ts`); no real AI calls.
 
 ## Run
 

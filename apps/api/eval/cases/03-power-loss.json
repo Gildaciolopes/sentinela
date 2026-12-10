@@ -1,0 +1,47 @@
+{
+  "id": "03-power-loss",
+  "task": "diagnosis",
+  "site": {
+    "name": "Padaria Centro",
+    "timezone": "America/Sao_Paulo"
+  },
+  "fixtureCase": "power-loss",
+  "device": {
+    "name": "Balcão de frios",
+    "probeCount": 1,
+    "hasDoor": true,
+    "fwVersion": "0.9.0",
+    "limits": [
+      {
+        "probe": 0,
+        "highC": 5,
+        "lowC": 0
+      }
+    ],
+    "daily": {
+      "to": "2026-12-10",
+      "days": 30,
+      "probes": [
+        {
+          "base": 2.8,
+          "swing": 0.7
+        }
+      ],
+      "spikes": [],
+      "driftPerDay": 0.0
+    },
+    "alarms": []
+  },
+  "trigger": {
+    "code": "POWER_LOSS",
+    "channel": 0,
+    "openedAt": "2026-12-10T09:12:00Z",
+    "peakValue": null,
+    "threshold": null
+  },
+  "expect": {
+    "urgency": ["medium", "high", "critical"],
+    "mentionsAny": ["Balcão de frios", "energia", "disjuntor"],
+    "causeCategories": ["power_supply"]
+  }
+}

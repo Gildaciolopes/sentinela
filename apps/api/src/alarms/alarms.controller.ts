@@ -17,6 +17,7 @@ import {
   AlarmDetailSchema,
   AlarmQuerySchema,
   AlarmWithAckSchema,
+  DiagnosisViewSchema,
   can,
   type AlarmCount,
   type AlarmWithAck,
@@ -34,7 +35,10 @@ import { AlarmsService, type AlarmDetailWithAck } from './alarms.service.js';
 
 const AlarmCountQuerySchema = z.object({ state: z.enum(['open', 'OPEN']) });
 
-const AlarmDetailWithAckSchema = AlarmDetailSchema.extend({ ack: AlarmAckSchema.nullable() });
+const AlarmDetailWithAckSchema = AlarmDetailSchema.extend({
+  ack: AlarmAckSchema.nullable(),
+  diagnosis: DiagnosisViewSchema.nullable(),
+});
 
 @Controller('alarms')
 export class AlarmsController {

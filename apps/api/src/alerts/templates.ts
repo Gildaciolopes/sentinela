@@ -1,4 +1,5 @@
-import type { AlarmCode } from '@sentinela/schemas';
+import type { AlarmCode, DiagnosisOutput } from '@sentinela/schemas';
+import { DISCLAIMER_PT } from '../ai/prompts.js';
 import {
   alarmLabel,
   anomalyValueLine,
@@ -30,6 +31,8 @@ export interface AlarmMailInput {
   ackUrl: string | null;
   /** CLOSE: who acknowledged, if anyone. */
   ack: { name: string; at: Date } | null;
+  /** CLOSE: the AI diagnosis when one was stored (status ok); never waited for. */
+  diagnosis?: DiagnosisOutput | null;
 }
 
 export interface MailContent {
@@ -103,11 +106,40 @@ function ackLine(i: AlarmMailInput): string | null {
     : 'Ninguém reconheceu este alarme.';
 }
 
+const CAUSE_PT: Record<DiagnosisOutput['causeCategory'], string> = {
+  door_or_usage: 'porta ou uso',
+  power_supply: 'energia elétrica',
+  refrigerant_or_compressor: 'gás refrigerante ou compressor',
+  condenser_or_airflow: 'condensador ou ventilação',
+  evaporator_or_defrost: 'evaporador ou degelo',
+  fan_or_bearing: 'ventilador ou rolamento',
+  sensor_or_installation: 'sensor ou instalação',
+  thermostat_or_settings: 'termostato ou ajustes',
+  unknown: 'indefinida',
+};
+const URGENCY_PT: Record<DiagnosisOutput['urgency'], string> = {
+  low: 'baixa',
+  medium: 'média',
+  high: 'alta',
+  critical: 'crítica',
+};
+
+/** The diagnosis block of the closing e-mail: label/value lines, then the disclaimer. */
+export function diagnosisLines(d: DiagnosisOutput): [string, string][] {
+  return [
+    ['Causa provável', `${d.likelyCause} (${CAUSE_PT[d.causeCategory]})`],
+    ['Urgência', URGENCY_PT[d.urgency]],
+    ['Ação recomendada', d.recommendedAction],
+    ['Confiança', `${Math.round(d.confidence * 100)}%`],
+  ];
+}
+
 export function buildAlarmMail(i: AlarmMailInput): MailContent {
   const { pt, en } = lead(i);
   const dash = dashboardUrl(i.webUrl, i.siteId);
   const table = rows(i);
   const ack = ackLine(i);
+  const diag = i.kind === 'CLOSE' && i.diagnosis ? diagnosisLines(i.diagnosis) : null;
 
   const text = [
     `Olá, ${i.recipientName}.`,
@@ -116,6 +148,9 @@ export function buildAlarmMail(i: AlarmMailInput): MailContent {
     '',
     ...table.map(([k, v]) => `${k}: ${v}`),
     ...(ack ? ['', ack] : []),
+    ...(diag
+      ? ['', 'Diagnóstico automático (IA):', ...diag.map(([k, v]) => `${k}: ${v}`), DISCLAIMER_PT]
+      : []),
     '',
     `Painel: ${dash}`,
     ...(i.ackUrl
@@ -143,6 +178,14 @@ export function buildAlarmMail(i: AlarmMailInput): MailContent {
     `<p>${escapeHtml(pt)}</p>`,
     `<table style="border-collapse:collapse">${htmlRows}</table>`,
     ack ? `<p>${escapeHtml(ack)}</p>` : '',
+    diag
+      ? `<h4 style="margin-bottom:4px">Diagnóstico automático (IA)</h4><table style="border-collapse:collapse">${diag
+          .map(
+            ([k, v]) =>
+              `<tr><td style="padding:2px 12px 2px 0;color:#555;vertical-align:top">${escapeHtml(k)}</td><td style="padding:2px 0">${escapeHtml(v)}</td></tr>`,
+          )
+          .join('')}</table><p><small>${escapeHtml(DISCLAIMER_PT)}</small></p>`
+      : '',
     `<p><a href="${escapeHtml(dash)}">Abrir o painel</a></p>`,
     i.ackUrl
       ? `<p><a href="${escapeHtml(i.ackUrl)}"><strong>Reconhecer este alarme</strong></a><br><small>Link pessoal, válido por 72 horas, uso único. Abrir o link mostra o alarme; só confirmar o reconhecimento o registra.</small></p>`

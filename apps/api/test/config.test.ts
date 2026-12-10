@@ -142,7 +142,28 @@ describe('loadWorkerConfig', () => {
       reminderMax: 3,
       mailRatePerMinute: 20,
       mailDailyCap: 450,
+      aiMode: 'off',
+      aiModel: 'claude-opus-5-5',
+      aiTenantMonthlyBudgetUsd: 5,
     });
+  });
+
+  it('AI mode: off by default (a key alone never means live), live only when asked, fixture on request; live needs the key', () => {
+    expect(loadWorkerConfig(worker).aiMode).toBe('off');
+    expect(loadWorkerConfig({ ...worker, ANTHROPIC_API_KEY: 'k' }).aiMode).toBe('off');
+    expect(loadWorkerConfig({ ...worker, ANTHROPIC_API_KEY: 'k', AI_MODE: '' }).aiMode).toBe('off');
+    expect(loadWorkerConfig({ ...worker, ANTHROPIC_API_KEY: 'k', AI_MODE: 'live' }).aiMode).toBe(
+      'live',
+    );
+    expect(loadWorkerConfig({ ...worker, AI_MODE: 'fixture' }).aiMode).toBe('fixture');
+    expect(() => loadWorkerConfig({ ...worker, AI_MODE: 'live' })).toThrow(/ANTHROPIC_API_KEY/);
+    expect(
+      loadWorkerConfig({
+        ...worker,
+        AI_MODEL: 'claude-sonnet-5-5',
+        AI_TENANT_MONTHLY_BUDGET_USD: '12.5',
+      }),
+    ).toMatchObject({ aiModel: 'claude-sonnet-5-5', aiTenantMonthlyBudgetUsd: 12.5 });
   });
 
   it('reads the alert settings', () => {

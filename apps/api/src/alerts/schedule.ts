@@ -16,7 +16,10 @@ export function dueReminder(openedAt: Date, now: Date, intervalMin: number, max:
 export const DIGEST_HOUR_FROM = 7;
 export const DIGEST_HOUR_TO = 10;
 
-function zonedParts(at: Date, timeZone: string): { y: number; m: number; d: number; h: number } {
+export function zonedParts(
+  at: Date,
+  timeZone: string,
+): { y: number; m: number; d: number; h: number } {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',
@@ -47,7 +50,7 @@ function offsetMs(at: Date, timeZone: string): number {
 }
 
 /** The UTC instant at which local midnight of `y-m-d` starts in the zone. */
-function localMidnightUtc(y: number, m: number, d: number, timeZone: string): Date {
+export function localMidnightUtc(y: number, m: number, d: number, timeZone: string): Date {
   const naive = Date.UTC(y, m - 1, d);
   let guess = naive - offsetMs(new Date(naive), timeZone);
   guess = naive - offsetMs(new Date(guess), timeZone); // settles across a DST change
@@ -103,7 +106,7 @@ export function dayRange(date: string, timeZone: string): { start: Date; end: Da
   };
 }
 
-export type MailKind = 'OPEN' | 'REMINDER' | 'CLOSE' | 'DIGEST';
+export type MailKind = 'OPEN' | 'REMINDER' | 'CLOSE' | 'DIGEST' | 'WEEKLY';
 
 /** BullMQ priority: lower numbers run first. OPEN > CLOSE > REMINDER > DIGEST. */
 export const MAIL_PRIORITY: Record<MailKind, number> = {
@@ -111,6 +114,8 @@ export const MAIL_PRIORITY: Record<MailKind, number> = {
   CLOSE: 2,
   REMINDER: 3,
   DIGEST: 4,
+  /** The weekly AI report is as optional as a digest. */
+  WEEKLY: 4,
 };
 
 /** Share of the daily cap after which REMINDER and DIGEST are skipped. */
@@ -118,11 +123,13 @@ export const SOFT_CAP_RATIO = 0.9;
 
 /**
  * How many e-mails may already have been sent today for this kind to still go out:
- * OPEN and CLOSE until the cap itself; REMINDER and DIGEST until 90% of it. A message is sent when
+ * OPEN and CLOSE until the cap itself; REMINDER, DIGEST and WEEKLY until 90% of it. A message is sent when
  * the count so far is below its limit, so the (cap)th e-mail is the last one of the day.
  */
 export function dailyLimitFor(kind: MailKind, cap: number): number {
-  return kind === 'REMINDER' || kind === 'DIGEST' ? Math.floor(cap * SOFT_CAP_RATIO) : cap;
+  return kind === 'REMINDER' || kind === 'DIGEST' || kind === 'WEEKLY'
+    ? Math.floor(cap * SOFT_CAP_RATIO)
+    : cap;
 }
 
 /** UTC day key of the Redis counters, `YYYY-MM-DD`. */

@@ -1,0 +1,120 @@
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from '@nestjs/common';
+import { Worker } from 'bullmq';
+import { redisConnection } from '../common/redis-connection.js';
+import { CONFIG, type WorkerConfig } from '../config.js';
+import { AI_CLIENT } from './client-factory.js';
+import type { AiClient } from './client.js';
+import { AiJobs } from './jobs.js';
+import { PrismaAiStore } from './prisma-ai-store.js';
+import {
+  AI_QUEUE,
+  AiQueueProducer,
+  type DiagnoseJob,
+  type QuestionJob,
+  type WeeklySiteJob,
+} from './queue.js';
+import { AiRunner } from './runner.js';
+import { PrismaWeeklyMail } from './weekly-mail.js';
+
+/**
+ * The only place the model is called from: a BullMQ consumer of the `ai` queue in the worker
+ * process. Low priority, concurrency 2. Alarms and notifications never wait for it: the alarm
+ * announcement only enqueues a job, and a failing or disabled AI changes nothing else.
+ */
+@Injectable()
+export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger('Ai');
+  private worker?: Worker;
+
+  constructor(
+    @Inject(CONFIG) private readonly config: WorkerConfig,
+    @Inject(AI_CLIENT) private readonly client: AiClient | null,
+    @Inject(PrismaAiStore) private readonly store: PrismaAiStore,
+    @Inject(PrismaWeeklyMail) private readonly weeklyMail: PrismaWeeklyMail,
+    @Inject(AiQueueProducer) private readonly producer: AiQueueProducer,
+  ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    const client = this.client;
+    const jobs = client
+      ? new AiJobs(
+          this.store,
+          new AiRunner(client, this.store, this.config.aiTenantMonthlyBudgetUsd, this.logger),
+          client.model,
+          this.weeklyMail,
+          this.producer,
+        )
+      : null;
+
+    try {
+      await this.producer.publishMode(this.config.aiMode);
+    } catch (error) {
+      this.logger.warn(`could not announce the AI mode: ${(error as Error).message}`);
+    }
+
+    await this.producer.queue.upsertJobScheduler(
+      'weekly-sweep',
+      { pattern: '5 * * * *' },
+      { name: 'weekly-sweep', opts: { removeOnComplete: true, removeOnFail: 20 } },
+    );
+
+    this.worker = new Worker(
+      AI_QUEUE,
+      async (job) => {
+        const final = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+        if (!jobs) {
+          // AI_MODE=off: nothing is called. A question must not stay pending forever.
+          if (job.name === 'answer-question') {
+            const d = job.data as QuestionJob;
+            await this.store.finishQuestion(
+              d.tenantId,
+              d.questionId,
+              'failed',
+              null,
+              'ai_disabled',
+              new Date(),
+            );
+          }
+          return;
+        }
+        if (job.name === 'diagnose') {
+          this.logger.log(`diagnose ${await jobs.diagnose(job.data as DiagnoseJob, final)}`);
+        } else if (job.name === 'answer-question') {
+          this.logger.log(`question ${await jobs.answer(job.data as QuestionJob, final)}`);
+        } else if (job.name === 'weekly-site') {
+          this.logger.log(
+            `weekly report ${await jobs.weeklySite(job.data as WeeklySiteJob, final)}`,
+          );
+        } else if (job.name === 'weekly-sweep') {
+          const queued = await jobs.weeklySweep(new Date());
+          if (queued > 0) this.logger.log(`queued ${queued} weekly report(s)`);
+        }
+      },
+      { connection: redisConnection(this.config.redisUrl), concurrency: 2 },
+    );
+    this.worker.on('error', (e) => this.logger.error(`ai worker error: ${e.message}`));
+    this.worker.on('failed', (job, e) =>
+      this.logger.warn(
+        `ai job ${job?.name ?? '?'} ${job?.id ?? '?'} failed (attempt ${job?.attemptsMade ?? 0}): ${e.message}`,
+      ),
+    );
+    this.logger.log(
+      `ai: mode ${this.config.aiMode}${client ? `, model ${client.model}` : ''}, tenant budget $${this.config.aiTenantMonthlyBudgetUsd}/month`,
+    );
+  }
+
+  /** Called by the worker on SIGTERM: lets the running job finish. */
+  async stop(): Promise<void> {
+    await this.worker?.close();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.worker?.close();
+  }
+}

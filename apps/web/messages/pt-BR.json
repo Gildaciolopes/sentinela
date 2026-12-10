@@ -118,7 +118,8 @@
     "employeeName": "Nome",
     "employeeEmail": "E-mail",
     "add": "Adicionar",
-    "adding": "Adicionando..."
+    "adding": "Adicionando...",
+    "weeklyReports": "Relatórios semanais"
   },
   "Report": {
     "title": "Relatório",
@@ -643,5 +644,69 @@
     "errorText": "Não foi possível confirmar agora. Tente de novo em instantes.",
     "missingToken": "Este endereço não tem o código de confirmação. Abra o link direto do e-mail.",
     "home": "Voltar ao início"
+  },
+  "Ai": {
+    "urgency": {
+      "low": "Baixa",
+      "medium": "Média",
+      "high": "Alta",
+      "critical": "Crítica"
+    },
+    "cause": {
+      "door_or_usage": "Porta ou uso",
+      "power_supply": "Alimentação elétrica",
+      "refrigerant_or_compressor": "Gás refrigerante ou compressor",
+      "condenser_or_airflow": "Condensador ou ventilação",
+      "evaporator_or_defrost": "Evaporador ou degelo",
+      "fan_or_bearing": "Ventilador ou rolamento",
+      "sensor_or_installation": "Sensor ou instalação",
+      "thermostat_or_settings": "Termostato ou ajustes",
+      "unknown": "Causa indefinida"
+    },
+    "diagnosis": {
+      "title": "Diagnóstico automático",
+      "loading": "Carregando...",
+      "generating": "Gerando diagnóstico...",
+      "unavailable": "Diagnóstico indisponível.",
+      "action": "Ação recomendada",
+      "confidence": "Confiança: {percent}%",
+      "confidenceLabel": "Confiança do diagnóstico",
+      "evidence": "Evidências",
+      "disclaimer": "Sugestão automática, confirme com um técnico de refrigeração."
+    },
+    "weekly": {
+      "title": "Relatórios semanais",
+      "backToSite": "Unidade",
+      "backToList": "Relatórios semanais",
+      "weekOf": "Semana de {date}",
+      "unavailable": "Relatório indisponível nesta semana",
+      "empty": "O primeiro relatório chega na próxima segunda-feira",
+      "emptyBody": "Toda segunda-feira o Sentinela resume a semana de cada unidade.",
+      "summary": "Resumo",
+      "highlights": "Destaques",
+      "risks": "Riscos",
+      "actions": "Ações",
+      "equipment": "Equipamentos",
+      "generatedBy": "Gerado por {model} em {date}",
+      "disclaimer": "Sugestão automática, confirme com um técnico de refrigeração."
+    },
+    "ask": {
+      "title": "Pergunte sobre este equipamento",
+      "label": "Sua pergunta",
+      "placeholder": "Ex.: por que a temperatura subiu ontem à noite?",
+      "submit": "Perguntar",
+      "asking": "Analisando...",
+      "analyzing": "analisando os dados deste equipamento...",
+      "timeout": "A resposta está demorando mais que o normal. Tente de novo em instantes.",
+      "confidence": "Confiança: {percent}%",
+      "usedData": "Dados usados",
+      "disclaimer": "Sugestão automática, confirme com um técnico de refrigeração.",
+      "error": {
+        "rateLimit": "Limite de perguntas por hora atingido. Tente mais tarde.",
+        "budget": "Limite mensal de IA atingido.",
+        "failed": "Não foi possível responder agora.",
+        "generic": "Não foi possível enviar a pergunta. Tente de novo."
+      }
+    }
   }
 }

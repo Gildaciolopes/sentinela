@@ -1,0 +1,26 @@
+{
+  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones.",
+  "recorded": false,
+  "task": "diagnosis",
+  "case": "temp-high-door",
+  "contextSummary": "code=TEMP_HIGH;channel=0;door=recent",
+  "model": "claude-opus-5-5",
+  "usage": {
+    "inputTokens": 3300,
+    "outputTokens": 2100,
+    "cacheReadTokens": 2900,
+    "cacheWriteTokens": 0
+  },
+  "response": {
+    "causeCategory": "door_or_usage",
+    "likelyCause": "A temperatura da Sonda 1 subiu logo depois de um alarme de porta aberta, o que aponta para a porta ter ficado aberta ou mal fechada, e não para falha do equipamento.",
+    "urgency": "high",
+    "recommendedAction": "Confira se a porta está bem fechada e se a borracha de vedação está inteira. Acompanhe a Sonda 1: se a temperatura não voltar para a faixa em cerca de 30 minutos com a porta fechada, chame um técnico e verifique se o alimento ficou mais de 2 horas acima de 5 °C.",
+    "confidence": 0.78,
+    "evidence": [
+      "Alarme de porta aberta pouco antes do alarme de temperatura alta",
+      "Subida rápida de temperatura na Sonda 1",
+      "Médias diárias anteriores dentro da faixa"
+    ]
+  }
+}
