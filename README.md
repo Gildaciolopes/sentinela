@@ -36,7 +36,7 @@ diagnoses written by a language model.
 - [x] Dashboard (Next.js, Tailwind CSS, shadcn/ui): sites and equipment ordered by risk,
       temperature charts, alarms with acknowledgement, live updates
 - [x] Remote threshold configuration from the dashboard to the device (simulated device)
-- [ ] Temperature log PDF for inspections
+- [x] Temperature log PDF for inspections (limits in force over time, alarms, silences, signature)
 - [ ] Public website (pt-BR first, English): landing page, loss calculator, waitlist and contact,
       stored in the platform's own database
 - [x] Monorepo foundation: Docker Compose stack, Makefile, CI with service health and Playwright tests
