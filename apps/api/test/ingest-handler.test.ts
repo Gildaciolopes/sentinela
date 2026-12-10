@@ -67,6 +67,18 @@ describe('IngestHandler: alarm events (protocol rule 7)', () => {
     expect(store.events[0]?.raw).toHaveLength(24);
   });
 
+  it('keeps a known code on a channel out of range raw-only (never an alarm) and acknowledges', async () => {
+    const { store, handler, acks } = setup();
+    await handler.handleUp(
+      'sim-door-01',
+      alarmFrame({ bootId: 3, eventId: 9, code: 1, channel: 9, kind: 1 }),
+    );
+    expect(acks).toEqual([{ deviceId: 'sim-door-01', boot: 3, event: 9 }]);
+    expect(store.events).toHaveLength(1);
+    expect(store.events[0]).toMatchObject({ code: 'UNKNOWN', kind: 'UNKNOWN', channel: 9 });
+    expect(store.events[0]?.raw).toHaveLength(24);
+  });
+
   it('acknowledges but does not store an event with the reserved boot id 0', async () => {
     const { store, handler, acks } = setup();
     await handler.handleUp('sim-door-01', alarmFrame({ bootId: 0, eventId: 1 }));
@@ -150,6 +162,22 @@ describe('IngestHandler: other frames', () => {
     store.telemetryResult = 'duplicate';
     await handler.handleUp('sim-door-01', telemetryFrame(5));
     expect(handler.counters).toMatchObject({ duplicates: 1, stored: 0 });
+  });
+
+  it('counts a repeated counter below the latest stored one (reboot with a lost HELLO)', async () => {
+    const store = new FakeStore();
+    const warnings: string[] = [];
+    const handler = new IngestHandler(store, () => Promise.resolve(), {
+      warn: (m) => warnings.push(m),
+    });
+    store.telemetryResult = 'duplicate-lower-counter';
+    await handler.handleUp('sim-door-01', telemetryFrame(2));
+    expect(handler.counters).toMatchObject({
+      telemetry_duplicate_counter: 1,
+      duplicates: 1,
+      stored: 0,
+    });
+    expect(warnings).toHaveLength(1);
   });
 
   it('drops HELLO and telemetry of an unknown device, counted', async () => {

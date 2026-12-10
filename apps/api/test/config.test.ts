@@ -123,25 +123,21 @@ describe('loadWorkerConfig', () => {
       mqttUrl: valid.MQTT_URL,
       mqttUsername: 'ingest',
       mqttPassword: 'ingest-pass',
-      clientId: 'sentinela-ingest-1',
+      queueLimit: 1000,
       silentAfterS: 600,
       silentCheckS: 30,
       production: false,
     });
   });
 
-  it('reads the silence limits and the client id', () => {
+  it('reads the silence limits and the queue limit', () => {
     const cfg = loadWorkerConfig({
       ...worker,
       DEVICE_SILENT_AFTER_S: '90',
       DEVICE_SILENT_CHECK_S: '5',
-      INGEST_CLIENT_ID: 'sentinela-ingest-2',
+      INGEST_QUEUE_LIMIT: '50',
     });
-    expect([cfg.silentAfterS, cfg.silentCheckS, cfg.clientId]).toEqual([
-      90,
-      5,
-      'sentinela-ingest-2',
-    ]);
+    expect([cfg.silentAfterS, cfg.silentCheckS, cfg.queueLimit]).toEqual([90, 5, 50]);
   });
 
   it('names a missing variable without echoing values', () => {

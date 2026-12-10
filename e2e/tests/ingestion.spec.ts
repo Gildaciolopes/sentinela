@@ -110,6 +110,9 @@ test('the platform provisions a device and returns its secrets once', async () =
     data: { probeCount: 1, hasDoor: false },
   });
   expect(res.status()).toBe(201);
+  // The response holds one-time secrets: it must not be cached.
+  expect(res.headers()['cache-control']).toBe('no-store');
+  expect(res.headers()['pragma']).toBe('no-cache');
   device = ProvisionedDeviceSchema.parse(await res.json());
   // Tenant users cannot provision.
   expect(

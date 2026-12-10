@@ -69,6 +69,10 @@ make up                # build and start the stack, wait until healthy
 make seed              # development tenants and users (never in production)
 ```
 
+Every default password in `.env.example` and in the Compose file is for development only. Never
+reuse them on a machine other people can reach. The broker's `observer` account, which can read every
+device topic, exists only when `ENABLE_MQTT_OBSERVER=1` (set in `.env.example` for development and CI).
+
 The seed creates two tenants: *Panificadora Fresh* (three bakeries; `owner@fresh.example`,
 `admin.centro@fresh.example`, `admin.fabrica@fresh.example`) and *Sorveteria Polar*
 (`owner@polar.example`), plus a platform operator (`platform@sentinela.example`). All sign in at

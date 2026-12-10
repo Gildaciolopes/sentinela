@@ -138,6 +138,15 @@ Details fixed by the implementation:
 - Clear events carry the latest valid reading as `value` and the limit as `threshold`.
 - An `ACK` whose `boot_id` is not the current boot counts as an unknown ACK. Other server frames
   are ignored and counted; a known type with the wrong `LEN` is counted as bad length.
+- The server keeps one `(device, boot_id, counter)` reading. A telemetry frame that repeats a
+  stored one while a higher counter is already stored for that boot is counted and logged
+  (`telemetry_duplicate_counter`) and not stored: most likely the device rebooted and its `HELLO`
+  was lost, so the server still holds the old `boot_id`. There is no recovery for that gap yet;
+  the next `HELLO` or alarm event of the new boot fixes it.
+- An `ALARM_EVENT` whose payload fails validation (unknown code or kind, channel above 3, any
+  other schema failure) is acknowledged and stored raw with code and kind `UNKNOWN`; it never
+  opens or closes an alarm. A `RAISE` is ignored (stored only) when any later event of the same
+  `(device, boot_id, code, channel)` is already stored.
 - The streaming parser is for byte streams (UART, BLE). Over MQTT each message is decoded as one
   frame, so a corrupted `LEN` can never delay the frames behind it.
 
@@ -153,7 +162,8 @@ Fault-injection results (deterministic, asserted in `core/tests/`) are listed in
 | `sentinela/v1/d/{device_id}/status` | device → server | 1, retained | text `online` / `offline` (last will) |
 
 `device_id` matches `[a-z0-9-]{3,32}`. The broker refuses anonymous clients. Each device has its
-own account: the user name is the `device_id` (also the MQTT client id) and the password is issued
+own account: the user name is the `device_id` (the broker also uses it as the MQTT client id,
+whatever id the client sends, and allows one live connection per account) and the password is issued
 once when the device is provisioned. A device may publish only to its own `up` and `status` topics
 and subscribe only to its own `down` topic (ACL patterns with `%u`, the user name). It cannot read
 other devices' traffic, wildcards included. The server side uses separate accounts: the ingest

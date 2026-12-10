@@ -67,6 +67,43 @@ test('a device publishes to its own up topic and the observer receives it', asyn
   }
 });
 
+test("a device cannot take over another account's client id", async () => {
+  // The broker uses the username as the client id (use_username_as_clientid), so the client id a
+  // device asks for is ignored. Without that, a device connecting as `sentinela-observer` (or the
+  // ingest worker's id) would disconnect the real client.
+  const observer = await connectObserver();
+  let observerClosed = false;
+  observer.on('close', () => (observerClosed = true));
+  const device = await mqtt.connectAsync(env.mqttUrl, {
+    username: simDevice.deviceId,
+    password: simDevice.password,
+    clientId: env.mqttObserver.username,
+    connectTimeout: 5_000,
+    reconnectPeriod: 0,
+  });
+  const other = await mqtt.connectAsync(env.mqttUrl, {
+    username: otherSimDevice,
+    password: simDevice.password,
+    clientId: 'sentinela-ingest',
+    connectTimeout: 5_000,
+    reconnectPeriod: 0,
+  });
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(observerClosed, 'the observer stayed connected').toBe(false);
+    // The observer still works: it receives what the device publishes on its own topic.
+    const topic = upTopic(simDevice.deviceId);
+    const received = nextMessage(observer, topic, 5_000);
+    await observer.subscribeAsync(topic, { qos: 1 });
+    await device.publishAsync(topic, 'still-here', { qos: 1 });
+    expect(await received).toBe('still-here');
+  } finally {
+    await other.endAsync();
+    await device.endAsync();
+    await observer.endAsync();
+  }
+});
+
 test('the broker refuses anonymous clients', async () => {
   await expect(
     mqtt.connectAsync(env.mqttUrl, { connectTimeout: 5_000, reconnectPeriod: 0 }),

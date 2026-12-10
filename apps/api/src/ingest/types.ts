@@ -40,6 +40,8 @@ export interface AlarmEventData {
 }
 
 export type RecordResult = 'stored' | 'duplicate';
+/** A duplicate telemetry whose counter is below the latest stored one is reported separately. */
+export type TelemetryResult = RecordResult | 'duplicate-lower-counter';
 
 /**
  * Everything the ingestion handler needs from storage. The Prisma implementation scopes every
@@ -49,7 +51,7 @@ export interface IngestStore {
   /** Lookup by the id in the MQTT topic (not tenant-scoped until mapped). null: not claimed. */
   findDevice(deviceId: string): Promise<IngestDevice | null>;
   recordHello(device: IngestDevice, hello: HelloData, now: Date): Promise<void>;
-  recordTelemetry(device: IngestDevice, data: TelemetryData, now: Date): Promise<RecordResult>;
+  recordTelemetry(device: IngestDevice, data: TelemetryData, now: Date): Promise<TelemetryResult>;
   recordAlarmEvent(device: IngestDevice, event: AlarmEventData, now: Date): Promise<RecordResult>;
   setOnline(device: IngestDevice, online: boolean): Promise<void>;
   /** Claimed devices not heard from since `cutoff` that have no open DEVICE_SILENT alarm. */

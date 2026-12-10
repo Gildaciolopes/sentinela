@@ -10,6 +10,7 @@ import type {
   IngestStore,
   RecordResult,
   TelemetryData,
+  TelemetryResult,
 } from './types.js';
 
 type Tx = AppTx;
@@ -48,8 +49,9 @@ export class PrismaIngestStore implements IngestStore {
     device: IngestDevice,
     data: TelemetryData,
     now: Date,
-  ): Promise<RecordResult> {
+  ): Promise<TelemetryResult> {
     return this.prisma.client.$transaction(async (tx) => {
+      const bootId = device.bootId ?? SERVER_BOOT;
       const { count } = await tx.reading.createMany({
         data: [
           {
@@ -58,7 +60,7 @@ export class PrismaIngestStore implements IngestStore {
             deviceId: device.id,
             receivedAt: now,
             deviceTime: data.deviceTime,
-            bootId: device.bootId ?? SERVER_BOOT,
+            bootId,
             counter: data.counter,
             temps: data.temps,
             door: data.door,
@@ -70,7 +72,13 @@ export class PrismaIngestStore implements IngestStore {
         skipDuplicates: true,
       });
       await this.touch(tx, device, now);
-      return count === 0 ? 'duplicate' : 'stored';
+      if (count > 0) return 'stored';
+      const latest = await tx.reading.aggregate({
+        where: { tenantId: device.tenantId, deviceId: device.id, bootId },
+        _max: { counter: true },
+      });
+      const top = latest._max.counter;
+      return top !== null && top > data.counter ? 'duplicate-lower-counter' : 'duplicate';
     });
   }
 
@@ -104,7 +112,12 @@ export class PrismaIngestStore implements IngestStore {
       await this.touch(tx, device, now);
       // A duplicate was applied the first time; re-applying it could reopen what a later event closed.
       if (count === 0) return 'duplicate';
+      // Raw-only events never touch alarms; the channel check is defence in depth (the decoder
+      // already rejects anything outside 0..3 before it gets here).
       if (event.code === 'UNKNOWN' || event.kind === 'UNKNOWN') return 'stored';
+      if (!Number.isInteger(event.channel) || event.channel < 0 || event.channel > 3) {
+        return 'stored';
+      }
 
       const key = { tenantId, deviceId: device.id, code: event.code, channel: event.channel };
       const open = await tx.alarm.findFirst({
@@ -116,12 +129,18 @@ export class PrismaIngestStore implements IngestStore {
         const later = open
           ? null
           : await tx.alarmEvent.findFirst({
-              where: { ...key, bootId: event.bootId, eventId: { gt: event.eventId } },
+              where: {
+                ...key,
+                bootId: event.bootId,
+                eventId: { gt: event.eventId },
+                // Raw-only rows carry no meaning for this alarm.
+                kind: { in: ['RAISE', 'CLEAR'] },
+              },
               orderBy: { eventId: 'asc' },
               select: { kind: true, eventId: true },
             });
         const decision = decideRaise(open, later);
-        if (decision.action !== 'none') {
+        if (decision.action === 'open' || decision.action === 'open-closed') {
           const closed = decision.action === 'open-closed';
           await tx.alarm.createMany({
             data: [

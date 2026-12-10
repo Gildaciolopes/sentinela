@@ -11,7 +11,13 @@ import {
   type Hello,
   type Telemetry,
 } from '@sentinela/schemas';
-import type { AlarmEventData, IngestStore, RecordResult, TelemetryData } from './types.js';
+import type {
+  AlarmEventData,
+  IngestStore,
+  RecordResult,
+  TelemetryData,
+  TelemetryResult,
+} from './types.js';
 
 export interface IngestCounters {
   frames: number;
@@ -22,6 +28,9 @@ export interface IngestCounters {
   ignored: number;
   acks: number;
   errors: number;
+  dropped_overflow: number;
+  /** Telemetry replayed with a counter below the latest stored one: likely a reboot, lost HELLO. */
+  telemetry_duplicate_counter: number;
 }
 
 export const emptyCounters = (): IngestCounters => ({
@@ -33,6 +42,8 @@ export const emptyCounters = (): IngestCounters => ({
   ignored: 0,
   acks: 0,
   errors: 0,
+  dropped_overflow: 0,
+  telemetry_duplicate_counter: 0,
 });
 
 /** Sends one server frame to a device's `down` topic (QoS 1). */
@@ -46,21 +57,20 @@ const u32At = (payload: Uint8Array, offset: number): number =>
   new DataView(payload.buffer, payload.byteOffset, payload.byteLength).getUint32(offset, true);
 
 /**
- * Interprets a CRC-valid 24-byte ALARM_EVENT that `decodeMessage` rejected (a code or kind from
- * newer firmware): the ids at the start of the payload are still trustworthy, so it can be
- * acknowledged and kept raw for inspection (protocol rule 7).
+ * A CRC-valid 24-byte ALARM_EVENT that `decodeMessage` rejected (a code or kind from newer
+ * firmware, a channel out of range, any other schema failure). The ids at the start of the payload
+ * are still trustworthy, so it is acknowledged and kept raw for inspection (protocol rule 7), but
+ * it is never interpreted: code and kind stay UNKNOWN, so it cannot open or close an alarm.
  */
 export function rawAlarmEvent(payload: Uint8Array): AlarmEventData {
   const v = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
-  const code = v.getUint8(16);
-  const kind = v.getUint8(18);
   const epoch = v.getUint32(8, true);
   return {
     bootId: BigInt(v.getUint32(0, true)),
     eventId: BigInt(v.getUint32(4, true)),
-    code: ALARM_NAMES[code - 1] ?? 'UNKNOWN',
+    code: 'UNKNOWN',
     channel: v.getUint8(17),
-    kind: kind === 1 ? 'RAISE' : kind === 2 ? 'CLEAR' : 'UNKNOWN',
+    kind: 'UNKNOWN',
     value: null,
     threshold: null,
     deviceTime: epoch > 0 ? new Date(epoch * 1000) : null,
@@ -163,7 +173,14 @@ export class IngestHandler {
       );
       this.counters.stored++;
     } else if (m.type === 'telemetry') {
-      this.count(await this.store.recordTelemetry(device, telemetryData(m), now));
+      const result = await this.store.recordTelemetry(device, telemetryData(m), now);
+      if (result === 'duplicate-lower-counter') {
+        // Same (boot, counter) already stored while a higher counter exists: most likely the
+        // device rebooted and its HELLO was lost, so the old boot id is still on file.
+        this.counters.telemetry_duplicate_counter++;
+        this.log.warn(`telemetry counter ${m.counter} of ${deviceId} repeats a stored one`);
+      }
+      this.count(result);
     }
   }
 
@@ -202,7 +219,7 @@ export class IngestHandler {
     await this.ack(deviceId, bootId, eventId);
   }
 
-  private count(result: RecordResult): void {
+  private count(result: RecordResult | TelemetryResult): void {
     if (result === 'stored') this.counters.stored++;
     else this.counters.duplicates++;
   }

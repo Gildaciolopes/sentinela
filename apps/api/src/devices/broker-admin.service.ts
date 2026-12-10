@@ -22,11 +22,18 @@ export interface AdminConnection {
   subscribe(topic: string): Promise<void>;
   publish(topic: string, payload: string): Promise<void>;
   onMessage(listener: (topic: string, payload: Uint8Array) => void): void;
+  /** The broker dropped the connection (e.g. another login with the same username took over). */
+  onClose?(listener: () => void): void;
   end(): Promise<void>;
 }
 export type BrokerConnect = (
   options: Pick<BrokerAdminOptions, 'url' | 'username' | 'password'> & { timeoutMs: number },
 ) => Promise<AdminConnection>;
+
+/** A failure of the connection itself (not a refusal by the broker): safe to try again. */
+class TransientError extends Error {}
+
+const ATTEMPTS = 3;
 
 export class BrokerAdminError extends Error {
   constructor(
@@ -60,6 +67,7 @@ const defaultConnect: BrokerConnect = async ({ url, username, password, timeoutM
     publish: async (topic, payload) => void (await client.publishAsync(topic, payload, { qos: 1 })),
     onMessage: (listener) =>
       void client.on('message', (topic, payload) => listener(topic, payload)),
+    onClose: (listener) => void client.on('close', listener),
     end: async () => void (await client.endAsync(true)),
   };
 };
@@ -76,10 +84,16 @@ interface DynsecResponse {
  * short-lived connection, so the admin credentials are not held by a long-running client.
  * Passwords are only ever sent to the broker (which stores a PBKDF2 hash); they are never logged
  * and never part of an error message.
+ *
+ * The broker uses the username as client id (`use_username_as_clientid`), so two connections with
+ * the admin account disconnect each other. Commands of one process are therefore serialized, and
+ * a command that loses the connection to a concurrent login (the seed running next to the API) is
+ * retried on a fresh connection.
  */
 export class BrokerAdminService {
   private readonly timeoutMs: number;
   private readonly connect: BrokerConnect;
+  private tail: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly options: BrokerAdminOptions) {
     this.timeoutMs = options.timeoutMs ?? 5000;
@@ -125,8 +139,29 @@ export class BrokerAdminService {
     return 'updated';
   }
 
+  /** One command at a time per process, retried when the connection (not the command) fails. */
+  private command(command: Record<string, unknown>): Promise<void> {
+    const run = async (): Promise<void> => {
+      const name = String(command['command']);
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await this.commandOnce(command);
+        } catch (error) {
+          if (!(error instanceof TransientError)) throw error;
+          if (attempt >= ATTEMPTS) {
+            throw new BrokerAdminError(`broker admin ${name} failed: ${error.message}`);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 40 * attempt + Math.random() * 40));
+        }
+      }
+    };
+    const result = this.tail.then(run, run);
+    this.tail = result.catch(() => undefined);
+    return result;
+  }
+
   /** Sends one command and resolves when the broker answers it, or throws BrokerAdminError. */
-  private async command(command: Record<string, unknown>): Promise<void> {
+  private async commandOnce(command: Record<string, unknown>): Promise<void> {
     const name = String(command['command']);
     const correlationData = randomUUID();
     let connection: AdminConnection;
@@ -142,11 +177,17 @@ export class BrokerAdminService {
         `connecting to the broker for ${name}`,
       );
     } catch (error) {
-      throw new BrokerAdminError(
-        `broker admin connection failed: ${error instanceof Error ? error.message : 'error'}`,
+      throw new TransientError(
+        `connection failed: ${error instanceof Error ? error.message : 'error'}`,
       );
     }
     try {
+      let closed: (() => void) | undefined;
+      const lost = new Promise<never>((_, reject) => {
+        closed = () => reject(new TransientError('connection lost'));
+      });
+      lost.catch(() => undefined);
+      connection.onClose?.(() => closed?.());
       const answer = new Promise<DynsecResponse>((resolve) => {
         connection.onMessage((topic, payload) => {
           if (topic !== RESPONSE_TOPIC) return;
@@ -160,12 +201,16 @@ export class BrokerAdminService {
         CONTROL_TOPIC,
         JSON.stringify({ commands: [{ ...command, correlationData }] }),
       );
-      const response = await withTimeout(answer, this.timeoutMs, `${name} answer`);
+      const response = await withTimeout(
+        Promise.race([answer, lost]),
+        this.timeoutMs,
+        `${name} answer`,
+      );
       if (response.error) {
         throw new BrokerAdminError(`broker refused ${name}: ${response.error}`, response.error);
       }
     } catch (error) {
-      if (error instanceof BrokerAdminError) throw error;
+      if (error instanceof BrokerAdminError || error instanceof TransientError) throw error;
       throw new BrokerAdminError(
         `broker admin ${name} failed: ${error instanceof Error ? error.message : 'error'}`,
       );

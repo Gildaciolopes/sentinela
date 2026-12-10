@@ -6,6 +6,7 @@ import type {
   IngestStore,
   RecordResult,
   TelemetryData,
+  TelemetryResult,
 } from '../src/ingest/types.js';
 
 export const DEVICE: IngestDevice = {
@@ -70,7 +71,7 @@ export class FakeStore implements IngestStore {
   device: IngestDevice | null = DEVICE;
   failWrites = false;
   alarmResult: RecordResult = 'stored';
-  telemetryResult: RecordResult = 'stored';
+  telemetryResult: TelemetryResult = 'stored';
   calls: string[] = [];
   hellos: HelloData[] = [];
   telemetry: TelemetryData[] = [];
@@ -89,7 +90,7 @@ export class FakeStore implements IngestStore {
     this.hellos.push(hello);
     return Promise.resolve();
   }
-  recordTelemetry(_d: IngestDevice, data: TelemetryData): Promise<RecordResult> {
+  recordTelemetry(_d: IngestDevice, data: TelemetryData): Promise<TelemetryResult> {
     this.calls.push('telemetry');
     this.telemetry.push(data);
     return Promise.resolve(this.telemetryResult);

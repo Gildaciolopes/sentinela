@@ -1,11 +1,21 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  Inject,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import {
   ClaimDeviceSchema,
-  DeviceListSchema,
   DeviceSummarySchema,
   ProvisionDeviceSchema,
   ProvisionedDeviceSchema,
-  ReadingListSchema,
+  ReadingSchema,
   ReadingQuerySchema,
   UpdateDeviceSchema,
   type DeviceSummary,
@@ -15,6 +25,7 @@ import {
 import { z } from 'zod';
 import { type Actor, CurrentActor, RequirePermission } from '../auth/actor.js';
 import { parse } from '../common/parse.js';
+import { parseRows } from '../common/parse-rows.js';
 import { ClaimService } from './claim.service.js';
 import { DevicesService } from './devices.service.js';
 import { ProvisioningService } from './provisioning.service.js';
@@ -35,7 +46,9 @@ export class DevicesController {
     @Query() query: unknown,
   ): Promise<{ devices: DeviceSummary[] }> {
     const { siteId } = parse(ListQuerySchema, query);
-    return DeviceListSchema.parse({ devices: await this.devices.list(actor, siteId) });
+    return {
+      devices: parseRows(DeviceSummarySchema, await this.devices.list(actor, siteId), 'device'),
+    };
   }
 
   // Declared before `:id` routes so "claim" is never read as a device id.
@@ -73,9 +86,8 @@ export class DevicesController {
     @Param('id') id: string,
     @Query() query: unknown,
   ): Promise<{ readings: Reading[] }> {
-    return ReadingListSchema.parse({
-      readings: await this.devices.readings(actor, id, parse(ReadingQuerySchema, query)),
-    });
+    const rows = await this.devices.readings(actor, id, parse(ReadingQuerySchema, query));
+    return { readings: parseRows(ReadingSchema, rows, 'reading') };
   }
 }
 
@@ -86,6 +98,9 @@ export class PlatformDevicesController {
 
   @Post()
   @HttpCode(201)
+  // The response carries the one-time secrets: never let a cache keep it.
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
   @RequirePermission('tenant:manage')
   async provision(@CurrentActor() actor: Actor, @Body() body: unknown): Promise<ProvisionedDevice> {
     return ProvisionedDeviceSchema.parse(

@@ -39,6 +39,12 @@ services:
       MQTT_INGEST_PASSWORD: ${MQTT_INGEST_PASSWORD:-sentinela-dev-mqtt-ingest}
       MQTT_HEALTH_USERNAME: ${MQTT_HEALTH_USERNAME:-sentinela-health}
       MQTT_HEALTH_PASSWORD: ${MQTT_HEALTH_PASSWORD:-sentinela-dev-mqtt-health}
+      # Separate from the health account the API keeps connected: the broker uses the username as
+      # client id, so two connections with one username would disconnect each other.
+      MQTT_PROBE_USERNAME: ${MQTT_PROBE_USERNAME:-sentinela-probe}
+      MQTT_PROBE_PASSWORD: ${MQTT_PROBE_PASSWORD:-sentinela-dev-mqtt-probe}
+      # Development and CI only: the observer reads every device topic.
+      ENABLE_MQTT_OBSERVER: ${ENABLE_MQTT_OBSERVER:-0}
       MQTT_OBSERVER_USERNAME: ${MQTT_OBSERVER_USERNAME:-sentinela-observer}
       MQTT_OBSERVER_PASSWORD: ${MQTT_OBSERVER_PASSWORD:-sentinela-dev-mqtt-observer}
     ports:
@@ -51,7 +57,7 @@ services:
       # Authenticated publish with the health account: healthy only once bootstrap has finished.
       test:
         - CMD-SHELL
-        - mosquitto_pub -h 127.0.0.1 -u "$$MQTT_HEALTH_USERNAME" -P "$$MQTT_HEALTH_PASSWORD" -q 1 -t sentinela/health/ping -m ok
+        - mosquitto_pub -h 127.0.0.1 -u "$$MQTT_PROBE_USERNAME" -P "$$MQTT_PROBE_PASSWORD" -q 1 -t sentinela/health/ping -m ok
       interval: 3s
       timeout: 5s
       retries: 20

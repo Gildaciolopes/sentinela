@@ -193,3 +193,102 @@ describe('BrokerAdminService.ensureDeviceClient (seed)', () => {
     await expect(service.ensureDeviceClient('sim-door-01', 'pw')).rejects.toThrow(/Invalid role/);
   });
 });
+
+describe('BrokerAdminService concurrency (one connection per username)', () => {
+  it('serializes commands so two never hold the admin login at once', async () => {
+    let live = 0;
+    let maxLive = 0;
+    const connect: BrokerConnect = () => {
+      live++;
+      maxLive = Math.max(maxLive, live);
+      let listener: ((topic: string, payload: Uint8Array) => void) | undefined;
+      const connection: AdminConnection = {
+        subscribe: () => Promise.resolve(),
+        publish: (_t, payload) => {
+          const body = JSON.parse(payload) as Sent['body'];
+          const correlationData = body.commands[0]!.correlationData;
+          setTimeout(
+            () =>
+              listener?.(
+                '$CONTROL/dynamic-security/v1/response',
+                new TextEncoder().encode(JSON.stringify({ responses: [{ correlationData }] })),
+              ),
+            5,
+          );
+          return Promise.resolve();
+        },
+        onMessage: (l) => {
+          listener = l;
+        },
+        end: () => {
+          live--;
+          return Promise.resolve();
+        },
+      };
+      return Promise.resolve(connection);
+    };
+    const service = new BrokerAdminService({
+      url: 'mqtt://broker',
+      username: 'admin',
+      password: 'pw',
+      timeoutMs: 500,
+      connect,
+    });
+    await Promise.all([
+      service.enableClient('a'),
+      service.enableClient('b'),
+      service.enableClient('c'),
+    ]);
+    expect(maxLive).toBe(1);
+  });
+
+  it('retries on a fresh connection when the first one is dropped by another login', async () => {
+    let attempts = 0;
+    const connect: BrokerConnect = () => {
+      attempts++;
+      const first = attempts === 1;
+      let listener: ((topic: string, payload: Uint8Array) => void) | undefined;
+      let close: (() => void) | undefined;
+      const connection: AdminConnection = {
+        subscribe: () => Promise.resolve(),
+        publish: (_t, payload) => {
+          if (first) {
+            queueMicrotask(() => close?.()); // kicked by a concurrent login (e.g. the seed)
+          } else {
+            const body = JSON.parse(payload) as Sent['body'];
+            const correlationData = body.commands[0]!.correlationData;
+            queueMicrotask(() =>
+              listener?.(
+                '$CONTROL/dynamic-security/v1/response',
+                new TextEncoder().encode(JSON.stringify({ responses: [{ correlationData }] })),
+              ),
+            );
+          }
+          return Promise.resolve();
+        },
+        onMessage: (l) => {
+          listener = l;
+        },
+        onClose: (l) => {
+          close = l;
+        },
+        end: () => Promise.resolve(),
+      };
+      return Promise.resolve(connection);
+    };
+    const service = new BrokerAdminService({
+      url: 'mqtt://broker',
+      username: 'admin',
+      password: 'pw',
+      timeoutMs: 500,
+      connect,
+    });
+    await service.enableClient('a');
+    expect(attempts).toBe(2);
+  });
+
+  it('gives up after a few connection failures', async () => {
+    const { service } = fakeBroker(() => undefined, { connectFails: true });
+    await expect(service.enableClient('a')).rejects.toThrow(BrokerAdminError);
+  });
+});

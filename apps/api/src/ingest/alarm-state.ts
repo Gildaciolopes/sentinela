@@ -21,12 +21,16 @@ export type RaiseDecision =
   | { action: 'open' }
   /** One is already open: the event is stored, the alarm is untouched. */
   | { action: 'none' }
+  /** A later event of the same key exists: store the event, open nothing. */
+  | { action: 'stale' }
   /** The matching clear arrived first: record the alarm as already closed. */
   | { action: 'open-closed'; closeEventId: bigint };
 
 /**
  * `laterEvent` is the stored event of the same (device, boot, code, channel) with the smallest
- * event id above the raise, if any. A CLEAR there means this raise is already over.
+ * event id above the raise, if any. A CLEAR there means this raise is already over (recorded as
+ * closed). Any other later event, a RAISE included, means this raise is stale: the device moved on
+ * (raise 3, clear 4, raise 5 is a different episode), so a late delivery must not open an alarm.
  */
 export function decideRaise(
   open: OpenAlarm | null,
@@ -36,6 +40,7 @@ export function decideRaise(
   if (laterEvent?.kind === 'CLEAR') {
     return { action: 'open-closed', closeEventId: laterEvent.eventId };
   }
+  if (laterEvent) return { action: 'stale' };
   return { action: 'open' };
 }
 

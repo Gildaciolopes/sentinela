@@ -25,8 +25,17 @@ describe('decideRaise', () => {
     });
   });
 
-  it('a later raise (not a clear) does not close it', () => {
-    expect(decideRaise(null, { kind: 'RAISE', eventId: 6n })).toEqual({ action: 'open' });
+  it('a stale raise (any later event of the same key exists) opens nothing', () => {
+    expect(decideRaise(null, { kind: 'RAISE', eventId: 5n })).toEqual({ action: 'stale' });
+    expect(decideRaise(null, { kind: 'UNKNOWN', eventId: 5n })).toEqual({ action: 'stale' });
+  });
+});
+
+describe('late raise after its episode ended', () => {
+  it('RAISE#5, CLEAR#6, then a late RAISE#3: no alarm is opened', () => {
+    // After #5 and #6 the alarm is closed (open = null). The store looks for the smallest stored
+    // event above #3 of the same key: that is #5, a RAISE.
+    expect(decideRaise(null, { kind: 'RAISE', eventId: 5n })).toEqual({ action: 'stale' });
   });
 });
 

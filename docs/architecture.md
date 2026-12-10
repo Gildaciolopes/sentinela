@@ -187,8 +187,13 @@ device already claimed by the caller's own tenant says `409`). The claim flips `
 conditional update inside the transaction that creates the tenant's `Device`, so two simultaneous
 claims cannot both win. Claim attempts are limited to 20 per user per minute.
 
-**Worker.** `node dist/worker.js` (same image as the API, no HTTP) subscribes with QoS 1, a fixed
-client id and a persistent session, so frames published while it restarts are delivered afterwards.
+**Worker.** `node dist/worker.js` (same image as the API, no HTTP) subscribes with QoS 1 and a
+persistent session (its client id is its username: the broker sets `use_username_as_clientid`, so no
+other client can take the id over), so frames published while it restarts are delivered afterwards.
+It is a single instance for now; scaling out later means shared subscriptions with one username per
+instance. Messages wait in a bounded in-memory queue (`INGEST_QUEUE_LIMIT`, default 1000); when it is
+full the newest are dropped and counted (`dropped_overflow`): a device resends an alarm event that
+was never acknowledged, and telemetry is best effort. The broker also caps a message at 1024 bytes.
 Frames are decoded with the shared TypeScript codec and handled one at a time:
 
 - Every CRC-valid 24-byte `ALARM_EVENT` is acknowledged, including events of unknown or unclaimed

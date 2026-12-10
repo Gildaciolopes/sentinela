@@ -106,8 +106,8 @@ in a site outside an ADMIN's assignments is `403`. Bodies and responses are the 
 - **Claim**: constant-time code comparison; unknown id, wrong code and claimed-by-another-tenant are
   an identical `404`, claimed by the same tenant is `409`; 20 attempts per user per minute.
 - **Worker** (`src/worker.ts`, built to `dist/worker.js`, compose service `worker`, same image):
-  MQTT as the `ingest` account with a persistent session (`clean: false`, client id
-  `INGEST_CLIENT_ID`, default `sentinela-ingest-1`), QoS 1 on `sentinela/v1/d/+/up` and `.../status`.
+  MQTT as the `ingest` account with a persistent session (`clean: false`; the broker sets the client id to the
+  username, so run one worker instance), QoS 1 on `sentinela/v1/d/+/up` and `.../status`.
   It stores readings, raw alarm events and the open/closed alarm state, acknowledges every valid
   alarm event on the device's `down` topic, and runs the silent device check as a BullMQ repeatable
   job. It needs no HTTP, auth or SMTP variables. Counters are logged every minute.
@@ -137,7 +137,7 @@ node dist/worker.js        # ingestion worker (docker: command of the worker ser
 | `MQTT_ADMIN_USERNAME` / `MQTT_ADMIN_PASSWORD`   | none            | API: broker admin account (manages device clients; also the seed) |
 | `MQTT_HEALTH_USERNAME` / `MQTT_HEALTH_PASSWORD` | none            | API: account of the health check client (`sentinela/health/#`)    |
 | `MQTT_INGEST_USERNAME` / `MQTT_INGEST_PASSWORD` | none            | worker: the `ingest` account                                       |
-| `INGEST_CLIENT_ID`   | `sentinela-ingest-1`                      | worker: fixed MQTT client id (persistent session)      |
+| `INGEST_QUEUE_LIMIT` | `1000`                                    | worker: messages held in memory; beyond it the newest are dropped |
 | `DEVICE_SILENT_AFTER_S` | `600`                                  | worker: silence before a `DEVICE_SILENT` alarm         |
 | `DEVICE_SILENT_CHECK_S` | `30`                                   | worker: how often the silent check runs                |
 | `SEED_DEVICE_PASSWORD` | `sentinela-dev-device`                  | seed only: MQTT password of the four simulator devices |

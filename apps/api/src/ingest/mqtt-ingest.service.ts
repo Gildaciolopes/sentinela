@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs
 import { deviceTopics, parseDeviceTopic } from '@sentinela/schemas';
 import mqtt from 'mqtt';
 import { CONFIG, type WorkerConfig } from '../config.js';
+import { BoundedQueue } from './bounded-queue.js';
 import { IngestHandler } from './ingest-handler.js';
 import { PrismaIngestStore } from './prisma-ingest-store.js';
 
@@ -11,7 +12,7 @@ const METRICS_EVERY_MS = 60_000;
 
 /**
  * The worker's MQTT side. Connects as the ingest account with a persistent session (clean: false,
- * fixed client id) so QoS 1 messages published while the worker is down are delivered when it is
+ * the broker uses the username as client id) so QoS 1 messages published while the worker is down are delivered when it is
  * back. Messages are processed strictly one at a time: events of a device apply in arrival order.
  */
 @Injectable()
@@ -19,7 +20,7 @@ export class MqttIngestService implements OnApplicationBootstrap {
   private readonly logger = new Logger('Ingest');
   private client?: mqtt.MqttClient;
   private handler!: IngestHandler;
-  private chain: Promise<void> = Promise.resolve();
+  private queue!: BoundedQueue<{ topic: string; payload: Buffer }>;
   private metrics?: NodeJS.Timeout;
 
   constructor(
@@ -28,8 +29,13 @@ export class MqttIngestService implements OnApplicationBootstrap {
   ) {}
 
   onApplicationBootstrap(): void {
+    this.queue = new BoundedQueue(this.config.queueLimit, ({ topic, payload }) =>
+      this.process(topic, payload),
+    );
+    // The broker sets the client id to the username (use_username_as_clientid), so this one
+    // account is one connection: the worker is a single instance for now.
     const client = mqtt.connect(this.config.mqttUrl, {
-      clientId: this.config.clientId,
+      clientId: this.config.mqttUsername,
       username: this.config.mqttUsername,
       password: this.config.mqttPassword,
       clean: false,
@@ -59,7 +65,9 @@ export class MqttIngestService implements OnApplicationBootstrap {
     client.on('error', (error) => this.logger.error(`mqtt error: ${error.message}`));
     client.on('close', () => this.logger.warn('broker connection closed'));
     client.on('message', (topic, payload) => {
-      this.chain = this.chain.then(() => this.process(topic, payload));
+      if (!this.queue.push({ topic, payload })) {
+        this.handler.counters.dropped_overflow++;
+      }
     });
 
     this.metrics = setInterval(() => this.logMetrics(), METRICS_EVERY_MS);
@@ -90,7 +98,7 @@ export class MqttIngestService implements OnApplicationBootstrap {
     if (this.metrics) clearInterval(this.metrics);
     if (!this.client) return;
     // Let the message being processed finish (and acknowledge) before disconnecting.
-    await this.chain.catch(() => undefined);
+    await this.queue.idle();
     this.logMetrics();
     await this.client.endAsync();
   }

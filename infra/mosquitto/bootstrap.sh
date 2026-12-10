@@ -14,7 +14,11 @@ OWNER="${PUID:-1883}:${PGID:-1883}"
 : "${MQTT_ADMIN_PASSWORD:?MQTT_ADMIN_PASSWORD is required}"
 : "${MQTT_INGEST_USERNAME:?}" "${MQTT_INGEST_PASSWORD:?}"
 : "${MQTT_HEALTH_USERNAME:?}" "${MQTT_HEALTH_PASSWORD:?}"
-: "${MQTT_OBSERVER_USERNAME:?}" "${MQTT_OBSERVER_PASSWORD:?}"
+: "${MQTT_PROBE_USERNAME:?}" "${MQTT_PROBE_PASSWORD:?}"
+# The observer reads every device topic: development and CI only, so it is opt-in.
+MQTT_OBSERVER_USERNAME="${MQTT_OBSERVER_USERNAME:-sentinela-observer}"
+MQTT_OBSERVER_PASSWORD="${MQTT_OBSERVER_PASSWORD:-}"
+ENABLE_MQTT_OBSERVER="${ENABLE_MQTT_OBSERVER:-0}"
 
 chown -R "$OWNER" "$DATA" 2>/dev/null || true
 
@@ -54,6 +58,8 @@ until ctrl dynsec listRoles >/dev/null 2>&1; do
   tries=$((tries + 1))
   if ! kill -0 "$BROKER" 2>/dev/null || [ "$tries" -gt 60 ]; then
     echo "bootstrap: broker did not accept the admin login" >&2
+    echo "bootstrap: hint: if MQTT_ADMIN_PASSWORD changed after the first start, the store still" >&2
+    echo "bootstrap: holds the old one; wipe the volume (make clean) to recreate it" >&2
     exit 1
   fi
   sleep 0.5
@@ -68,7 +74,9 @@ must 'x^' dynsec setDefaultACLAccess unsubscribe deny
 role() {
   must 'already exists' dynsec createRole "$1"
 }
-# acl <role> <type> <topic>: rebuilt on every start so changes here reach existing volumes.
+# acl <role> <type> <topic>: re-applied on every start so changes here reach existing volumes.
+# Dev-grade: remove then add leaves a window of a few milliseconds without the rule; nothing is
+# connected during bootstrap (the compose health check gates the other services).
 acl() {
   ctrl dynsec removeRoleACL "$1" "$2" "$3" >/dev/null 2>&1 || true
   must 'x^' dynsec addRoleACL "$1" "$2" "$3" allow
@@ -78,6 +86,7 @@ client() {
   out=$(ctrl dynsec createClient "$1" -p "$2" 2>&1) || true
   if printf '%s' "$out" | grep -qi 'already exists'; then
     must 'x^' dynsec setClientPassword "$1" "$2"
+    must 'x^' dynsec enableClient "$1"
   fi
   must 'already|internal error' dynsec addClientRole "$1" "$3"
 }
@@ -96,9 +105,12 @@ acl ingest publishClientReceive "$D/+/up"
 acl ingest publishClientReceive "$D/+/status"
 acl ingest publishClientSend "$D/+/down"
 
-role observer
-acl observer subscribePattern "$D/#"
-acl observer publishClientReceive "$D/#"
+if [ "$ENABLE_MQTT_OBSERVER" = "1" ]; then
+  : "${MQTT_OBSERVER_PASSWORD:?MQTT_OBSERVER_PASSWORD is required when ENABLE_MQTT_OBSERVER=1}"
+  role observer
+  acl observer subscribePattern "$D/#"
+  acl observer publishClientReceive "$D/#"
+fi
 
 role health
 acl health publishClientSend "sentinela/health/#"
@@ -106,9 +118,16 @@ acl health publishClientReceive "sentinela/health/#"
 acl health subscribePattern "sentinela/health/#"
 
 client "$MQTT_INGEST_USERNAME" "$MQTT_INGEST_PASSWORD" ingest
-client "$MQTT_OBSERVER_USERNAME" "$MQTT_OBSERVER_PASSWORD" observer
-# Last: the compose health check logs in with this account, so healthy means fully bootstrapped.
 client "$MQTT_HEALTH_USERNAME" "$MQTT_HEALTH_PASSWORD" health
+if [ "$ENABLE_MQTT_OBSERVER" = "1" ]; then
+  client "$MQTT_OBSERVER_USERNAME" "$MQTT_OBSERVER_PASSWORD" observer
+else
+  # Left over from an earlier run with the observer on: switch it off.
+  ctrl dynsec disableClient "$MQTT_OBSERVER_USERNAME" >/dev/null 2>&1 || true
+fi
+# Last: the compose health check logs in with this account, so healthy means fully bootstrapped.
+# It is separate from the health account the API keeps connected (one connection per username).
+client "$MQTT_PROBE_USERNAME" "$MQTT_PROBE_PASSWORD" health
 
 echo "bootstrap: broker ready"
 status=0

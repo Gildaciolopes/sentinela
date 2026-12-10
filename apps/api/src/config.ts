@@ -118,8 +118,8 @@ const WorkerConfigSchema = z.object({
   MQTT_URL: z.url(),
   MQTT_INGEST_USERNAME: z.string().min(1),
   MQTT_INGEST_PASSWORD: z.string().min(1),
-  /** Fixed so the persistent session (and its queued QoS 1 messages) survives restarts. */
-  INGEST_CLIENT_ID: z.string().min(1).max(64).default('sentinela-ingest-1'),
+  /** Messages held in memory while earlier ones are processed; beyond it the newest are dropped. */
+  INGEST_QUEUE_LIMIT: z.coerce.number().int().min(1).max(100_000).default(1000),
   /** A claimed device silent for this long gets a DEVICE_SILENT alarm. */
   DEVICE_SILENT_AFTER_S: z.coerce.number().int().min(10).max(604_800).default(600),
   /** How often the silent check runs. */
@@ -133,7 +133,7 @@ export interface WorkerConfig extends DbConfig {
   readonly mqttUrl: string;
   readonly mqttUsername: string;
   readonly mqttPassword: string;
-  readonly clientId: string;
+  readonly queueLimit: number;
   readonly silentAfterS: number;
   readonly silentCheckS: number;
   readonly production: boolean;
@@ -149,7 +149,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     mqttUrl: d.MQTT_URL,
     mqttUsername: d.MQTT_INGEST_USERNAME,
     mqttPassword: d.MQTT_INGEST_PASSWORD,
-    clientId: d.INGEST_CLIENT_ID,
+    queueLimit: d.INGEST_QUEUE_LIMIT,
     silentAfterS: d.DEVICE_SILENT_AFTER_S,
     silentCheckS: d.DEVICE_SILENT_CHECK_S,
     production: d.NODE_ENV === 'production',

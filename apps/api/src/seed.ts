@@ -6,6 +6,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { hashPassword } from 'better-auth/crypto';
+import { assertNotProduction } from './seed-guard.js';
 import { BrokerAdminService } from './devices/broker-admin.service.js';
 import { hashClaimCode } from './devices/credentials.js';
 import { createSystemClient } from './db/clients.js';
@@ -97,9 +98,7 @@ const DEVICES: SeedDevice[] = [
 const newId = () => randomBytes(16).toString('hex');
 
 async function main(): Promise<void> {
-  if (process.env['NODE_ENV'] === 'production') {
-    throw new Error('Refusing to seed: NODE_ENV=production');
-  }
+  assertNotProduction();
   const url = process.env['DATABASE_URL'];
   if (!url) throw new Error('DATABASE_URL is required');
   const password = process.env['SEED_PASSWORD'] ?? DEFAULT_PASSWORD;
