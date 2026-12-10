@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { CreateSite, Site, SiteDetail, UpdateSite } from '@sentinela/schemas';
 import type { Actor } from '../auth/actor.js';
 import { auditAs, writeAudit } from '../audit/audit.js';
-import { notFound } from '../common/api-error.js';
+import { conflict, notFound } from '../common/api-error.js';
 import { PrismaService } from '../db/prisma.service.js';
 import { PolicyService } from '../policy/policy.service.js';
 
@@ -23,6 +23,13 @@ export const toSite = (s: SiteRow): Site => ({
 function tenantOf(actor: Actor): string {
   if (!actor.tenantId) throw notFound();
   return actor.tenantId;
+}
+
+/** True when any id in `ids` appears exactly once in `links` (its only link is the one at stake). */
+export function onlyLink(ids: string[], links: string[]): boolean {
+  const counts = new Map<string, number>();
+  for (const l of links) counts.set(l, (counts.get(l) ?? 0) + 1);
+  return ids.some((id) => (counts.get(id) ?? 0) <= 1);
 }
 
 @Injectable()
@@ -114,6 +121,41 @@ export class SitesService {
     const site = await this.policy.assertSiteAccess(actor, id);
     const tenantId = tenantOf(actor);
     await this.prisma.client.$transaction(async (tx) => {
+      // Deleting must not leave an employee or an ADMIN with no site at all: reassign them first.
+      const employeeIds = (
+        await tx.employeeSite.findMany({
+          where: { tenantId, siteId: site.id },
+          select: { employeeId: true },
+        })
+      ).map((l) => l.employeeId);
+      const adminIds = (
+        await tx.siteAssignment.findMany({
+          where: { tenantId, siteId: site.id },
+          select: { userId: true },
+        })
+      ).map((a) => a.userId);
+      const employeeLinks = await tx.employeeSite.findMany({
+        where: { tenantId, employeeId: { in: employeeIds } },
+        select: { employeeId: true },
+      });
+      const adminLinks = await tx.siteAssignment.findMany({
+        where: { tenantId, userId: { in: adminIds } },
+        select: { userId: true },
+      });
+      if (
+        onlyLink(
+          employeeIds,
+          employeeLinks.map((l) => l.employeeId),
+        ) ||
+        onlyLink(
+          adminIds,
+          adminLinks.map((l) => l.userId),
+        )
+      ) {
+        throw conflict(
+          'This site is the only one of some employees or admins: reassign them to another site first',
+        );
+      }
       await tx.site.delete({ where: { id: site.id, tenantId } });
       await writeAudit(
         tx,

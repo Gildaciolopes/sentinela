@@ -39,6 +39,14 @@ export function mergeSiteLinks(
   };
 }
 
+/** OWNER always; an ADMIN only when every link of the employee is inside their sites. */
+export function canEditIdentity(
+  actor: Pick<Actor, 'role' | 'siteIds'>,
+  links: { siteId: string }[],
+): boolean {
+  return actor.role === 'OWNER' || links.every((l) => actor.siteIds.includes(l.siteId));
+}
+
 @Injectable()
 export class EmployeesService {
   constructor(
@@ -88,6 +96,13 @@ export class EmployeesService {
     const tenantId = actor.tenantId;
     if (!tenantId) throw notFound();
     const existing = await this.loadManageable(actor, id);
+    if (
+      (input.name !== undefined || input.email !== undefined) &&
+      !canEditIdentity(actor, existing.sites)
+    ) {
+      // Name and e-mail are shared by every site the employee is linked to.
+      throw forbidden('This employee is also linked to sites outside your scope');
+    }
     if (input.email && input.email !== existing.email) {
       await this.assertEmailFree(tenantId, input.email, id);
     }
@@ -151,7 +166,7 @@ export class EmployeesService {
     const tenantId = actor.tenantId;
     if (!tenantId) throw notFound();
     const existing = await this.loadManageable(actor, id);
-    if (actor.role !== 'OWNER' && !existing.sites.every((s) => actor.siteIds.includes(s.siteId))) {
+    if (!canEditIdentity(actor, existing.sites)) {
       throw forbidden('This employee is also linked to sites outside your scope');
     }
     await this.prisma.client.$transaction(async (tx) => {

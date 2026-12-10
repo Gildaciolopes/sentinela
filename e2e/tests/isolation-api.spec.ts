@@ -1,6 +1,14 @@
-import { expect, test, type APIRequestContext } from '@playwright/test';
-import { EmployeeListSchema, MeSchema, SiteListSchema } from '@sentinela/schemas';
+import { randomUUID } from 'node:crypto';
+import { expect, request, test, type APIRequestContext } from '@playwright/test';
+import {
+  EmployeeListSchema,
+  EmployeeSchema,
+  MeSchema,
+  SiteListSchema,
+  UserListSchema,
+} from '@sentinela/schemas';
 import { anonymous, signedIn, siteIds, users } from '../support/accounts';
+import { env } from '../support/env';
 
 /**
  * Tenant isolation through the real HTTP stack (web proxy → API guards → policy → database).
@@ -153,11 +161,15 @@ test('employees are scoped by tenant and by assigned site', async () => {
   expect((await adminCentro.post('/api/employees', body([fabrica]))).status()).toBe(403);
   expect((await adminCentro.post('/api/employees', body([praia]))).status()).toBe(404);
 
-  // Another tenant's employee is not found.
-  const polarEmployee = polarView.employees[0];
-  if (polarEmployee) {
-    expect((await freshOwner.delete(`/api/employees/${polarEmployee.id}`)).status()).toBe(404);
-  }
+  // Another tenant's employee is not found, for every verb.
+  const polarEmployee = polarView.employees.find((e) => e.email === 'marcos@polar.example');
+  expect(polarEmployee, 'seed employee marcos@polar.example').toBeDefined();
+  expect((await freshOwner.delete(`/api/employees/${polarEmployee!.id}`)).status()).toBe(404);
+  expect(
+    (
+      await freshOwner.patch(`/api/employees/${polarEmployee!.id}`, { data: { name: 'Hacked' } })
+    ).status(),
+  ).toBe(404);
 });
 
 test('a suspended tenant keeps its login but loses data routes', async () => {
@@ -179,4 +191,98 @@ test('a suspended tenant keeps its login but loses data routes', async () => {
     await platform.patch(path, { data: { status: 'ACTIVE' } });
   }
   expect((await polarOwner.get('/api/sites')).status()).toBe(200);
+});
+
+const unique = () => randomUUID().slice(0, 8);
+
+test('users of another tenant are 404; so are sites of another tenant in siteIds', async () => {
+  const polarId = MeSchema.parse(await (await polarOwner.get('/api/me')).json()).user.id;
+  expect(
+    (await freshOwner.patch(`/api/users/${polarId}`, { data: { active: false } })).status(),
+  ).toBe(404);
+  expect((await polarOwner.get('/api/me')).status()).toBe(200);
+
+  const { users: list } = UserListSchema.parse(await (await freshOwner.get('/api/users')).json());
+  const admin = list.find((u) => u.email === users.adminFabrica);
+  expect(admin).toBeDefined();
+  const res = await freshOwner.patch(`/api/users/${admin!.id}`, {
+    data: { siteIds: [id(polar, 'Loja Praia')] },
+  });
+  expect(res.status()).toBe(404);
+  const after = UserListSchema.parse(await (await freshOwner.get('/api/users')).json());
+  expect(after.users.find((u) => u.id === admin!.id)?.siteIds).toEqual(admin!.siteIds);
+});
+
+test('an admin with a partial scope cannot rename or delete a multi-site employee', async () => {
+  const centro = id(fresh, 'Padaria Centro');
+  const fabrica = id(fresh, 'Padaria Fábrica');
+  const created = await freshOwner.post('/api/employees', {
+    data: {
+      name: 'Parcial',
+      email: `parcial-${unique()}@example.test`,
+      siteIds: [centro, fabrica],
+    },
+  });
+  expect(created.status()).toBe(201);
+  const employee = EmployeeSchema.parse(await created.json());
+  const path = `/api/employees/${employee.id}`;
+  try {
+    // The admin sees only the Centro link.
+    const view = EmployeeListSchema.parse(await (await adminCentro.get('/api/employees')).json());
+    expect(view.employees.find((e) => e.id === employee.id)?.siteIds).toEqual([centro]);
+
+    expect((await adminCentro.patch(path, { data: { name: 'Renomeado' } })).status()).toBe(403);
+    expect(
+      (await adminCentro.patch(path, { data: { email: `x-${unique()}@example.test` } })).status(),
+    ).toBe(403);
+    expect((await adminCentro.delete(path)).status()).toBe(403);
+
+    // Removing only their own link is allowed and keeps the Fábrica link.
+    expect((await adminCentro.patch(path, { data: { siteIds: [] } })).status()).toBe(200);
+    const owned = EmployeeListSchema.parse(await (await freshOwner.get('/api/employees')).json());
+    const now = owned.employees.find((e) => e.id === employee.id);
+    expect(now?.siteIds).toEqual([fabrica]);
+    expect(now?.name).toBe('Parcial');
+    // Out of scope now: the admin can neither rename nor delete it.
+    expect((await adminCentro.delete(path)).status()).toBe(403);
+  } finally {
+    await freshOwner.delete(path);
+  }
+});
+
+test('deleting a site that is the only site of an employee is 409', async () => {
+  const site = await freshOwner.post('/api/sites', { data: { name: `Temp ${unique()}` } });
+  expect(site.status()).toBe(201);
+  const siteId = ((await site.json()) as { id: string }).id;
+  const emp = await freshOwner.post('/api/employees', {
+    data: { name: 'Só aqui', email: `so-${unique()}@example.test`, siteIds: [siteId] },
+  });
+  expect(emp.status()).toBe(201);
+  const empId = EmployeeSchema.parse(await emp.json()).id;
+  try {
+    const res = await freshOwner.delete(`/api/sites/${siteId}`);
+    expect(res.status()).toBe(409);
+    expect(((await res.json()) as { code: string }).code).toBe('CONFLICT');
+  } finally {
+    expect((await freshOwner.delete(`/api/employees/${empId}`)).status()).toBe(204);
+    expect((await freshOwner.delete(`/api/sites/${siteId}`)).status()).toBe(204);
+  }
+});
+
+test('cross-site writes through the web proxy are refused before reaching the API', async () => {
+  const evil = await freshOwner.post('/api/sites', {
+    data: { name: 'Csrf' },
+    headers: { origin: 'https://evil.example' },
+  });
+  expect(evil.status()).toBe(403);
+  expect(await evil.json()).toEqual({ statusCode: 403, code: 'FORBIDDEN', message: 'Bad origin' });
+
+  const bare = await request.newContext({ baseURL: env.webUrl });
+  const noOrigin = await bare.post('/api/auth/sign-in/email', {
+    data: { email: users.freshOwner, password: 'x' },
+  });
+  expect(noOrigin.status()).toBe(403);
+  await bare.dispose();
+  const { sites } = SiteListSchema.parse(await (await freshOwner.get('/api/sites')).json());
+  expect(sites.some((s) => s.name === 'Csrf')).toBe(false);
 });

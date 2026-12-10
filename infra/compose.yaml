@@ -67,6 +67,7 @@ services:
       # Public origin of the web app, which proxies /api to this service.
       WEB_URL: ${WEB_URL:-http://localhost:3000}
       AUTH_SIGNIN_RATE_LIMIT: ${AUTH_SIGNIN_RATE_LIMIT:-10}
+      INVITE_PUBLIC_RATE_LIMIT: ${INVITE_PUBLIC_RATE_LIMIT:-${AUTH_SIGNIN_RATE_LIMIT:-10}}
       # Development-only placeholder; set a real random value (openssl rand -base64 48) anywhere else.
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-dev-only-insecure-secret-change-me-0123456789}
       SMTP_HOST: mailpit

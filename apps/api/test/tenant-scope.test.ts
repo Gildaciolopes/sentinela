@@ -114,6 +114,40 @@ describe('checkTenantScope: unique reads and writes by where', () => {
   });
 });
 
+describe('checkTenantScope: relation and object forms of tenant', () => {
+  const where = { id: 's1', tenantId: T };
+  it('rejects tenantId given as an object on update, updateMany and upsert', () => {
+    bad('Site', 'update', { where, data: { tenantId: { set: 'other' } } });
+    bad('Site', 'updateMany', { where: { tenantId: T }, data: { tenantId: { set: 'other' } } });
+    bad('Site', 'upsert', {
+      where,
+      create: { tenantId: T, name: 'x' },
+      update: { tenantId: { set: 'other' } },
+    });
+  });
+
+  it('rejects the tenant relation (connect, disconnect, update) in update data', () => {
+    bad('Site', 'update', { where, data: { tenant: { connect: { id: 'other' } } } });
+    bad('Site', 'updateMany', { where: { tenantId: T }, data: { tenant: { disconnect: true } } });
+    bad('Site', 'upsert', {
+      where,
+      create: { tenantId: T, name: 'x' },
+      update: { tenant: { connect: { id: 'other' } } },
+    });
+  });
+
+  it('create needs a plain string tenantId, not a tenant relation or object', () => {
+    bad('Site', 'create', { data: { name: 'x', tenant: { connect: { id: T } } } });
+    bad('Site', 'create', { data: { name: 'x', tenantId: { set: T } } });
+    bad('Site', 'create', { data: { name: 'x', tenantId: T, tenant: { connect: { id: 'o' } } } });
+    bad('Site', 'upsert', {
+      where,
+      create: { name: 'x', tenant: { connect: { id: T } } },
+      update: {},
+    });
+  });
+});
+
 describe('checkTenantScope: creates', () => {
   it('create needs tenantId in data', () => {
     ok('Site', 'create', { data: { tenantId: T, name: 'x' } });

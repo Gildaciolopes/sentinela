@@ -6,6 +6,14 @@ import { conflict, notFound } from '../common/api-error.js';
 import { SystemPrismaService } from '../db/system-prisma.service.js';
 import { hashToken, isPending } from './invitation-token.js';
 
+class EmailTaken extends Error {
+  constructor(readonly invitationId: string) {
+    super('e-mail already has an account');
+  }
+}
+
+type Tx = Parameters<Parameters<SystemPrismaService['client']['$transaction']>[0]>[0];
+
 /**
  * Public, token-based invitation lookup and acceptance. The caller has no session and the tenant
  * is derived from the invitation itself, so these queries use the system client. A token that is
@@ -38,11 +46,43 @@ export class InvitationAcceptService {
    */
   async accept(input: AcceptInvitation): Promise<{ email: string }> {
     const tokenHash = hashToken(input.token);
-    const passwordHash = await hashPassword(input.password);
     const now = new Date();
 
+    // Cheap checks first: an unknown, used, revoked or expired token must not cost a scrypt hash.
+    // SYSTEM CLIENT: public token lookup, no actor and no tenant yet.
+    const probe = await this.system.client.invitation.findUnique({
+      where: { tokenHash },
+      include: { tenant: { select: { status: true } } },
+    });
+    if (!probe || !isPending(probe, now) || probe.tenant.status !== 'ACTIVE') throw notFound();
+    const passwordHash = await hashPassword(input.password);
+
     // SYSTEM CLIENT: creates the user (and its credential) for a tenant derived from the invitation.
-    return this.system.client.$transaction(async (tx) => {
+    try {
+      return await this.system.client.$transaction((tx) =>
+        this.burnAndCreate(tx, input, tokenHash, passwordHash, now),
+      );
+    } catch (error) {
+      if (error instanceof EmailTaken) {
+        // First to accept won: this invitation can never succeed, so it is revoked.
+        await this.system.client.invitation.updateMany({
+          where: { id: error.invitationId, acceptedAt: null, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        throw conflict('This address cannot be invited');
+      }
+      throw error;
+    }
+  }
+
+  private async burnAndCreate(
+    tx: Tx,
+    input: AcceptInvitation,
+    tokenHash: string,
+    passwordHash: string,
+    now: Date,
+  ): Promise<{ email: string }> {
+    {
       const invitation = await tx.invitation.findUnique({
         where: { tokenHash },
         include: { tenant: { select: { status: true } } },
@@ -50,15 +90,14 @@ export class InvitationAcceptService {
       if (!invitation || !isPending(invitation, now) || invitation.tenant.status !== 'ACTIVE') {
         throw notFound();
       }
+      if (await tx.user.findUnique({ where: { email: invitation.email }, select: { id: true } })) {
+        throw new EmailTaken(invitation.id);
+      }
       const burned = await tx.invitation.updateMany({
         where: { id: invitation.id, acceptedAt: null, revokedAt: null },
         data: { acceptedAt: now },
       });
       if (burned.count !== 1) throw notFound();
-
-      if (await tx.user.findUnique({ where: { email: invitation.email }, select: { id: true } })) {
-        throw conflict('That e-mail already has an account');
-      }
 
       const userId = randomBytes(16).toString('hex');
       await tx.user.create({
@@ -106,6 +145,6 @@ export class InvitationAcceptService {
         },
       });
       return { email: invitation.email };
-    });
+    }
   }
 }

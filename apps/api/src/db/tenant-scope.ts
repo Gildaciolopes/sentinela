@@ -63,8 +63,14 @@ export function whereHasTenant(where: unknown): boolean {
   return false;
 }
 
+/** Create data must carry a plain string tenantId and no `tenant` relation (connect/create). */
 function dataHasTenant(data: unknown): boolean {
-  return isRecord(data) && typeof data['tenantId'] === 'string' && data['tenantId'].length > 0;
+  return (
+    isRecord(data) &&
+    typeof data['tenantId'] === 'string' &&
+    data['tenantId'].length > 0 &&
+    !('tenant' in data)
+  );
 }
 
 const WHERE_OPERATIONS = new Set([
@@ -116,6 +122,10 @@ export function checkTenantScope(model: string, operation: string, args: unknown
     const data = a[key];
     if (isRecord(data) && 'tenantId' in data && data['tenantId'] !== undefined) {
       throw new TenantScopeError(model, operation, 'tenantId cannot be changed');
+    }
+    // Relation form of the same move: `tenant: { connect | disconnect | update ... }`.
+    if (isRecord(data) && 'tenant' in data && data['tenant'] !== undefined) {
+      throw new TenantScopeError(model, operation, 'tenant relation cannot be changed');
     }
   }
 }

@@ -2,10 +2,11 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { CreateTenant, TenantStatus, TenantSummary } from '@sentinela/schemas';
 import type { Actor } from '../auth/actor.js';
 import { auditAs, writeAudit } from '../audit/audit.js';
-import { conflict, notFound } from '../common/api-error.js';
+import { conflict, mailNotSent, notFound, validation } from '../common/api-error.js';
 import { CONFIG, type Config } from '../config.js';
 import { SystemPrismaService } from '../db/system-prisma.service.js';
 import { EmailRegistry } from '../invitations/email-registry.js';
+import { CANNOT_INVITE } from '../invitations/invitations.service.js';
 import {
   generateToken,
   invitationExpiry,
@@ -72,9 +73,7 @@ export class PlatformService {
     if (await db.tenant.findUnique({ where: { slug: input.slug }, select: { id: true } })) {
       throw conflict('That slug is already taken');
     }
-    if (await this.emails.isTaken(input.ownerEmail)) {
-      throw conflict('That e-mail already has an account or a pending invitation');
-    }
+    if (await this.emails.isTaken(input.ownerEmail)) throw conflict(CANNOT_INVITE);
     const { token, tokenHash } = generateToken();
     const expiresAt = invitationExpiry();
     const tenant = await db.$transaction(async (tx) => {
@@ -105,27 +104,93 @@ export class PlatformService {
       return { created, invitationId: invitation.id };
     });
 
+    await this.deliver(input.name, input.ownerEmail, token, expiresAt);
+    return toSummary(tenant.created);
+  }
+
+  /**
+   * Creates or re-sends the owner invitation of a tenant that has no OWNER user yet (the first
+   * e-mail failed, or the link expired). Older unaccepted owner invitations are revoked first.
+   * 409 when the tenant already has an owner.
+   */
+  async ownerInvitation(
+    actor: Actor,
+    tenantId: string,
+    ownerEmail?: string,
+  ): Promise<{ invitationId: string }> {
+    const db = this.system.client;
+    const { token, tokenHash } = generateToken();
+    const expiresAt = invitationExpiry();
+    const result = await db.$transaction(async (tx) => {
+      const tenant = await tx.tenant.findUnique({
+        where: { id: tenantId },
+        select: { id: true, name: true },
+      });
+      if (!tenant) throw notFound();
+      if (await tx.user.findFirst({ where: { tenantId, role: 'OWNER' }, select: { id: true } })) {
+        throw conflict('This tenant already has an owner');
+      }
+      const previous = await tx.invitation.findFirst({
+        where: { tenantId, role: 'OWNER', acceptedAt: null },
+        orderBy: { createdAt: 'desc' },
+        select: { email: true },
+      });
+      const email = ownerEmail ?? previous?.email;
+      if (!email) throw validation('ownerEmail: required, the tenant has no owner invitation yet');
+      if (await tx.user.findUnique({ where: { email }, select: { id: true } })) {
+        throw conflict(CANNOT_INVITE);
+      }
+      await tx.invitation.updateMany({
+        where: { tenantId, role: 'OWNER', acceptedAt: null, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      const invitation = await tx.invitation.create({
+        data: {
+          tenantId,
+          email,
+          role: 'OWNER',
+          siteIds: [],
+          tokenHash,
+          invitedById: actor.userId,
+          expiresAt,
+        },
+      });
+      await writeAudit(tx, {
+        ...auditAs(actor, {
+          action: 'tenant.owner-invitation',
+          entityType: 'Tenant',
+          entityId: tenantId,
+          data: { ownerEmail: email, invitationId: invitation.id },
+        }),
+        tenantId,
+      });
+      return { invitationId: invitation.id, tenantName: tenant.name, email };
+    });
+    await this.deliver(result.tenantName, result.email, token, expiresAt);
+    return { invitationId: result.invitationId };
+  }
+
+  /** The invitation stays pending when the e-mail fails, so the PLATFORM user can retry. */
+  private async deliver(
+    tenantName: string,
+    to: string,
+    token: string,
+    expiresAt: Date,
+  ): Promise<void> {
     try {
       await this.mailer.sendInvitation({
-        to: input.ownerEmail,
-        tenantName: input.name,
+        to,
+        tenantName,
         role: 'OWNER',
         link: invitationLink(this.config.webUrl, token),
         expiresAt,
       });
     } catch (error) {
-      await db.invitation.update({
-        where: { id: tenant.invitationId },
-        data: { revokedAt: new Date() },
-      });
       this.logger.error(
         `owner invitation e-mail failed: ${error instanceof Error ? error.message : 'unknown'}`,
       );
-      throw new Error('Tenant created but the invitation e-mail could not be sent', {
-        cause: error,
-      });
+      throw mailNotSent();
     }
-    return toSummary(tenant.created);
   }
 
   async setStatus(actor: Actor, id: string, status: TenantStatus): Promise<TenantSummary> {

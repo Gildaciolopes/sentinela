@@ -41,7 +41,10 @@ export class MailerService {
     this.transport = nodemailer.createTransport({
       host: config.smtpHost,
       port: config.smtpPort,
-      secure: false,
+      secure: config.smtpSecure,
+      ...(config.smtpUser && config.smtpPassword
+        ? { auth: { user: config.smtpUser, pass: config.smtpPassword } }
+        : {}),
     });
   }
 

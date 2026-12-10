@@ -24,6 +24,9 @@ describe('loadConfig', () => {
       smtpPort: 1025,
       mailFrom: 'Sentinela <no-reply@sentinela.local>',
       signInRateLimit: 10,
+      invitePublicRateLimit: 10,
+      production: false,
+      smtpSecure: false,
     });
   });
 
@@ -56,5 +59,42 @@ describe('loadConfig', () => {
     const attempt = () => loadConfig({ ...valid, DATABASE_URL: 'not a url, secret-token' });
     expect(attempt).toThrow(/DATABASE_URL/);
     expect(attempt).not.toThrow(/secret-token/);
+  });
+
+  describe('production hardening', () => {
+    const prod = {
+      ...valid,
+      NODE_ENV: 'production',
+      WEB_URL: 'https://app.example.test',
+      BETTER_AUTH_SECRET: 'x7Qm2pLw9Zr4Tn8Vb3Kc6Yd1Hs5Jf0Ga',
+    };
+
+    it('accepts a real secret and an https WEB_URL', () => {
+      expect(loadConfig(prod).production).toBe(true);
+    });
+
+    it.each([
+      'dev-only-secret-0123456789abcdef-0123456789',
+      'my-insecure-secret-0123456789abcdef0123',
+    ])('rejects the placeholder secret %s without echoing it', (secret) => {
+      const attempt = () => loadConfig({ ...prod, BETTER_AUTH_SECRET: secret });
+      expect(attempt).toThrow(/BETTER_AUTH_SECRET/);
+      expect(attempt).not.toThrow(new RegExp(secret));
+    });
+
+    it('requires https', () => {
+      expect(() => loadConfig({ ...prod, WEB_URL: 'http://app.example.test' })).toThrow(/WEB_URL/);
+    });
+
+    it('does not apply outside production', () => {
+      const secret = 'dev-only-insecure-0123456789abcdef-0123';
+      expect(loadConfig({ ...valid, BETTER_AUTH_SECRET: secret }).production).toBe(false);
+    });
+  });
+
+  it('reads optional SMTP credentials and TLS flag', () => {
+    const c = loadConfig({ ...valid, SMTP_USER: 'u', SMTP_PASSWORD: 'p', SMTP_SECURE: 'true' });
+    expect(c).toMatchObject({ smtpUser: 'u', smtpPassword: 'p', smtpSecure: true });
+    expect(loadConfig(valid).smtpUser).toBeUndefined();
   });
 });

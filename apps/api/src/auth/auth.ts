@@ -8,6 +8,8 @@ export interface AuthConfig {
   readonly betterAuthSecret: string;
   /** Sign-in attempts per client per minute. */
   readonly signInRateLimit?: number;
+  /** NODE_ENV=production: cookies are always Secure. */
+  readonly production?: boolean;
 }
 
 /**
@@ -19,7 +21,7 @@ export interface AuthConfig {
  * tenant is known (sign-in), and its tables are not tenant-scoped.
  */
 export function createAuth(db: PrismaClient, config: AuthConfig) {
-  const secure = config.webUrl.startsWith('https://');
+  const secure = config.webUrl.startsWith('https://') || config.production === true;
   return betterAuth({
     appName: 'Sentinela',
     baseURL: config.webUrl,
@@ -42,6 +44,9 @@ export function createAuth(db: PrismaClient, config: AuthConfig) {
     session: { expiresIn: 60 * 60 * 24 * 7 },
     advanced: {
       useSecureCookies: secure,
+      // Only the web proxy reaches this API and it overwrites x-forwarded-for with a single
+      // client address, so each client gets its own rate-limit bucket.
+      ipAddress: { ipAddressHeaders: ['x-forwarded-for'] },
       defaultCookieAttributes: { httpOnly: true, sameSite: 'lax', secure },
     },
     rateLimit: {

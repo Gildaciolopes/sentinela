@@ -65,7 +65,13 @@ Requirements: Docker with Compose v2, Node 24 (see `.nvmrc`) and pnpm (`corepack
 cp .env.example .env   # local development defaults only
 make install           # workspace dependencies
 make up                # build and start the stack, wait until healthy
+make seed              # development tenants and users (never in production)
 ```
+
+The seed creates two tenants: *Panificadora Fresh* (three bakeries; `owner@fresh.example`,
+`admin.centro@fresh.example`, `admin.fabrica@fresh.example`) and *Sorveteria Polar*
+(`owner@polar.example`), plus a platform operator (`platform@sentinela.example`). All sign in at
+http://localhost:3000/login with the development password `sentinela-dev-password`.
 
 | Service | URL |
 |---|---|

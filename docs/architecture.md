@@ -129,8 +129,25 @@ Enforcement, in layers (all implemented in `apps/api`):
 for a new tenant's first owner) invites an e-mail address; the API stores only the SHA-256 of a
 32-byte random token, sends a link valid for 7 days by SMTP, and the invitee sets a name and a
 password (12 characters or more). The token works once; accepting creates the user, its Better Auth
-credential and the site assignments in one transaction. An e-mail that already has an account or a
-pending invitation is rejected with `409`.
+credential and the site assignments in one transaction. The token is validated before the password
+is hashed. An address that already has an account, or a pending invitation from the same tenant, is
+rejected with a generic `409` ("This address cannot be invited") that never says which. A pending
+invitation from another tenant does not block: the first to accept wins and the other one is revoked
+at accept with `409`. Trade-off: one account per e-mail address is a product rule, so the boolean
+"this address is taken" leaks to any inviting owner; it is accepted and rate-limited (30 invites per
+user and 10 public lookups or accepts per client address per minute).
+A failed e-mail keeps the invitation pending (`502`, "use resend"): an owner re-sends with
+`POST /api/invitations/:id/resend`, PLATFORM with `POST /api/platform/tenants/:id/owner-invitation`.
+
+**Network trust.** Only the web app is public. The API port is never published outside the host
+(Compose binds it to `127.0.0.1` for development only) and the API trusts `x-forwarded-for`,
+`x-forwarded-host` and `Origin` from the web proxy alone. The proxy drops every client-supplied
+address header (`x-forwarded-for`, `x-real-ip`, `forwarded`, `x-client-ip`, `cf-connecting-ip`,
+`true-client-ip`) and sends one `x-forwarded-for` with the last hop it saw, so rate limits are per
+client and cannot be dodged by spoofing. Production therefore runs the web app behind a reverse
+proxy that sets `x-forwarded-for` itself. State-changing requests need an `Origin` equal to
+`WEB_URL` on both the web proxy and the API (login CSRF), request bodies are capped at 1 MiB, and
+production refuses to start with a development secret or an `http` `WEB_URL`.
 
 Devices authenticate to Mosquitto with per-device credentials and ACLs limited to their own topics;
 the server maps device → site → tenant, so a device can never publish into another tenant's data.

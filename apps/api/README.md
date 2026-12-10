@@ -27,7 +27,7 @@ Routes, status codes and the permission matrix are listed in `docs/architecture.
 (Multitenancy and permissions); request and response bodies are zod schemas in
 `packages/schemas` (`src/accounts.ts`, `src/permissions.ts`) and are validated on the way in and
 out. Errors always look like `{ "statusCode": 404, "code": "NOT_FOUND", "message": "..." }`
-(`UNAUTHENTICATED`, `FORBIDDEN`, `TENANT_INACTIVE`, `NOT_FOUND`, `CONFLICT`, `VALIDATION`).
+(`UNAUTHENTICATED`, `FORBIDDEN`, `TENANT_INACTIVE`, `NOT_FOUND`, `CONFLICT`, `VALIDATION`, `RATE_LIMITED`).
 
 | Module          | Routes                                                                              |
 | --------------- | ----------------------------------------------------------------------------------- |
@@ -35,9 +35,9 @@ out. Errors always look like `{ "statusCode": 404, "code": "NOT_FOUND", "message
 | `me`            | `GET /api/me`                                                                       |
 | `sites`         | `GET/POST /api/sites`, `GET/PATCH/DELETE /api/sites/:id`                            |
 | `users`         | `GET /api/users`, `PATCH /api/users/:id`                                            |
-| `invitations`   | `GET/POST /api/invitations`, `DELETE /api/invitations/:id`, public `lookup`, `accept` |
+| `invitations`   | `GET/POST /api/invitations`, `POST /api/invitations/:id/resend` (OWNER, pending only, new token and expiry), `DELETE /api/invitations/:id`, public `lookup`, `accept` |
 | `employees`     | `GET/POST /api/employees`, `PATCH/DELETE /api/employees/:id`                        |
-| `platform`      | `GET/POST /api/platform/tenants`, `PATCH /api/platform/tenants/:id` (PLATFORM only) |
+| `platform`      | `GET/POST /api/platform/tenants`, `PATCH /api/platform/tenants/:id`, `POST /api/platform/tenants/:id/owner-invitation` (create or re-send; 409 once an OWNER exists) (PLATFORM only) |
 | `policy`        | `PolicyService`: `scope*()` filters and `assert*()` checks                          |
 | `db`            | `PrismaService` (scoped) and `SystemPrismaService` (unscoped), `checkTenantScope`   |
 | `notifications` | SMTP mailer (invitation e-mail, pt-BR with an English line)                         |
