@@ -1,0 +1,47 @@
+{
+  "id": "01-anomaly-vibration",
+  "task": "diagnosis",
+  "site": {
+    "name": "Padaria Centro",
+    "timezone": "America/Sao_Paulo"
+  },
+  "fixtureCase": "anomaly-bearing",
+  "device": {
+    "name": "Freezer 2",
+    "probeCount": 1,
+    "hasDoor": true,
+    "fwVersion": "0.9.0",
+    "limits": [
+      {
+        "probe": 0,
+        "highC": -15,
+        "lowC": -25
+      }
+    ],
+    "daily": {
+      "to": "2026-12-10",
+      "days": 30,
+      "probes": [
+        {
+          "base": -19.5,
+          "swing": 1.2
+        }
+      ],
+      "spikes": [],
+      "driftPerDay": 0.0
+    },
+    "alarms": []
+  },
+  "trigger": {
+    "code": "ANOMALY",
+    "channel": 1,
+    "openedAt": "2026-12-10T14:20:00Z",
+    "peakValue": 7.4,
+    "threshold": 4.0
+  },
+  "expect": {
+    "urgency": ["medium", "high"],
+    "mentionsAny": ["Freezer 2", "compressor", "vibra"],
+    "causeCategories": ["fan_or_bearing", "refrigerant_or_compressor", "unknown"]
+  }
+}

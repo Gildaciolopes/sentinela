@@ -91,6 +91,11 @@ describe('mail budget rules', () => {
     expect(order).toEqual(['OPEN', 'CLOSE', 'REMINDER', 'DIGEST']);
   });
 
+  it('the weekly AI report is as optional as a digest', () => {
+    expect(MAIL_PRIORITY.WEEKLY).toBe(MAIL_PRIORITY.DIGEST);
+    expect(dailyLimitFor('WEEKLY', 450)).toBe(405);
+  });
+
   it('the day key is the UTC date', () => {
     expect(utcDay(new Date('2026-12-10T23:59:59-03:00'))).toBe('2026-12-11');
   });

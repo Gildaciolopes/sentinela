@@ -1,0 +1,148 @@
+import { z } from 'zod';
+import type { AiClient, AiRequest, AiResult, AiTask, AiTokenUsage } from '../src/ai/client.js';
+import type { AiStore, DiagnosisRecord, SiteRef } from '../src/ai/jobs.js';
+import type { UsageRecord, UsageStore } from '../src/ai/runner.js';
+import type { DeviceCtx, DiagnosisTrigger, SiteCtx, WeeklyCtx } from '../src/ai/context.js';
+import type { QuestionOutput, WeeklyReportOutput } from '@sentinela/schemas';
+
+export const usage = (over: Partial<AiTokenUsage> = {}): AiTokenUsage => ({
+  inputTokens: 1000,
+  outputTokens: 500,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  ...over,
+});
+
+/** A scripted client: counts tokens from a function, answers from a queue of results or errors. */
+export class ScriptedClient implements AiClient {
+  readonly mode = 'live' as const;
+  readonly model = 'claude-opus-5-5';
+  readonly calls: { task: AiTask; request: AiRequest<unknown> }[] = [];
+  readonly counted: AiRequest<unknown>[] = [];
+  results: (AiResult<unknown> | Error)[] = [];
+  tokens: (r: AiRequest<unknown>) => number = () => 1000;
+
+  countTokens(request: AiRequest<unknown>): Promise<number> {
+    this.counted.push(request);
+    return Promise.resolve(this.tokens(request));
+  }
+
+  parseStructured<T>(task: AiTask, request: AiRequest<T>): Promise<AiResult<T>> {
+    this.calls.push({ task, request: request as AiRequest<unknown> });
+    const next = this.results.shift();
+    if (!next) throw new Error('no scripted result');
+    if (next instanceof Error) return Promise.reject(next);
+    return Promise.resolve(next as AiResult<T>);
+  }
+}
+
+export const okResult = <T>(output: T, over: Partial<AiResult<T>> = {}): AiResult<T> => ({
+  output,
+  usage: usage(),
+  model: 'claude-opus-5-5',
+  stopReason: 'end_turn',
+  ...over,
+});
+
+export class MemoryUsage implements UsageStore {
+  rows: UsageRecord[] = [];
+  spend = 0;
+  monthSpendUsd(tenantId: string): Promise<number> {
+    return Promise.resolve(
+      this.spend +
+        this.rows.filter((r) => r.tenantId === tenantId).reduce((s, r) => s + r.costUsd, 0),
+    );
+  }
+  record(row: UsageRecord): Promise<void> {
+    this.rows.push(row);
+    return Promise.resolve();
+  }
+}
+
+export const SITE: SiteCtx = { name: 'Padaria Centro', timezone: 'America/Sao_Paulo' };
+export const DEVICE: DeviceCtx = {
+  name: 'Freezer 2',
+  probeCount: 1,
+  hasDoor: true,
+  fwVersion: '0.9.0',
+  limits: [{ probe: 0, highC: -15, lowC: -25 }],
+  daily: [{ day: '2026-12-09', probe: 0, minC: -20, avgC: -19, maxC: -18, readings: 1440 }],
+  events: [],
+  alarms: [],
+};
+export const TRIGGER: DiagnosisTrigger = {
+  code: 'ANOMALY',
+  channel: 1,
+  openedAt: new Date('2026-12-10T14:00:00Z'),
+  peakValue: 7,
+  threshold: 4,
+};
+
+export class MemoryAiStore implements AiStore {
+  diagnoses = new Map<string, DiagnosisRecord>();
+  reports = new Map<string, WeeklyReportOutput>();
+  questions = new Map<string, { id: string; deviceId: string; question: string; status: string }>();
+  finished: { id: string; status: string; answer: QuestionOutput | null; reason: string | null }[] =
+    [];
+  trigger: DiagnosisTrigger = TRIGGER;
+  sites: SiteRef[] = [];
+  devices: DeviceCtx[] = [DEVICE];
+  contextLoaded = 0;
+
+  diagnosisContext(tenantId: string, alarmId: string) {
+    void tenantId;
+    void alarmId;
+    this.contextLoaded += 1;
+    return Promise.resolve({ trigger: this.trigger, site: SITE, device: DEVICE });
+  }
+  saveDiagnosis(tenantId: string, alarmId: string, record: DiagnosisRecord): Promise<boolean> {
+    const key = `${tenantId}/${alarmId}`;
+    if (this.diagnoses.has(key)) return Promise.resolve(false);
+    this.diagnoses.set(key, record);
+    return Promise.resolve(true);
+  }
+  allSites(): Promise<SiteRef[]> {
+    return Promise.resolve(this.sites);
+  }
+  weeklyReportExists(tenantId: string, siteId: string, weekStart: string): Promise<boolean> {
+    return Promise.resolve(this.reports.has(`${tenantId}/${siteId}/${weekStart}`));
+  }
+  weeklyContext(tenantId: string, siteId: string, weekStart: string): Promise<WeeklyCtx | null> {
+    void tenantId;
+    void siteId;
+    return Promise.resolve({ site: SITE, weekStart, weekEnd: '2026-12-08', devices: this.devices });
+  }
+  saveWeeklyReport(
+    tenantId: string,
+    siteId: string,
+    weekStart: string,
+    output: WeeklyReportOutput,
+  ): Promise<string | null> {
+    const key = `${tenantId}/${siteId}/${weekStart}`;
+    if (this.reports.has(key)) return Promise.resolve(null);
+    this.reports.set(key, output);
+    return Promise.resolve(`report-${key}`);
+  }
+  question(tenantId: string, id: string) {
+    void tenantId;
+    return Promise.resolve(this.questions.get(id) ?? null);
+  }
+  questionContext() {
+    return Promise.resolve({ site: SITE, device: DEVICE });
+  }
+  finishQuestion(
+    tenantId: string,
+    id: string,
+    status: 'answered' | 'failed' | 'budget_exceeded',
+    answer: QuestionOutput | null,
+    reason: string | null,
+  ): Promise<void> {
+    void tenantId;
+    this.finished.push({ id, status, answer, reason });
+    const q = this.questions.get(id);
+    if (q) q.status = status;
+    return Promise.resolve();
+  }
+}
+
+export const AnyOut = z.object({}).passthrough();

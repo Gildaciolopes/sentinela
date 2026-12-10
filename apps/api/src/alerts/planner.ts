@@ -29,7 +29,7 @@ export interface NewNotification {
   recipientKind: Recipient['kind'];
   recipientId: string;
   email: string;
-  kind: Exclude<MailKind, 'DIGEST'>;
+  kind: Exclude<MailKind, 'DIGEST' | 'WEEKLY'>;
   sequence: number;
 }
 

@@ -1,0 +1,83 @@
+import type { z } from 'zod';
+
+/** What every model call goes through. The real client and the fixture client implement it. */
+export type AiTask = 'diagnosis' | 'weekly_report' | 'question';
+
+export type AiMode = 'live' | 'fixture' | 'off';
+
+export type AiEffort = 'low' | 'medium' | 'high';
+
+/** Effort per task (FR-001). Thinking is always on for the model; only its depth is steered. */
+export const TASK_EFFORT: Readonly<Record<AiTask, AiEffort>> = {
+  diagnosis: 'medium',
+  weekly_report: 'medium',
+  question: 'low',
+};
+
+/** Input-token budgets per task (the count_tokens check shrinks the context to fit). */
+export const TASK_INPUT_BUDGET: Readonly<Record<AiTask, number>> = {
+  diagnosis: 6000,
+  weekly_report: 12_000,
+  question: 6000,
+};
+
+export const MAX_OUTPUT_TOKENS = 16_000;
+
+export interface AiTokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+
+export interface AiRequest<T> {
+  /** The stable instructions (cache_control goes here). Never contains dates, ids or device data. */
+  system: string;
+  /** Everything volatile: device data, timestamps, the question. */
+  user: string;
+  schema: z.ZodType<T>;
+  /** Small deterministic description of the context; the fixture client keys on it. */
+  contextSummary: string;
+}
+
+export type AiStopReason = 'end_turn' | 'max_tokens' | 'refusal' | 'other';
+
+export interface AiResult<T> {
+  /** null when the response could not be parsed or the model refused / was cut off. */
+  output: T | null;
+  usage: AiTokenUsage;
+  model: string;
+  stopReason: AiStopReason;
+  /** True when a fixture client answered with its generic fallback for an unknown context. */
+  fixtureFallback?: boolean;
+}
+
+export interface AiClient {
+  readonly mode: AiMode;
+  readonly model: string;
+  /** Input tokens the request would use (count_tokens). */
+  countTokens(request: AiRequest<unknown>): Promise<number>;
+  parseStructured<T>(task: AiTask, request: AiRequest<T>): Promise<AiResult<T>>;
+}
+
+/** A failure worth retrying with backoff (rate limit, connection, 5xx). */
+export class AiRetryableError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'AiRetryableError';
+  }
+}
+
+/** A failure retrying cannot fix (bad request, authentication, parse problems). */
+export class AiFatalError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = 'AiFatalError';
+  }
+}

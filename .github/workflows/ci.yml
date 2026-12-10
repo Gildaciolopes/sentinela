@@ -91,6 +91,8 @@ jobs:
           # Many alarms open at once in the suite; do not let the mail rate limit delay them.
           MAIL_RATE_PER_MINUTE: '600'
           ENABLE_MQTT_OBSERVER: '1'
+          # The AI worker replays hand-authored/recorded fixtures: CI never calls the API.
+          AI_MODE: fixture
       - name: Seed development tenants
         run: make seed
       - run: make sim-build

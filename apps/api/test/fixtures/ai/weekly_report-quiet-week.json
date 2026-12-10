@@ -1,0 +1,38 @@
+{
+  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones.",
+  "recorded": false,
+  "task": "weekly_report",
+  "case": "quiet-week",
+  "contextSummary": "weekly;devices=1",
+  "model": "claude-opus-5-5",
+  "usage": {
+    "inputTokens": 5200,
+    "outputTokens": 3100,
+    "cacheReadTokens": 2900,
+    "cacheWriteTokens": 0
+  },
+  "response": {
+    "summary": "Semana tranquila no local: o equipamento ficou dentro da faixa na maior parte do tempo, com um alarme curto que se normalizou sozinho.",
+    "highlights": [
+      "Temperatura estável durante a semana",
+      "Nenhum alarme ficou aberto sem resolução"
+    ],
+    "risks": [
+      {
+        "equipment": "Equipamento principal",
+        "risk": "Um alarme de porta aberta na semana sugere checar a vedação.",
+        "urgency": "low"
+      }
+    ],
+    "actions": [
+      "Conferir a borracha de vedação da porta",
+      "Manter o condensador limpo antes do verão"
+    ],
+    "equipment": [
+      {
+        "name": "Equipamento principal",
+        "line": "Dentro da faixa, 1 alarme curto de porta"
+      }
+    ]
+  }
+}

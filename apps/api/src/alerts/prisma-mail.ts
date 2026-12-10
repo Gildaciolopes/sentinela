@@ -1,5 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { ACK_TOKEN_TTL_HOURS, type AlarmCode } from '@sentinela/schemas';
+import {
+  ACK_TOKEN_TTL_HOURS,
+  WeeklyReportOutputSchema,
+  type AlarmCode,
+  type DiagnosisOutput,
+} from '@sentinela/schemas';
+import { buildWeeklyMail } from '../ai/weekly-template.js';
 import { CONFIG, type WorkerConfig } from '../config.js';
 import { PrismaService } from '../db/prisma.service.js';
 import { generateToken } from '../invitations/invitation-token.js';
@@ -56,6 +62,7 @@ export class PrismaMessageLoader implements MessageLoader {
     now: Date,
   ): Promise<{ content: MailContent } | { skip: string }> {
     if (n.kind === 'DIGEST') return this.loadDigest(n);
+    if (n.kind === 'WEEKLY') return this.loadWeekly(n);
     if (!n.alarmId) return { skip: 'no-alarm' };
     const { tenantId } = n;
 
@@ -105,6 +112,9 @@ export class PrismaMessageLoader implements MessageLoader {
       link = ackUrl(this.config.webUrl, token);
     }
 
+    // Only a stored, successful diagnosis; a missing one never delays the e-mail.
+    const diagnosis = n.kind === 'CLOSE' ? await this.diagnosisOf(tenantId, alarm.id) : null;
+
     const input: AlarmMailInput = {
       kind: n.kind,
       sequence: n.sequence,
@@ -124,8 +134,57 @@ export class PrismaMessageLoader implements MessageLoader {
       ackUrl: link,
       ack:
         alarm.ackedAt && alarm.ackedByName ? { name: alarm.ackedByName, at: alarm.ackedAt } : null,
+      diagnosis,
     };
     return { content: buildAlarmMail(input) };
+  }
+
+  private async diagnosisOf(tenantId: string, alarmId: string): Promise<DiagnosisOutput | null> {
+    const d = await this.prisma.client.aiDiagnosis.findFirst({
+      where: { tenantId, alarmId, status: 'ok' },
+    });
+    if (!d || !d.causeCategory || !d.likelyCause || !d.urgency || !d.recommendedAction) return null;
+    if (d.confidence === null) return null;
+    return {
+      causeCategory: d.causeCategory as DiagnosisOutput['causeCategory'],
+      likelyCause: d.likelyCause,
+      urgency: d.urgency as DiagnosisOutput['urgency'],
+      recommendedAction: d.recommendedAction,
+      confidence: d.confidence,
+      evidence: d.evidence,
+    };
+  }
+
+  private async loadWeekly(
+    n: NotificationRecord,
+  ): Promise<{ content: MailContent } | { skip: string }> {
+    const { tenantId } = n;
+    if (!n.weeklyReportId) return { skip: 'no-report' };
+    const report = await this.prisma.client.weeklyReport.findFirst({
+      where: { id: n.weeklyReportId, tenantId },
+      include: { site: { select: { name: true } } },
+    });
+    if (!report) return { skip: 'report-gone' };
+    const who = await recipientAtSite(
+      this.prisma,
+      tenantId,
+      report.siteId,
+      n.recipientKind,
+      n.recipientId,
+    );
+    if (!who) return { skip: 'not-recipient' };
+    const parsed = WeeklyReportOutputSchema.safeParse(report);
+    if (!parsed.success) return { skip: 'bad-report' };
+    return {
+      content: buildWeeklyMail({
+        recipientName: who.name,
+        siteId: report.siteId,
+        siteName: report.site.name,
+        weekStart: report.weekStart.toISOString().slice(0, 10),
+        webUrl: this.config.webUrl,
+        report: parsed.data,
+      }),
+    };
   }
 
   private async loadDigest(

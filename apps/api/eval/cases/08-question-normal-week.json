@@ -1,0 +1,40 @@
+{
+  "id": "08-question-normal-week",
+  "task": "question",
+  "site": {
+    "name": "Padaria Centro",
+    "timezone": "America/Sao_Paulo"
+  },
+  "fixtureCase": "normal-this-week",
+  "device": {
+    "name": "Câmara fria",
+    "probeCount": 1,
+    "hasDoor": true,
+    "fwVersion": "0.9.0",
+    "limits": [
+      {
+        "probe": 0,
+        "highC": 5,
+        "lowC": 0
+      }
+    ],
+    "daily": {
+      "to": "2026-12-10",
+      "days": 7,
+      "probes": [
+        {
+          "base": 3.0,
+          "swing": 0.7
+        }
+      ],
+      "spikes": [],
+      "driftPerDay": 0.0
+    },
+    "alarms": []
+  },
+  "question": "A temperatura está normal esta semana?",
+  "now": "2026-12-10T12:00:00Z",
+  "expect": {
+    "urgency": ["low", "medium", "high", "critical"]
+  }
+}

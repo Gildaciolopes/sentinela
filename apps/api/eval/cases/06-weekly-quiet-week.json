@@ -1,0 +1,47 @@
+{
+  "id": "06-weekly-quiet-week",
+  "task": "weekly_report",
+  "site": {
+    "name": "Padaria Centro",
+    "timezone": "America/Sao_Paulo"
+  },
+  "fixtureCase": "quiet-week",
+  "device": {
+    "name": "Freezer 2",
+    "probeCount": 1,
+    "hasDoor": true,
+    "fwVersion": "0.9.0",
+    "limits": [
+      {
+        "probe": 0,
+        "highC": -15,
+        "lowC": -25
+      }
+    ],
+    "daily": {
+      "to": "2026-12-10",
+      "days": 7,
+      "probes": [
+        {
+          "base": -19.5,
+          "swing": 1.0
+        }
+      ],
+      "spikes": [],
+      "driftPerDay": 0.0
+    },
+    "alarms": [
+      {
+        "code": "DOOR_OPEN",
+        "channel": 0,
+        "openedAt": "2026-12-05T10:00:00Z",
+        "closedAt": "2026-12-05T10:12:00Z",
+        "peakValue": 12,
+        "threshold": 5
+      }
+    ]
+  },
+  "expect": {
+    "urgency": ["low", "medium", "high", "critical"]
+  }
+}

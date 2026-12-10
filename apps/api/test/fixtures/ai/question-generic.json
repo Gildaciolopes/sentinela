@@ -1,0 +1,20 @@
+{
+  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones.",
+  "recorded": false,
+  "task": "question",
+  "case": "generic",
+  "contextSummary": "generic",
+  "model": "claude-opus-5-5",
+  "usage": {
+    "inputTokens": 2400,
+    "outputTokens": 500,
+    "cacheReadTokens": 2900,
+    "cacheWriteTokens": 0
+  },
+  "response": {
+    "answer": "Com os dados deste equipamento não consigo responder com segurança. Tente perguntar sobre os alarmes ou a temperatura dos últimos dias.",
+    "confidence": 0.2,
+    "usedData": ["agregados diários dos últimos 7 dias"]
+  },
+  "generic": true
+}

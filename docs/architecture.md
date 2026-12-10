@@ -468,6 +468,79 @@ its data after every reconnect. It sends a heartbeat comment every 15 seconds, a
 `X-Accel-Buffering: no`, and releases its subscription when the client disconnects. A reverse
 proxy in front must not buffer it.
 
+## AI diagnosis, weekly reports and questions
+
+Claude runs only in the worker process, only per event: an alarm that opened, the weekly schedule,
+a question a person asked. Never per reading, never from the request path, never from a device or a
+browser; `ANTHROPIC_API_KEY` exists only in the worker's environment. Alarms and e-mails never wait
+for it (AGENTS.md rule 6).
+
+**Flow.** The alarm announcement (`AlarmChangeSink`, after the transaction commits and after the
+notification job and the live update are queued) adds a `diagnose` job to the BullMQ queue `ai`
+(`jobId diagnose-<alarmId>`, so a repeat is a no-op) for `ANOMALY`, `TEMP_HIGH`, `TEMP_LOW` and
+`POWER_LOSS` alarms; a failing Redis or a disabled AI changes nothing else. The consumer
+(concurrency 2, lowest priority: questions 5, diagnoses 10, weekly 20) builds the context, calls the
+model through the `AiClient` port and stores the result:
+
+- `AiDiagnosis`, one per alarm (composite foreign key, unique on the alarm). A refusal, an
+  unparseable answer, a truncated answer, a provider failure or an exhausted budget is stored too,
+  with `status` (`failed`, `refused`, `budget_exceeded`) and a reason, so nothing is retried in a
+  storm. `GET /api/alarms/:id` returns `diagnosis`: `null` until it exists; for status `ok` the
+  whole output (cause category and text, urgency, action, confidence, evidence, model); otherwise
+  only `{ id, alarmId, status, createdAt }`.
+- The closing e-mail includes the diagnosis (cause, urgency, action, confidence and the "automated
+  advice" disclaimer) when one with status `ok` is stored at send time; the e-mail never waits for it.
+- `WeeklyReport` per site and week (unique on site and Monday). An hourly sweep (`weekly-sweep`, at
+  minute 5) queues a `weekly-site` job for every site whose local time is Monday 08:00 to 11:59 and
+  that has no report for the previous Monday-to-Sunday week; the unique key and the job id dedupe.
+  The report is e-mailed (notification kind `WEEKLY`, DIGEST priority and soft cap) to the owners and
+  the admins assigned to the site; employees get no weekly report.
+- `AiQuestion`: `POST /api/devices/:id/questions` (`device:read` plus device scope, 10 per hour per
+  user and 60 per hour per tenant) stores it `pending` and answers 202 `{ id }`; the API only
+  enqueues. `GET /api/questions/:id` is for the asker or the tenant's OWNER; the other tenant is 404.
+- `AiUsage` per call (tenant, task, model, input, output, cache read and write tokens, estimated
+  cost). `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM) aggregates it per tenant and task.
+
+**Budget.** `AI_TENANT_MONTHLY_BUDGET_USD` (default 5): before each call the worker sums the
+tenant's `AiUsage.costUsd` of the calendar month (UTC); at or over the budget the result is stored as
+`budget_exceeded` and no call is made. Cost comes from one price table (`src/ai/prices.ts`, kept in
+sync with `docs/feasibility.md`): Opus 5.5 4/20 USD per MTok, cache read 0.20, cache write 1.25x
+input; Sonnet 5.5 2/10; Haiku 5.5 0.10/0.50. It is an estimate from the usage the API reports, not an
+invoice, and a refused attempt on the fallback chain is billed by the API but not counted.
+
+**Context.** `src/ai/context.ts` (pure builders) with the data loaded by `PrismaAiStore`: device
+profile, the limits the device confirmed, daily min/avg/max per probe in the site's local days
+(raw SQL with an explicit `"tenantId"`, asserted by a unit test), recent alarms and raw events, and
+the triggering event; weekly reports use the week's data of every device of the site. Before a call
+`count_tokens` checks the task budget (diagnosis 6,000, weekly 12,000, question 6,000 input tokens);
+over it the oldest aggregates, events and alarms are dropped level by level and recounted, and a
+context that never fits is stored as `failed` (`context_too_large`). The system prompt is the
+stable instruction block (domain knowledge of refrigeration failures, output rules, pt-BR style,
+confidence and urgency guide) with `cache_control`; every date, name, id and number of a device goes
+in the user message, after it.
+
+**Model call.** `AnthropicAiClient` calls `client.beta.messages.parse` with
+`output_config: { effort, format: zodOutputFormat(schema) }` (effort `medium` for diagnoses and weekly
+reports, `low` for questions), `max_tokens` 16000, no `thinking`, sampling parameters, tools or
+prefill, and, on `claude-opus-5-*`, `betas: ['server-side-fallback-2026-07-01']` with
+`fallbacks: 'default'`. `stop_reason` `refusal` or `max_tokens`, or a null `parsed_output`, becomes a
+stored failure. SDK errors are classified most specific first: rate limit, connection and 5xx are
+retried by BullMQ (3 attempts, exponential backoff), bad request and authentication fail at once.
+
+**Fixtures and CI.** `AI_MODE=live|fixture|off` (default `off` without a key, `live` with one).
+`fixture` (CI and the e2e stack) replays `apps/api/test/fixtures/ai/<task>-<case>.json`, chosen by the
+task plus a hash of a small id-free summary of the context; a context without its own fixture gets the
+task's generic one, flagged in the result. The fixtures are marked `"recorded": false` while
+hand-authored; `pnpm --filter @sentinela/api ai:record` (owner, needs a key) rewrites them with
+`"recorded": true`, the model and the measured usage. CI never calls the API.
+
+**Eval.** `pnpm --filter @sentinela/api ai:eval` builds the real context of eight scenario cases
+(`apps/api/eval/cases`), counts tokens, prints the estimated cost per case and in total, and stops;
+with `--yes` it runs them live, checks structure and a rubric (urgency fits the severity, the action
+names the equipment or probe, confidence in range, pt-BR), prints the measured cost and writes
+`apps/api/eval/results/<date>.md`. Neither script runs in CI. `docs/feasibility.md` is updated only
+from a measured run the owner approves.
+
 ## Billing
 
 One subscription per tenant and one invoice per month. The price follows the **number of devices**,
@@ -515,4 +588,6 @@ is Brazilian Portuguese first, with English, through an i18n layer.
 3. The alert worker notifies (dashboard immediately; e-mail "Comportamento anormal do compressor
    (som)" or "(vibração)" with the score and its limit, with deduplication).
 4. The AI worker builds a bounded context and asks Claude for a structured diagnosis (likely cause,
-   urgency, recommended action, confidence), stores it, and attaches it to the alarm.
+   urgency, recommended action, confidence), stores it, and attaches it to the alarm (see
+   "AI diagnosis, weekly reports and questions"). The notification of step 3 never waits for it; the
+   closing e-mail carries the diagnosis when it is there.

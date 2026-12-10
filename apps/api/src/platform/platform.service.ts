@@ -1,7 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { CreateTenant, TenantStatus, TenantSummary } from '@sentinela/schemas';
+import type { AiUsageReport, CreateTenant, TenantStatus, TenantSummary } from '@sentinela/schemas';
 import type { Actor } from '../auth/actor.js';
 import { auditAs, writeAudit } from '../audit/audit.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { conflict, mailNotSent, notFound, validation } from '../common/api-error.js';
 import { CONFIG, type Config } from '../config.js';
 import { SystemPrismaService } from '../db/system-prisma.service.js';
@@ -13,6 +14,26 @@ import {
   invitationLink,
 } from '../invitations/invitation-token.js';
 import { MailerService } from '../notifications/mailer.service.js';
+
+/** Cross-tenant by design (PLATFORM): one row per tenant and task. */
+export function aiUsageSql(from: Date, to: Date): Prisma.Sql {
+  return Prisma.sql`
+    SELECT u."tenantId" AS "tenantId",
+           t."name" AS "tenantName",
+           u."task" AS "task",
+           count(*)::int AS "calls",
+           sum(u."inputTokens")::float8 AS "inputTokens",
+           sum(u."outputTokens")::float8 AS "outputTokens",
+           sum(u."cacheReadTokens")::float8 AS "cacheReadTokens",
+           sum(u."cacheWriteTokens")::float8 AS "cacheWriteTokens",
+           sum(u."costUsd")::float8 AS "estimatedCostUsd"
+    FROM "AiUsage" u
+    JOIN "Tenant" t ON t."id" = u."tenantId"
+    WHERE u."createdAt" >= ${from.toISOString()}::timestamp
+      AND u."createdAt" < ${to.toISOString()}::timestamp
+    GROUP BY u."tenantId", t."name", u."task"
+    ORDER BY t."name", u."task"`;
+}
 
 interface TenantRow {
   id: string;
@@ -66,6 +87,40 @@ export class PlatformService {
       }),
     );
     return tenants.map(toSummary);
+  }
+
+  /**
+   * AI usage per tenant and task for one calendar month (UTC): calls, tokens and the estimated
+   * cost from the price table. Aggregates only; no content of any diagnosis or question.
+   */
+  async aiUsage(actor: Actor, month: string): Promise<AiUsageReport> {
+    const db = this.system.client;
+    const [y, m] = month.split('-').map(Number) as [number, number];
+    const from = new Date(Date.UTC(y, m - 1, 1));
+    const to = new Date(Date.UTC(y, m, 1));
+    const rows = await db.$queryRaw<
+      {
+        tenantId: string;
+        tenantName: string;
+        task: AiUsageReport['rows'][number]['task'];
+        calls: number;
+        inputTokens: number;
+        outputTokens: number;
+        cacheReadTokens: number;
+        cacheWriteTokens: number;
+        estimatedCostUsd: number;
+      }[]
+    >(aiUsageSql(from, to));
+    await writeAudit(
+      db,
+      auditAs(actor, {
+        action: 'ai.usage.read',
+        entityType: 'Tenant',
+        entityId: '*',
+        data: { month },
+      }),
+    );
+    return { rows: rows.map((r) => ({ ...r, month })) };
   }
 
   async create(actor: Actor, input: CreateTenant): Promise<TenantSummary> {

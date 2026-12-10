@@ -13,9 +13,12 @@
     "test": "prisma generate && vitest run",
     "migrate:dev": "prisma migrate dev",
     "seed": "node dist/seed.js",
-    "report:golden": "tsx scripts/report-golden.ts"
+    "report:golden": "tsx scripts/report-golden.ts",
+    "ai:record": "tsx scripts/ai-record.ts",
+    "ai:eval": "tsx scripts/ai-eval.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",

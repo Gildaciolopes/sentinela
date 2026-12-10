@@ -39,6 +39,24 @@ export const DiagnosisSchema = DiagnosisOutputSchema.extend({
 });
 export type Diagnosis = z.infer<typeof DiagnosisSchema>;
 
+export const AI_STATUSES = ['ok', 'failed', 'refused', 'budget_exceeded'] as const;
+export const AiStatusSchema = z.enum(AI_STATUSES);
+
+/**
+ * The diagnosis as the alarm detail returns it (null while none exists yet): the full output for
+ * status ok, only the identity and the status otherwise.
+ */
+export const DiagnosisViewSchema = z.discriminatedUnion('status', [
+  DiagnosisSchema.extend({ status: z.literal('ok') }),
+  z.object({
+    id: z.string(),
+    alarmId: z.string(),
+    status: z.enum(['failed', 'refused', 'budget_exceeded']),
+    createdAt: z.iso.datetime(),
+  }),
+]);
+export type DiagnosisView = z.infer<typeof DiagnosisViewSchema>;
+
 export const WeeklyReportOutputSchema = z.object({
   summary: z.string().min(1).max(1200),
   highlights: z.array(z.string().max(300)).max(8),
@@ -113,3 +131,4 @@ export const AiUsageRowSchema = z.object({
   estimatedCostUsd: z.number(),
 });
 export const AiUsageReportSchema = z.object({ rows: z.array(AiUsageRowSchema) });
+export type AiUsageReport = z.infer<typeof AiUsageReportSchema>;

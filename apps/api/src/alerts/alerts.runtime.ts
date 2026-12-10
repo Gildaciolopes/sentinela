@@ -6,6 +6,7 @@ import {
   type OnModuleDestroy,
 } from '@nestjs/common';
 import { Queue, Worker } from 'bullmq';
+import { AiQueueProducer } from '../ai/queue.js';
 import { redisConnection } from '../common/redis-connection.js';
 import { CONFIG, type WorkerConfig } from '../config.js';
 import { MailerService } from '../notifications/mailer.service.js';
@@ -70,11 +71,14 @@ export class MailQueue implements MailQueuePort, OnModuleDestroy {
 export class AlarmChangeSink implements OnModuleDestroy {
   private readonly logger = new Logger('AlarmEvents');
   private readonly queue: Queue;
+  private readonly aiEnabled: boolean;
 
   constructor(
     @Inject(CONFIG) config: WorkerConfig,
     @Inject(AlarmBus) private readonly bus: AlarmBus,
+    @Inject(AiQueueProducer) private readonly ai: AiQueueProducer,
   ) {
+    this.aiEnabled = config.aiMode !== 'off';
     this.queue = new Queue(EVENTS, { connection: redisConnection(config.redisUrl) });
     this.queue.on('error', (e) => this.logger.error(`queue error: ${e.message}`));
   }
@@ -95,6 +99,15 @@ export class AlarmChangeSink implements OnModuleDestroy {
       );
     }
     await this.bus.publish(tenantId, { type, alarmId });
+    // The diagnosis is asked for after everything the people need was queued, in its own
+    // low-priority queue; whatever happens here never touches the alarm or its notifications.
+    if (type === 'opened' && this.aiEnabled) {
+      await this.ai.enqueueDiagnose({ tenantId, alarmId }).catch((error: unknown) => {
+        this.logger.warn(
+          `could not queue the diagnosis of alarm ${alarmId}: ${error instanceof Error ? error.message : 'error'}`,
+        );
+      });
+    }
   }
 
   async onModuleDestroy(): Promise<void> {

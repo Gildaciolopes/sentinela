@@ -186,6 +186,9 @@ describe('checkTenantScope: other cases', () => {
     expect([...TENANT_MODELS].sort()).toEqual(
       [
         'AckToken',
+        'AiDiagnosis',
+        'AiQuestion',
+        'AiUsage',
         'Alarm',
         'AlarmEvent',
         'AuditLog',
@@ -200,6 +203,7 @@ describe('checkTenantScope: other cases', () => {
         'Site',
         'SiteAssignment',
         'User',
+        'WeeklyReport',
       ].sort(),
     );
     for (const model of TENANT_MODELS) bad(model, 'findMany', {});

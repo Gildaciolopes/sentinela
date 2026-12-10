@@ -53,6 +53,7 @@ model Site {
   readings      Reading[]
   alarmEvents   AlarmEvent[]
   alarms        Alarm[]
+  weeklyReports WeeklyReport[]
 
   @@unique([tenantId, id])
   @@index([tenantId])
@@ -80,6 +81,7 @@ model User {
   invitations   Invitation[]
   ackedAlarms   Alarm[]
   configsEdited DeviceConfig[]
+  aiQuestions   AiQuestion[]
 
   @@index([tenantId])
   @@map("user")
@@ -288,6 +290,7 @@ model Device {
   alarms        Alarm[]
   config        DeviceConfig?
   configHistory DeviceConfigHistory[]
+  aiQuestions   AiQuestion[]
 
   @@unique([tenantId, id])
   @@index([tenantId, siteId])
@@ -361,6 +364,8 @@ enum NotificationKind {
   REMINDER
   CLOSE
   DIGEST
+  /// The weekly AI report of one site (F9); `weeklyReportId` says which.
+  WEEKLY
 }
 
 enum NotificationStatus {
@@ -402,6 +407,7 @@ model Alarm {
   ackedByEmployee Employee?      @relation(fields: [tenantId, ackedByEmployeeId], references: [tenantId, id], onDelete: Restrict)
   ackTokens       AckToken[]
   notifications   Notification[]
+  diagnosis       AiDiagnosis?
 
   @@unique([tenantId, id])
   @@index([tenantId, state, openedAt])
@@ -436,27 +442,31 @@ model AckToken {
 /// The notification log and the dedupe: one row per (alarm, recipient, kind, sequence); digests per
 /// (recipient, date). The unique constraints make a re-processed event a no-op.
 model Notification {
-  id            String             @id @default(cuid())
-  tenantId      String
-  alarmId       String?
-  recipientKind RecipientKind
-  recipientId   String
-  email         String
-  kind          NotificationKind
+  id             String             @id @default(cuid())
+  tenantId       String
+  alarmId        String?
+  /// Set for WEEKLY only.
+  weeklyReportId String?
+  recipientKind  RecipientKind
+  recipientId    String
+  email          String
+  kind           NotificationKind
   /// 0 for OPEN, 1..REMINDER_MAX for REMINDER, 0 for CLOSE and DIGEST.
-  sequence      Int                @default(0)
+  sequence       Int                @default(0)
   /// The local day a DIGEST summarises (stored as a date).
-  digestDate    DateTime?          @db.Date
-  status        NotificationStatus @default(QUEUED)
-  reason        String?
-  createdAt     DateTime           @default(now())
-  sentAt        DateTime?
+  digestDate     DateTime?          @db.Date
+  status         NotificationStatus @default(QUEUED)
+  reason         String?
+  createdAt      DateTime           @default(now())
+  sentAt         DateTime?
 
-  alarm     Alarm?     @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
-  ackTokens AckToken[]
+  alarm        Alarm?        @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
+  weeklyReport WeeklyReport? @relation(fields: [tenantId, weeklyReportId], references: [tenantId, id], onDelete: Cascade)
+  ackTokens    AckToken[]
 
   @@unique([alarmId, recipientKind, recipientId, kind, sequence])
   @@unique([recipientKind, recipientId, kind, digestDate])
+  @@unique([weeklyReportId, recipientKind, recipientId])
   @@index([tenantId])
   @@index([status, createdAt])
 }
@@ -550,4 +560,104 @@ model Lead {
 
   @@index([kind, createdAt])
   @@index([ipHash, createdAt])
+}
+
+// --- AI diagnosis, weekly reports, questions and usage (F9) -------------------------------------
+
+enum AiStatus {
+  ok
+  failed
+  refused
+  budget_exceeded
+}
+
+enum AiQuestionStatus {
+  pending
+  answered
+  failed
+  budget_exceeded
+}
+
+/// What Claude said about one alarm (1:1 with Alarm). A failed, refused or over-budget attempt is
+/// stored too (status + failureReason, output fields null) so it is never retried in a storm.
+model AiDiagnosis {
+  id                String   @id @default(cuid())
+  tenantId          String
+  alarmId           String
+  status            AiStatus
+  failureReason     String?
+  causeCategory     String?
+  likelyCause       String?
+  urgency           String?
+  recommendedAction String?
+  confidence        Float?
+  evidence          String[]
+  model             String
+  createdAt         DateTime @default(now())
+
+  alarm Alarm @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([alarmId])
+  @@unique([tenantId, alarmId])
+  @@index([tenantId])
+}
+
+/// The AI weekly report of one site: one row per (site, Monday of the reported week).
+model WeeklyReport {
+  id         String   @id @default(cuid())
+  tenantId   String
+  siteId     String
+  /// Monday of the reported week, in the site's time zone.
+  weekStart  DateTime @db.Date
+  summary    String
+  highlights Json
+  risks      Json
+  actions    Json
+  equipment  Json
+  model      String
+  createdAt  DateTime @default(now())
+
+  site          Site           @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Cascade)
+  notifications Notification[]
+
+  @@unique([siteId, weekStart])
+  @@unique([tenantId, id])
+  @@index([tenantId, siteId, weekStart])
+}
+
+/// A question an owner or admin asked about one device, and the answer.
+model AiQuestion {
+  id            String           @id @default(cuid())
+  tenantId      String
+  deviceId      String
+  userId        String
+  question      String
+  status        AiQuestionStatus @default(pending)
+  failureReason String?
+  answer        Json?
+  createdAt     DateTime         @default(now())
+  answeredAt    DateTime?
+
+  device Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, deviceId, createdAt])
+  @@index([tenantId, userId, createdAt])
+}
+
+/// One model call: tokens and the cost estimate from the price table (src/ai/prices.ts).
+model AiUsage {
+  id               String   @id @default(cuid())
+  tenantId         String
+  task             String
+  model            String
+  inputTokens      Int
+  outputTokens     Int
+  cacheReadTokens  Int
+  cacheWriteTokens Int
+  costUsd          Decimal  @db.Decimal(12, 6)
+  createdAt        DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([createdAt])
 }

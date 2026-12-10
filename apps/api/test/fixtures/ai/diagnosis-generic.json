@@ -1,0 +1,23 @@
+{
+  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones.",
+  "recorded": false,
+  "task": "diagnosis",
+  "case": "generic",
+  "contextSummary": "generic",
+  "model": "claude-opus-5-5",
+  "usage": {
+    "inputTokens": 3000,
+    "outputTokens": 1500,
+    "cacheReadTokens": 2900,
+    "cacheWriteTokens": 0
+  },
+  "response": {
+    "causeCategory": "unknown",
+    "likelyCause": "Os dados disponíveis não bastam para apontar uma causa com segurança.",
+    "urgency": "medium",
+    "recommendedAction": "Verifique o equipamento no local, confira porta, energia e ventilação e acompanhe a temperatura nas próximas horas. Se o alarme persistir, chame um técnico de refrigeração.",
+    "confidence": 0.3,
+    "evidence": ["Poucos dados para este tipo de evento"]
+  },
+  "generic": true
+}

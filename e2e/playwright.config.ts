@@ -72,6 +72,12 @@ export default defineConfig({
       dependencies: ['accounts'],
     },
     {
+      // AI diagnosis and questions with the worker in AI_MODE=fixture (no API calls). Makes its own device.
+      name: 'ai',
+      testMatch: /ai\.spec\.ts/,
+      dependencies: ['ingestion'],
+    },
+    {
       // Stops a dependency on purpose, so it runs after everything else.
       name: 'degraded',
       testMatch: /degraded\.spec\.ts/,
@@ -86,6 +92,7 @@ export default defineConfig({
         'dashboard',
         'remote-config',
         'report',
+        'ai',
       ],
     },
   ],

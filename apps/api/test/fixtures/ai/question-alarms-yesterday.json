@@ -1,0 +1,19 @@
+{
+  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones.",
+  "recorded": false,
+  "task": "question",
+  "case": "alarms-yesterday",
+  "contextSummary": "question=por que o freezer alarmou tanto ontem?",
+  "model": "claude-opus-5-5",
+  "usage": {
+    "inputTokens": 2600,
+    "outputTokens": 1100,
+    "cacheReadTokens": 2900,
+    "cacheWriteTokens": 0
+  },
+  "response": {
+    "answer": "Ontem o equipamento teve vários alarmes de temperatura alta em sequência. O padrão (subidas rápidas que voltam sozinhas) é típico de porta aberta ou mal fechada em horário de movimento. Vale conferir a vedação e evitar deixar a porta aberta durante a reposição.",
+    "confidence": 0.6,
+    "usedData": ["alarmes dos últimos 14 dias", "agregados diários dos últimos 7 dias"]
+  }
+}

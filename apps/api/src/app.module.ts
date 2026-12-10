@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { AiModule } from './ai/ai.module.js';
 import { AlarmsModule } from './alarms/alarms.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { CONFIG, loadConfig } from './config.js';
@@ -40,6 +41,7 @@ class ConfigModule {}
     DevicesModule,
     AlarmsModule,
     ReportsModule,
+    AiModule,
     LeadsModule,
   ],
 })

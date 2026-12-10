@@ -1,0 +1,63 @@
+{
+  "id": "07-question-alarms-yesterday",
+  "task": "question",
+  "site": {
+    "name": "Padaria Centro",
+    "timezone": "America/Sao_Paulo"
+  },
+  "fixtureCase": "alarms-yesterday",
+  "device": {
+    "name": "Freezer 2",
+    "probeCount": 1,
+    "hasDoor": true,
+    "fwVersion": "0.9.0",
+    "limits": [
+      {
+        "probe": 0,
+        "highC": -15,
+        "lowC": -25
+      }
+    ],
+    "daily": {
+      "to": "2026-12-10",
+      "days": 7,
+      "probes": [
+        {
+          "base": -19.0,
+          "swing": 1.2
+        }
+      ],
+      "spikes": [
+        {
+          "back": 0,
+          "probe": 0,
+          "maxC": -12.5
+        }
+      ],
+      "driftPerDay": 0.0
+    },
+    "alarms": [
+      {
+        "code": "TEMP_HIGH",
+        "channel": 0,
+        "openedAt": "2026-12-09T11:00:00Z",
+        "closedAt": "2026-12-09T11:20:00Z",
+        "peakValue": -13.1,
+        "threshold": -15
+      },
+      {
+        "code": "TEMP_HIGH",
+        "channel": 0,
+        "openedAt": "2026-12-09T13:30:00Z",
+        "closedAt": "2026-12-09T13:50:00Z",
+        "peakValue": -12.8,
+        "threshold": -15
+      }
+    ]
+  },
+  "question": "Por que o freezer alarmou tanto ontem?",
+  "now": "2026-12-10T12:00:00Z",
+  "expect": {
+    "urgency": ["low", "medium", "high", "critical"]
+  }
+}

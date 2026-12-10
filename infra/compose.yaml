@@ -150,6 +150,12 @@ services:
       REMINDER_MAX: ${REMINDER_MAX:-3}
       MAIL_RATE_PER_MINUTE: ${MAIL_RATE_PER_MINUTE:-20}
       MAIL_DAILY_CAP: ${MAIL_DAILY_CAP:-450}
+      # AI (F9): the key and the model calls live in this process only, never in the API.
+      # Empty AI_MODE means: live when a key is set, otherwise off. CI and e2e use `fixture`.
+      AI_MODE: ${AI_MODE:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
+      AI_TENANT_MONTHLY_BUDGET_USD: ${AI_TENANT_MONTHLY_BUDGET_USD:-5}
       NODE_ENV: development
     depends_on:
       mailpit:
