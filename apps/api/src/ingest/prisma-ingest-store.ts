@@ -1,8 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AlarmChangeSink } from '../alerts/alerts.runtime.js';
 import type { AlarmEventType } from '../alerts/planner.js';
+import type { ConfigResult } from '@sentinela/schemas';
 import type { AppTx } from '../db/clients.js';
 import { PrismaService } from '../db/prisma.service.js';
+import { writeAudit } from '../audit/audit.js';
+import {
+  MAX_CONFIG_VERSION,
+  nextConfigVersion,
+  resultKind,
+  toNumber,
+} from '../devices/config-logic.js';
 import { AnnounceGate } from './announce-gate.js';
 import { decideClear, decideRaise } from './alarm-state.js';
 import { DeviceDirectory } from './device-directory.js';
@@ -77,6 +85,7 @@ export class PrismaIngestStore implements IngestStore {
       await this.touch(tx, device, now, changes, {
         fwVersion: hello.fwVersion,
         bootId: hello.bootId,
+        configVersion: BigInt(hello.configVersion),
       });
     });
     await this.announce(changes);
@@ -243,6 +252,79 @@ export class PrismaIngestStore implements IngestStore {
     });
   }
 
+  /**
+   * A device answered a CONFIG. The result is kept as the last answer and the resend backoff
+   * restarts. An `applied` for the version the owner wants (the row's current version) also
+   * becomes the applied version, with the values the device now runs. A result for an unknown
+   * device or one without configuration is ignored. `applied` also means the device runs that
+   * version now, so the version a later save must exceed moves with it (HELLO reports it again
+   * after a reboot).
+   *
+   * A `stale` answer for the desired version means the device already runs a newer one (the
+   * server's version fell behind it). The desired version is raised above the version the device
+   * reported, keeping the same values, so the next send is accepted; this is audited as a system
+   * action (`device.config.rebase`). Returns true in that case: the caller must send it again.
+   */
+  async recordConfigResult(
+    device: IngestDevice,
+    version: number,
+    result: ConfigResult,
+    now: Date,
+  ): Promise<boolean> {
+    const { tenantId } = device;
+    return this.prisma.client.$transaction(async (tx) => {
+      const row = await tx.deviceConfig.findFirst({
+        where: { tenantId, deviceId: device.id },
+        select: { id: true, version: true, values: true },
+      });
+      if (!row) return false;
+      const desired = toNumber(row.version);
+      const current = version === desired;
+      await tx.deviceConfig.updateMany({
+        where: { id: row.id, tenantId },
+        data: {
+          lastResultVersion: BigInt(version),
+          lastResult: resultKind(result),
+          lastResultAt: now,
+          sendAttempts: 0,
+          ...(result === 'applied' && current
+            ? { appliedVersion: BigInt(version), appliedAt: now, appliedValues: row.values ?? {} }
+            : {}),
+        },
+      });
+      if (result === 'applied') {
+        await tx.device.updateMany({
+          where: { id: device.id, tenantId, configVersion: { lt: BigInt(version) } },
+          data: { configVersion: BigInt(version) },
+        });
+        return false;
+      }
+      if (result !== 'stale' || !current) return false;
+
+      const dev = await tx.device.findFirst({
+        where: { id: device.id, tenantId },
+        select: { configVersion: true },
+      });
+      const next = nextConfigVersion(desired, dev ? toNumber(dev.configVersion) : 0);
+      if (next > MAX_CONFIG_VERSION) return false;
+      const { count } = await tx.deviceConfig.updateMany({
+        where: { id: row.id, tenantId, version: row.version },
+        data: { version: BigInt(next), lastSentAt: null, sendAttempts: 0 },
+      });
+      if (count === 0) return false;
+      await writeAudit(tx, {
+        tenantId,
+        actorUserId: null,
+        actorRole: null,
+        action: 'device.config.rebase',
+        entityType: 'Device',
+        entityId: device.id,
+        data: { from: desired, to: next, deviceVersion: dev ? toNumber(dev.configVersion) : 0 },
+      });
+      return true;
+    });
+  }
+
   async openSilent(device: IngestDevice, now: Date, cutoff: Date): Promise<'opened' | 'skipped'> {
     const changes: Change[] = [];
     const result = await this.prisma.client.$transaction(async (tx) => {
@@ -312,7 +394,7 @@ export class PrismaIngestStore implements IngestStore {
     device: IngestDevice,
     now: Date,
     changes: Change[],
-    extra: { fwVersion?: string; bootId?: bigint } = {},
+    extra: { fwVersion?: string; bootId?: bigint; configVersion?: bigint } = {},
   ): Promise<void> {
     const { tenantId, siteId } = device;
     await tx.device.update({

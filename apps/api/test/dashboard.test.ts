@@ -254,6 +254,12 @@ interface Fake {
   devices: ReturnType<typeof mkDevice>[];
   alarms: { deviceId: string; code: string; channel?: number; state?: string }[];
   limits: Record<string, number>;
+  configs?: {
+    deviceId: string;
+    appliedVersion: number | null;
+    appliedValues: unknown;
+    device: { configVersion: number };
+  }[];
   buckets: BucketRow[];
   rawCalls: { text: string; values: unknown[] }[];
   limitCalls: { text: string; values: unknown[] }[];
@@ -292,6 +298,12 @@ function build(fake: Fake) {
               (d) => d.id === args.where.id && d.tenantId === args.where.tenantId,
             ) ?? null,
           );
+        },
+      },
+      deviceConfig: {
+        findMany: (args: { where: { tenantId: string } }) => {
+          checkTenantScope('DeviceConfig', 'findMany', args);
+          return Promise.resolve(fake.configs ?? []);
         },
       },
       alarm: {
@@ -473,6 +485,78 @@ describe('GET /devices/:id/series', () => {
     expect(fake.rawCalls[0]!.text).toMatch(/r\."tenantId" = \$\d+/);
   });
 
+  it('applied limits win over alarm thresholds while the device runs that version', async () => {
+    const fake = newFake();
+    const cfg = (highC: number, lowC: number | null) => ({
+      probes: [{ highC, lowC, hysteresisC: 1, raiseDelayS: 60, clearDelayS: 60 }],
+      doorMaxOpenS: 300,
+      powerLossDelayS: 30,
+      faultDelayS: 120,
+      telemetryIntervalS: 60,
+    });
+    fake.configs = [
+      {
+        deviceId: 'd-ok',
+        appliedVersion: 2,
+        appliedValues: cfg(6, -10),
+        device: { configVersion: 2 },
+      },
+    ];
+    const svc = build(fake);
+    const applied = await svc.series(owner, 'd-ok', '6h', T0);
+    expect([applied.highLimitC, applied.lowLimitC]).toEqual([6, -10]);
+    const overview = await svc.overview(owner, T0);
+    const ok = overview.sites[0]!.devices.find((d) => d.id === 'd-ok')!;
+    expect(ok.highLimitC).toBe(6);
+  });
+
+  it('a configuration without a low limit clears the low limit of an old alarm', async () => {
+    const fake = newFake();
+    fake.configs = [
+      {
+        deviceId: 'd-ok',
+        appliedVersion: 1,
+        appliedValues: {
+          probes: [{ highC: 5, lowC: null, hysteresisC: 1, raiseDelayS: 60, clearDelayS: 60 }],
+          doorMaxOpenS: 300,
+          powerLossDelayS: 30,
+          faultDelayS: 120,
+          telemetryIntervalS: 60,
+        },
+        device: { configVersion: 1 },
+      },
+    ];
+    const res = await build(fake).series(owner, 'd-ok', '6h', T0);
+    expect([res.highLimitC, res.lowLimitC]).toEqual([5, null]);
+  });
+
+  it('pending, rejected or lost configurations never set limits: alarm thresholds stay', async () => {
+    const fake = newFake();
+    const applied = {
+      probes: [{ highC: 6, lowC: -10, hysteresisC: 1, raiseDelayS: 60, clearDelayS: 60 }],
+      doorMaxOpenS: 300,
+      powerLossDelayS: 30,
+      faultDelayS: 120,
+      telemetryIntervalS: 60,
+    };
+    // d-ok: the device reports another version than the applied one (rebooted, lost it);
+    // d-alarm: nothing applied yet (the desired values, pending or rejected, are not even read).
+    fake.configs = [
+      { deviceId: 'd-ok', appliedVersion: 2, appliedValues: applied, device: { configVersion: 0 } },
+      {
+        deviceId: 'd-alarm',
+        appliedVersion: null,
+        appliedValues: null,
+        device: { configVersion: 0 },
+      },
+    ];
+    const svc = build(fake);
+    const lost = await svc.series(owner, 'd-ok', '6h', T0);
+    expect([lost.highLimitC, lost.lowLimitC]).toEqual([4.5, -2]); // the alarm thresholds
+    const none = await svc.series(owner, 'd-alarm', '6h', T0);
+    expect([none.highLimitC, none.lowLimitC]).toEqual([null, null]);
+  });
+
   it('limits are null when unknown; 7d has 168 points', async () => {
     const fake = newFake();
     const res = await build(fake).series(owner, 'd-alarm', '7d', T0);
@@ -512,6 +596,7 @@ describe('routes', () => {
       {
         series: () => Promise.resolve({}),
       } as never,
+      {} as never,
     );
     expect(await status(controller.series(owner, 'd', { range: '1y' }))).toBe(422);
   });

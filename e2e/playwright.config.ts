@@ -49,11 +49,27 @@ export default defineConfig({
       dependencies: ['accounts'],
     },
     {
+      // PUT the limits as the owner, the simulator applies them and alarms with the new one.
+      // Needs `make seed` and the sim image.
+      name: 'remote-config',
+      testMatch: /remote-config\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+      dependencies: ['accounts'],
+    },
+    {
       // Stops a dependency on purpose, so it runs after everything else.
       name: 'degraded',
       testMatch: /degraded\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
-      dependencies: ['browser', 'simulator', 'accounts', 'ingestion', 'alerts', 'dashboard'],
+      dependencies: [
+        'browser',
+        'simulator',
+        'accounts',
+        'ingestion',
+        'alerts',
+        'dashboard',
+        'remote-config',
+      ],
     },
   ],
 });

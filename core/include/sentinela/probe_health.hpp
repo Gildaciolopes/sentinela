@@ -23,6 +23,10 @@ class ProbeHealth {
   MaybeTransition on_reading(bool valid, std::uint32_t now_ms) noexcept;
   MaybeTransition poll(std::uint32_t now_ms) noexcept;
 
+  /// Replaces the fault delay. The state is kept (a raised fault stays until a valid reading); a
+  /// running timer restarts from now with the new delay.
+  void set_config(const ProbeHealthConfig& cfg, std::uint32_t now_ms) noexcept;
+
   State state() const noexcept { return state_; }
 
  private:

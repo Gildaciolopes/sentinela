@@ -15,7 +15,9 @@ inline constexpr std::size_t kMaxFrame = kHeaderSize + kMaxPayload + kCrcSize;  
 inline constexpr std::uint8_t kTypeHello = 0x01;
 inline constexpr std::uint8_t kTypeTelemetry = 0x02;
 inline constexpr std::uint8_t kTypeAlarmEvent = 0x03;
+inline constexpr std::uint8_t kTypeConfigResult = 0x05;
 inline constexpr std::uint8_t kTypeAck = 0x80;
+inline constexpr std::uint8_t kTypeConfig = 0x81;
 
 /// A decoded frame. `payload` points into the caller's (or the parser's) buffer.
 struct Frame {

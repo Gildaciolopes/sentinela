@@ -14,21 +14,27 @@ export const MSG_HELLO = 0x01;
 export const MSG_TELEMETRY = 0x02;
 export const MSG_ALARM_EVENT = 0x03;
 export const MSG_ANOMALY_EVENT = 0x04;
+export const MSG_CONFIG_RESULT = 0x05;
 export const MSG_ACK = 0x80;
+export const MSG_CONFIG = 0x81;
 
 export const MESSAGE_TYPE_NAMES: Readonly<Record<number, string>> = {
   [MSG_HELLO]: 'HELLO',
   [MSG_TELEMETRY]: 'TELEMETRY',
   [MSG_ALARM_EVENT]: 'ALARM_EVENT',
   [MSG_ANOMALY_EVENT]: 'ANOMALY_EVENT',
+  [MSG_CONFIG_RESULT]: 'CONFIG_RESULT',
   [MSG_ACK]: 'ACK',
+  [MSG_CONFIG]: 'CONFIG',
 };
 
 export const PAYLOAD_LENGTH = {
   [MSG_HELLO]: 12,
   [MSG_TELEMETRY]: 26,
   [MSG_ALARM_EVENT]: 24,
+  [MSG_CONFIG_RESULT]: 8,
   [MSG_ACK]: 8,
+  [MSG_CONFIG]: 56,
 } as const;
 
 export const ALARM_CODES = {
@@ -261,10 +267,22 @@ export const AckSchema = z.object({
 });
 export type Ack = z.infer<typeof AckSchema>;
 
+export const CONFIG_RESULT_NAMES = ['applied', 'rejected', 'stale'] as const;
+export const ConfigResultSchema = z.enum(CONFIG_RESULT_NAMES);
+export type ConfigResult = z.infer<typeof ConfigResultSchema>;
+
+export const ConfigResultMessageSchema = z.object({
+  type: z.literal('config_result'),
+  configVersion: u32,
+  result: ConfigResultSchema,
+});
+export type ConfigResultMessage = z.infer<typeof ConfigResultMessageSchema>;
+
 export const DeviceMessageSchema = z.discriminatedUnion('type', [
   HelloSchema,
   TelemetrySchema,
   AlarmEventSchema,
+  ConfigResultMessageSchema,
 ]);
 export type DeviceMessage = z.infer<typeof DeviceMessageSchema>;
 
@@ -280,11 +298,18 @@ export function decodeMessage(frame: Frame): DecodeMessageResult {
   // as in the C++ codec; a well-formed ACK is server -> device, not a device message.
   if (expected === undefined) return { ok: false, reason: 'unknown_type' };
   if (payload.length !== expected) return { ok: false, reason: 'bad_length' };
-  if (type === MSG_ACK) return { ok: false, reason: 'unknown_type' };
+  if (type === MSG_ACK || type === MSG_CONFIG) return { ok: false, reason: 'unknown_type' };
   const v = viewOf(payload);
 
   let candidate: unknown;
-  if (type === MSG_HELLO) {
+  if (type === MSG_CONFIG_RESULT) {
+    const resultByte = v.getUint8(4);
+    candidate = {
+      type: 'config_result',
+      configVersion: v.getUint32(0, true),
+      result: CONFIG_RESULT_NAMES[resultByte] ?? 'invalid',
+    };
+  } else if (type === MSG_HELLO) {
     candidate = {
       type: 'hello',
       fwMajor: v.getUint8(0),
@@ -357,6 +382,192 @@ export function encodeAck(ack: { bootId: number; eventId: number }, seq: number)
   return encodeFrame(MSG_ACK, seq, payload);
 }
 
+// ---------------------------------------------------------------- remote configuration
+
+/** Ranges of docs/protocol.md (CONFIG). Temperatures in degrees Celsius, delays in seconds. */
+export const CONFIG_LIMITS = {
+  tempC: { min: -55, max: 125 },
+  hysteresisC: { min: 0.01, max: 20 },
+  raiseDelayS: { min: 1, max: 43200 },
+  clearDelayS: { min: 1, max: 43200 },
+  doorMaxOpenS: { min: 1, max: 7200 },
+  powerLossDelayS: { min: 1, max: 3600 },
+  faultDelayS: { min: 10, max: 3600 },
+  telemetryIntervalS: { min: 5, max: 3600 },
+} as const;
+
+/** What a device runs until it is configured (state-machines.md defaults as used by the core). */
+export const DEFAULT_PROBE_CONFIG = {
+  highC: 8,
+  lowC: null,
+  hysteresisC: 1,
+  raiseDelayS: 900,
+  clearDelayS: 60,
+} as const;
+
+const probeConfigShape = {
+  highC: z.number().finite(),
+  /** null = low limit disabled. */
+  lowC: z.number().finite().nullable(),
+  hysteresisC: z.number().finite(),
+  raiseDelayS: z.number().int(),
+  clearDelayS: z.number().int(),
+};
+const deviceConfigShape = {
+  /** One entry per probe in use (1 to 4). */
+  probes: z.array(z.object(probeConfigShape)).min(1).max(PROBE_SLOTS),
+  doorMaxOpenS: z.number().int(),
+  powerLossDelayS: z.number().int(),
+  faultDelayS: z.number().int(),
+  telemetryIntervalS: z.number().int(),
+};
+/** Plain shape without range checks, to extend; use DeviceConfigSchema to validate. */
+export const DeviceConfigBaseSchema = z.object(deviceConfigShape);
+export type DeviceConfig = z.infer<typeof DeviceConfigBaseSchema>;
+export type ProbeConfig = DeviceConfig['probes'][number];
+
+export interface ConfigIssue {
+  /** Dotted path, e.g. `probes.1.highC` or `doorMaxOpenS`. */
+  path: string;
+  code: 'range' | 'precision' | 'low_vs_high';
+  message: string;
+}
+
+const centi = (c: number): number => Math.round(c * 100);
+const isCenti = (c: number): boolean => Math.abs(c * 100 - Math.round(c * 100)) < 1e-6;
+
+/** Validate a configuration with the protocol's ranges; an empty list means valid. */
+export function validateDeviceConfig(config: DeviceConfig): ConfigIssue[] {
+  const issues: ConfigIssue[] = [];
+  const range = (
+    path: string,
+    value: number,
+    { min, max }: { min: number; max: number },
+    unit: boolean,
+  ): boolean => {
+    if (!Number.isFinite(value) || value < min || value > max) {
+      issues.push({ path, code: 'range', message: `${path} must be between ${min} and ${max}` });
+      return false;
+    }
+    if (unit && !isCenti(value)) {
+      issues.push({ path, code: 'precision', message: `${path} allows at most 2 decimals` });
+      return false;
+    }
+    return true;
+  };
+  config.probes.forEach((p, i) => {
+    const at = (f: string) => `probes.${i}.${f}`;
+    const highOk = range(at('highC'), p.highC, CONFIG_LIMITS.tempC, true);
+    const hystOk = range(at('hysteresisC'), p.hysteresisC, CONFIG_LIMITS.hysteresisC, true);
+    range(at('raiseDelayS'), p.raiseDelayS, CONFIG_LIMITS.raiseDelayS, false);
+    range(at('clearDelayS'), p.clearDelayS, CONFIG_LIMITS.clearDelayS, false);
+    if (p.lowC !== null) {
+      const lowOk = range(at('lowC'), p.lowC, CONFIG_LIMITS.tempC, true);
+      if (lowOk && highOk && hystOk && centi(p.lowC) >= centi(p.highC) - 2 * centi(p.hysteresisC)) {
+        issues.push({
+          path: at('lowC'),
+          code: 'low_vs_high',
+          message: `${at('lowC')} must be below highC minus 2 x hysteresisC`,
+        });
+      }
+    }
+  });
+  range('doorMaxOpenS', config.doorMaxOpenS, CONFIG_LIMITS.doorMaxOpenS, false);
+  range('powerLossDelayS', config.powerLossDelayS, CONFIG_LIMITS.powerLossDelayS, false);
+  range('faultDelayS', config.faultDelayS, CONFIG_LIMITS.faultDelayS, false);
+  range('telemetryIntervalS', config.telemetryIntervalS, CONFIG_LIMITS.telemetryIntervalS, false);
+  return issues;
+}
+
+/** The same validation as a zod schema (use for request bodies). */
+export const DeviceConfigSchema = DeviceConfigBaseSchema.superRefine((config, ctx) => {
+  for (const issue of validateDeviceConfig(config)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: issue.path.split('.').map((s) => (/^\d+$/.test(s) ? Number(s) : s)),
+      message: issue.message,
+    });
+  }
+});
+
+/** The configuration a device runs before it is configured: version 0 in HELLO. */
+export function defaultDeviceConfig(probeCount: number): DeviceConfig {
+  return {
+    probes: Array.from({ length: probeCount }, () => ({ ...DEFAULT_PROBE_CONFIG })),
+    doorMaxOpenS: 300,
+    powerLossDelayS: 30,
+    faultDelayS: 120,
+    telemetryIntervalS: 60,
+  };
+}
+
+export const CONFIG_PAYLOAD_PROBE_SIZE = 11;
+
+/** Server -> device configuration. Unused probe blocks are padded with harmless defaults. */
+export function encodeConfig(
+  config: DeviceConfig & { configVersion: number },
+  seq: number,
+): Uint8Array {
+  const payload = new Uint8Array(PAYLOAD_LENGTH[MSG_CONFIG]);
+  const v = viewOf(payload);
+  v.setUint32(0, config.configVersion >>> 0, true);
+  for (let i = 0; i < PROBE_SLOTS; i++) {
+    const p: ProbeConfig = config.probes[i] ?? { ...DEFAULT_PROBE_CONFIG, highC: 8, lowC: null };
+    const o = 4 + i * CONFIG_PAYLOAD_PROBE_SIZE;
+    v.setUint8(o, p.lowC === null ? 0 : 1);
+    v.setInt16(o + 1, centi(p.highC), true);
+    v.setInt16(o + 3, p.lowC === null ? 0 : centi(p.lowC), true);
+    v.setUint16(o + 5, centi(p.hysteresisC), true);
+    v.setUint16(o + 7, p.raiseDelayS, true);
+    v.setUint16(o + 9, p.clearDelayS, true);
+  }
+  v.setUint16(48, config.doorMaxOpenS, true);
+  v.setUint16(50, config.powerLossDelayS, true);
+  v.setUint16(52, config.faultDelayS, true);
+  v.setUint16(54, config.telemetryIntervalS, true);
+  return encodeFrame(MSG_CONFIG, seq, payload);
+}
+
+export interface DecodedConfig extends DeviceConfig {
+  configVersion: number;
+}
+
+export type DecodeConfigResult =
+  { ok: true; config: DecodedConfig } | { ok: false; reason: 'bad_length' | 'unknown_type' };
+
+/**
+ * Decode a CONFIG frame (server -> device; for tests and tools). Always returns the four probe
+ * blocks; values are not range-checked, use validateDeviceConfig.
+ */
+export function decodeConfig(frame: Frame): DecodeConfigResult {
+  if (frame.type !== MSG_CONFIG) return { ok: false, reason: 'unknown_type' };
+  if (frame.payload.length !== PAYLOAD_LENGTH[MSG_CONFIG])
+    return { ok: false, reason: 'bad_length' };
+  const v = viewOf(frame.payload);
+  const probes: ProbeConfig[] = [];
+  for (let i = 0; i < PROBE_SLOTS; i++) {
+    const o = 4 + i * CONFIG_PAYLOAD_PROBE_SIZE;
+    probes.push({
+      highC: v.getInt16(o + 1, true) / 100,
+      lowC: v.getUint8(o) & 1 ? v.getInt16(o + 3, true) / 100 : null,
+      hysteresisC: v.getUint16(o + 5, true) / 100,
+      raiseDelayS: v.getUint16(o + 7, true),
+      clearDelayS: v.getUint16(o + 9, true),
+    });
+  }
+  return {
+    ok: true,
+    config: {
+      configVersion: v.getUint32(0, true),
+      probes,
+      doorMaxOpenS: v.getUint16(48, true),
+      powerLossDelayS: v.getUint16(50, true),
+      faultDelayS: v.getUint16(52, true),
+      telemetryIntervalS: v.getUint16(54, true),
+    },
+  };
+}
+
 // ---------------------------------------------------------------- formatting
 
 const hex8 = (n: number) => n.toString(16).toUpperCase().padStart(8, '0');
@@ -370,6 +581,10 @@ export function formatFrame(frame: Frame): string {
     if (frame.payload.length !== PAYLOAD_LENGTH[MSG_ACK]) return `${head} bad_length`;
     const v = viewOf(frame.payload);
     return `${head} boot=${hex8(v.getUint32(0, true))} id=${v.getUint32(4, true)}`;
+  }
+  if (frame.type === MSG_CONFIG) {
+    const cfg = decodeConfig(frame);
+    return cfg.ok ? `${head} version=${cfg.config.configVersion}` : `${head} ${cfg.reason}`;
   }
   const decoded = decodeMessage(frame);
   if (!decoded.ok) return `${head} ${decoded.reason}`;
@@ -385,6 +600,8 @@ export function formatFrame(frame: Frame): string {
         `door=${m.door ?? 'none'} power=${m.power} battery=${m.batteryMv}mV ` +
         `temps=[${m.temperaturesC.map(celsius).join(',')}] alarms=[${m.activeAlarms.join(',')}]`
       );
+    case 'config_result':
+      return `${head} version=${m.configVersion} result=${m.result}`;
     case 'alarm_event': {
       const unit = m.code === 'DOOR_OPEN' ? minutes : celsius;
       const values =

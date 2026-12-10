@@ -19,6 +19,12 @@ bool config_valid(const DeviceConfig& cfg) noexcept {
   }
   return true;
 }
+
+bool same_temperature_config(const TemperatureConfig& a, const TemperatureConfig& b) noexcept {
+  return a.high == b.high && a.low_enabled == b.low_enabled && (!a.low_enabled || a.low == b.low) &&
+         a.hysteresis == b.hysteresis && a.raise_delay_ms == b.raise_delay_ms &&
+         a.clear_delay_ms == b.clear_delay_ms;
+}
 }  // namespace
 
 Device::Device(const DeviceConfig& cfg, Transport& transport) noexcept
@@ -244,15 +250,100 @@ bool Device::set_temperature_config(std::uint8_t probe, const TemperatureConfig&
   return true;
 }
 
-void Device::on_frame(const Frame& frame) noexcept {
+void Device::send_config_result(std::uint32_t version, ConfigResultCode result) noexcept {
+  ConfigResult r;
+  r.config_version = version;
+  r.result = static_cast<std::uint8_t>(result);
+  std::array<std::uint8_t, kConfigResultSize> payload{};
+  const std::size_t n = encode(r, payload.data(), payload.size());
+  send_payload(kTypeConfigResult, payload.data(), n);
+}
+
+void Device::on_config(const ConfigMessage& msg, std::uint32_t now_ms) noexcept {
+  if (msg.config_version == 0) {
+    ++stats_.configs_rejected;
+    send_config_result(0, ConfigResultCode::rejected);
+    return;
+  }
+  if (msg.config_version == cfg_.config_version) {
+    // Already in force: answer again without touching the machines.
+    send_config_result(msg.config_version, ConfigResultCode::applied);
+    return;
+  }
+  if (msg.config_version < cfg_.config_version) {
+    ++stats_.configs_stale;
+    send_config_result(msg.config_version, ConfigResultCode::stale);
+    return;
+  }
+  if (validate(msg, cfg_.probe_count) != ConfigError::none) {
+    ++stats_.configs_rejected;
+    send_config_result(msg.config_version, ConfigResultCode::rejected);
+    return;
+  }
+  // Valid and newer: apply atomically (nothing below can fail).
+  for (std::uint8_t i = 0; i < cfg_.probe_count; ++i) {
+    const ConfigProbe& p = msg.probe[i];
+    TemperatureConfig t;
+    t.high = p.high_c;
+    t.low = p.low_c;
+    t.low_enabled = (p.flags & kConfigFlagLowEnabled) != 0;
+    t.hysteresis = static_cast<std::int16_t>(p.hysteresis_c);
+    t.raise_delay_ms = static_cast<std::uint32_t>(p.raise_delay_s) * kMsPerSecond;
+    t.clear_delay_ms = static_cast<std::uint32_t>(p.clear_delay_s) * kMsPerSecond;
+    if (!same_temperature_config(t, cfg_.temp[i])) {
+      set_temperature_config(i, t, now_ms);
+    }
+  }
+  const std::uint32_t fault_ms = static_cast<std::uint32_t>(msg.fault_delay_s) * kMsPerSecond;
+  if (fault_ms != cfg_.fault_delay_ms) {
+    cfg_.fault_delay_ms = fault_ms;
+    ProbeHealthConfig hc;
+    hc.fault_delay_ms = fault_ms;
+    for (auto& h : health_) {
+      h.set_config(hc, now_ms);
+    }
+  }
+  const std::uint32_t door_ms = static_cast<std::uint32_t>(msg.door_max_open_s) * kMsPerSecond;
+  if (door_ms != cfg_.door.max_open_ms) {
+    cfg_.door.max_open_ms = door_ms;
+    emit(door_.set_config(cfg_.door, now_ms), now_ms);
+  }
+  const std::uint32_t power_ms = static_cast<std::uint32_t>(msg.power_loss_delay_s) * kMsPerSecond;
+  if (power_ms != cfg_.power.loss_delay_ms) {
+    cfg_.power.loss_delay_ms = power_ms;
+    emit(power_.set_config(cfg_.power), now_ms);
+  }
+  const std::uint32_t telemetry_ms =
+      static_cast<std::uint32_t>(msg.telemetry_interval_s) * kMsPerSecond;
+  if (telemetry_ms != cfg_.telemetry_interval_ms) {
+    cfg_.telemetry_interval_ms = telemetry_ms;
+    next_telemetry_ms_ = now_ms + telemetry_ms;
+  }
+  cfg_.config_version = msg.config_version;
+  ++stats_.configs_applied;
+  flush(now_ms);  // clear events go out before the result
+  send_config_result(msg.config_version, ConfigResultCode::applied);
+}
+
+void Device::on_frame(const Frame& frame, std::uint32_t now_ms) noexcept {
   ++stats_.rx_frames;
   const DecodeStatus length = check_payload_length(frame);
   if (length == DecodeStatus::bad_length) {
     ++stats_.rx_bad_length;
     return;
   }
-  if (length == DecodeStatus::unknown_type || frame.type != kTypeAck) {
+  if (length == DecodeStatus::unknown_type ||
+      (frame.type != kTypeAck && frame.type != kTypeConfig)) {
     ++stats_.rx_ignored;
+    return;
+  }
+  if (frame.type == kTypeConfig) {
+    ConfigMessage msg;
+    if (decode(frame.payload, frame.len, msg) != DecodeStatus::ok) {
+      ++stats_.rx_bad_length;
+      return;
+    }
+    on_config(msg, now_ms);
     return;
   }
   Ack ack;
@@ -268,9 +359,8 @@ void Device::on_frame(const Frame& frame) noexcept {
   }
 }
 
-void Device::on_bytes(const std::uint8_t* data, std::size_t len,
-                      [[maybe_unused]] std::uint32_t now_ms) noexcept {
-  parser_.feed(data, len, [this](const Frame& frame) noexcept { on_frame(frame); });
+void Device::on_bytes(const std::uint8_t* data, std::size_t len, std::uint32_t now_ms) noexcept {
+  parser_.feed(data, len, [this, now_ms](const Frame& frame) noexcept { on_frame(frame, now_ms); });
   sync_stats();
 }
 

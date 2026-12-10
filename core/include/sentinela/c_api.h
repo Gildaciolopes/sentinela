@@ -72,6 +72,7 @@ typedef struct sentinela_stats {
   uint32_t events_raised, acks_applied, unknown_acks, outbox_overflows, outbox_depth;
   uint32_t rx_frames, rx_ignored, rx_bad_length, rx_discarded_bytes, rx_bad_version,
       rx_oversized, rx_bad_crc;
+  uint32_t configs_applied, configs_rejected, configs_stale;
 } sentinela_stats;
 
 void sentinela_config_defaults(sentinela_config* cfg);
@@ -93,6 +94,9 @@ sentinela_status sentinela_device_poll(sentinela_device* dev, uint32_t now_ms);
 sentinela_status sentinela_device_on_bytes(sentinela_device* dev, const uint8_t* data, size_t len,
                                            uint32_t now_ms);
 sentinela_status sentinela_device_get_stats(const sentinela_device* dev, sentinela_stats* out);
+/* Version of the configuration in force (0 = the one given at create). NULL device -> 0.
+ * Remote CONFIG frames fed to on_bytes are applied by the device itself. */
+uint32_t sentinela_device_config_version(const sentinela_device* dev);
 
 #ifdef __cplusplus
 }

@@ -27,6 +27,13 @@ MaybeTransition ProbeHealth::on_reading(bool valid, std::uint32_t now_ms) noexce
   return std::nullopt;
 }
 
+void ProbeHealth::set_config(const ProbeHealthConfig& cfg, std::uint32_t now_ms) noexcept {
+  cfg_ = cfg;
+  if (started_) {
+    deadline_ = now_ms + cfg_.fault_delay_ms;
+  }
+}
+
 MaybeTransition ProbeHealth::poll(std::uint32_t now_ms) noexcept {
   if (!started_) {
     started_ = true;

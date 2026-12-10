@@ -100,6 +100,18 @@ public site will live in this one app (route groups); today it holds the foundat
     `device-page`, `device-reading`, `probe-list`, `range-tab-6h|24h|7d`, `series-chart`,
     `device-alarms`, `alarms-page`, `alarms-tab-active|history`, `alarms-filter-site|code`,
     `alarms-list`, `owl` (`data-mood`, `data-size`), `nav-alarms-count`.
+- **Limits panel** (F5 part 2, `components/config-panel.tsx`, logic in `src/lib/device-config.ts`)
+  on the device page: a read-only summary for users without `threshold:configure`, a form for
+  those with it (per probe: high, optional low with an enable box, hysteresis, raise and clear
+  delays; door and power-loss delays when the device has a door sensor / always). Client
+  validation runs `validateDeviceConfig` from `@sentinela/schemas`, the same code as the API, with
+  one message per field. Save sends `PUT /api/devices/:id/config`; a state chip shows Aplicado
+  (state-ok), Pendente (state-warning, "aguardando o dispositivo", polls the config every 5 s),
+  Rejeitado with the version (state-alarm) or Padrão (never configured). Test ids: `config-panel`,
+  `config-state` (`data-state`, `data-version`), `config-form`, `config-high-<probe>`,
+  `config-low-<probe>`, `config-low-enabled-<probe>`, `config-hyst-<probe>`,
+  `config-raise-<probe>`, `config-clear-<probe>`, `config-door`, `config-power`, `config-save`,
+  `config-error`, `config-summary` (`<probe>` is the 0-based probe index).
 - **`/api/*` proxy** (`src/app/api/[...path]/route.ts`, logic in `src/lib/api-proxy.ts`): forwards
   every method to `API_INTERNAL_URL/api/*` with query, body, cookie and content type, sends
   `Origin` as `WEB_URL` (so Better Auth sees the public origin) and returns status, body and all

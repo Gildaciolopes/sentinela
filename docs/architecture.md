@@ -229,6 +229,54 @@ closes it. Server-generated events use boot id 0 and a per-device sequence.
 the site, like every other link). They are read through the policy service by their site: another
 tenant's device or alarm is `404`, one in a site outside an ADMIN's assignments is `403`.
 
+## Remote threshold configuration
+
+An owner (or an ADMIN of the device's site) changes a device's alarm limits from the dashboard; the
+device applies them and confirms. The alarm decision stays on the device: it keeps running with the
+configuration it has until a valid new one arrives, so a lost message or a down server never
+disarms anything. Wire format: `CONFIG` / `CONFIG_RESULT` in [protocol.md](protocol.md).
+
+```
+PUT /api/devices/:id/config (threshold:configure, device in scope)
+  -> validate (same ranges as the device) -> DeviceConfig.version = max(desired, reported) + 1, audit
+  -> BullMQ job `device-config`
+worker: job -> CONFIG frame on sentinela/v1/d/<id>/down (QoS 1), lastSentAt
+device: validates, applies atomically (machines reset, a raised alarm is cleared first), answers
+        CONFIG_RESULT(version, applied | rejected | stale) on .../up
+worker: stores the answer; applied for the desired version -> appliedVersion + appliedValues
+```
+
+- `DeviceConfig` is tenant-owned, one row per device: the desired `values` (the `DeviceConfig` of
+  `packages/schemas`) and `version`, who changed it, the applied version and values, the last
+  result and the last send. `Device.configVersion` keeps the version the device reported in its
+  last `HELLO` (or confirmed), so a new version is always above what the device runs.
+- Versions are `u32` on the wire, so `Device.configVersion` and the `DeviceConfig` version columns
+  are `BIGINT`; the server never goes above 4294967295 (a `PUT` beyond it is `409`, "version space
+  exhausted").
+- State shown in the dashboard: `none` (never configured, factory defaults), `pending` (desired
+  version not confirmed, or the device reports another version than the applied one in its `HELLO`,
+  e.g. after a reboot that lost it), `applied` (confirmed and still reported), `rejected` (the
+  device refused the desired version).
+- Delivery: a `send` job right after the change; a repeatable sweep every 30 s resends to every
+  online device that does not run its desired version: not confirmed, or `Device.configVersion`
+  (from `HELLO`) differs from the desired one, unless the device rejected that very version. A
+  `HELLO` with another `config_version` also queues a send (skipped while the device is offline,
+  the sweep then recovers it). Backoff for a device that never answers: 30 s, 60 s, 120 s ...
+  capped at 10 min between sends, reset by any `CONFIG_RESULT` or a new `PUT`.
+- `stale` for the desired version means the device already runs a newer version than the server
+  knew: the server raises the desired version to `max(desired, version the device reported) + 1`
+  with the same values, audits it as a system action (`device.config.rebase`) and sends it at once,
+  so the dashboard never stays pending for that reason.
+- Overview, charts and near-limit risk use probe 1 limits from the applied configuration, but only
+  while the device still reports that applied version; desired values that are pending or rejected
+  are never used. Otherwise (never configured, or the configuration was lost) they fall back to the
+  thresholds of its latest TEMP_HIGH / TEMP_LOW alarm.
+- `PUT` takes an optional `expectedVersion` (the desired version the form was loaded with); when it
+  differs from the current one the save is `409` (someone else saved meanwhile), as is the second of
+  two concurrent first saves.
+- Every change is audited (`device.config.update`); every route is tenant-scoped (other tenant
+  404, site outside an ADMIN's scope 403).
+
 ## Alerts
 
 ```mermaid

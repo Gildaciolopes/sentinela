@@ -58,6 +58,9 @@ struct DeviceStats {
   std::uint32_t rx_bad_version = 0;
   std::uint32_t rx_oversized = 0;
   std::uint32_t rx_bad_crc = 0;
+  std::uint32_t configs_applied = 0;   // CONFIGs applied (a repeat of the version in force is not counted)
+  std::uint32_t configs_rejected = 0;  // CONFIGs refused as invalid
+  std::uint32_t configs_stale = 0;     // CONFIGs older than the version in force
 };
 
 /// The device role: alarm machines, telemetry timer and the reliable alarm outbox. No I/O, no
@@ -74,7 +77,7 @@ class Device {
   void on_readings(const Readings& readings, std::uint32_t now_ms) noexcept;
   /// Timers, telemetry and event retries.
   void poll(std::uint32_t now_ms) noexcept;
-  /// Inbound bytes from the server (ACK frames).
+  /// Inbound bytes from the server (ACK and CONFIG frames).
   void on_bytes(const std::uint8_t* data, std::size_t len, std::uint32_t now_ms) noexcept;
 
   /// Replaces a probe's limits. An invalid config is rejected (false). A raised alarm of that
@@ -89,6 +92,8 @@ class Device {
   bool config_ok() const noexcept { return config_ok_; }
   std::uint8_t active_alarms() const noexcept;
   std::uint32_t boot_id() const noexcept { return cfg_.boot_id; }
+  /// Version of the configuration in force (0 = the one handed to the constructor).
+  std::uint32_t config_version() const noexcept { return cfg_.config_version; }
 
  private:
   void emit(const MaybeTransition& transition, std::uint32_t now_ms) noexcept;
@@ -98,7 +103,9 @@ class Device {
   bool send_payload(std::uint8_t type, const std::uint8_t* payload, std::size_t len) noexcept;
   std::uint32_t epoch_at(std::uint32_t now_ms) const noexcept;
   void note_epoch(std::uint32_t epoch_s, std::uint32_t now_ms) noexcept;
-  void on_frame(const Frame& frame) noexcept;
+  void on_frame(const Frame& frame, std::uint32_t now_ms) noexcept;
+  void on_config(const ConfigMessage& msg, std::uint32_t now_ms) noexcept;
+  void send_config_result(std::uint32_t version, ConfigResultCode result) noexcept;
   void sync_stats() noexcept;
 
   DeviceConfig cfg_;

@@ -20,7 +20,12 @@ class PowerAlarm {
   MaybeTransition on_input(bool on_battery, std::uint32_t now_ms) noexcept;
   MaybeTransition poll(std::uint32_t now_ms) noexcept;
 
+  /// Replaces the delay and restarts from MAINS; if POWER_LOSS was raised, its clear is returned
+  /// first. The next battery input starts the timer again.
+  MaybeTransition set_config(const PowerConfig& cfg) noexcept;
+
   State state() const noexcept { return state_; }
+  const PowerConfig& config() const noexcept { return cfg_; }
 
  private:
   MaybeTransition check_timer(std::uint32_t now_ms) noexcept;

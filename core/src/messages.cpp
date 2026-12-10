@@ -59,6 +59,79 @@ const char* alarm_code_name(std::uint8_t code) noexcept {
   }
 }
 
+const char* config_error_name(ConfigError e) noexcept {
+  switch (e) {
+    case ConfigError::none:
+      return "none";
+    case ConfigError::bad_version:
+      return "bad_version";
+    case ConfigError::bad_flags:
+      return "bad_flags";
+    case ConfigError::high_range:
+      return "high_range";
+    case ConfigError::hysteresis_range:
+      return "hysteresis_range";
+    case ConfigError::raise_delay_range:
+      return "raise_delay_range";
+    case ConfigError::clear_delay_range:
+      return "clear_delay_range";
+    case ConfigError::low_inconsistent:
+      return "low_inconsistent";
+    case ConfigError::door_range:
+      return "door_range";
+    case ConfigError::power_range:
+      return "power_range";
+    case ConfigError::fault_range:
+      return "fault_range";
+    case ConfigError::telemetry_range:
+      return "telemetry_range";
+  }
+  return "unknown";
+}
+
+ConfigError validate(const ConfigMessage& m, std::size_t probe_count) noexcept {
+  if (m.config_version == 0) {
+    return ConfigError::bad_version;
+  }
+  const std::size_t n = probe_count < kMaxProbes ? probe_count : kMaxProbes;
+  for (std::size_t i = 0; i < n; ++i) {
+    const ConfigProbe& p = m.probe[i];
+    if ((p.flags & ~kConfigFlagLowEnabled) != 0) {
+      return ConfigError::bad_flags;
+    }
+    if (p.high_c < -5500 || p.high_c > 12500) {
+      return ConfigError::high_range;
+    }
+    if (p.hysteresis_c < 1 || p.hysteresis_c > 2000) {
+      return ConfigError::hysteresis_range;
+    }
+    if (p.raise_delay_s < 1 || p.raise_delay_s > 43200) {
+      return ConfigError::raise_delay_range;
+    }
+    if (p.clear_delay_s < 1 || p.clear_delay_s > 43200) {
+      return ConfigError::clear_delay_range;
+    }
+    if ((p.flags & kConfigFlagLowEnabled) != 0 &&
+        static_cast<std::int32_t>(p.low_c) >=
+            static_cast<std::int32_t>(p.high_c) - 2 * static_cast<std::int32_t>(p.hysteresis_c)) {
+      return ConfigError::low_inconsistent;
+    }
+  }
+  if (m.door_max_open_s < 1 || m.door_max_open_s > 7200) {
+    return ConfigError::door_range;
+  }
+  if (m.power_loss_delay_s < 1 || m.power_loss_delay_s > 3600) {
+    return ConfigError::power_range;
+  }
+  if (m.fault_delay_s < 10 || m.fault_delay_s > 3600) {
+    return ConfigError::fault_range;
+  }
+  if (m.telemetry_interval_s < 5 || m.telemetry_interval_s > 3600) {
+    return ConfigError::telemetry_range;
+  }
+  return ConfigError::none;
+}
+
 std::size_t encode(const Hello& m, std::uint8_t* out, std::size_t cap) noexcept {
   if (out == nullptr || cap < kHelloSize) {
     return 0;
@@ -114,6 +187,40 @@ std::size_t encode(const Ack& m, std::uint8_t* out, std::size_t cap) noexcept {
   put32(out, 0, m.boot_id);
   put32(out, 4, m.event_id);
   return kAckSize;
+}
+
+std::size_t encode(const ConfigMessage& m, std::uint8_t* out, std::size_t cap) noexcept {
+  if (out == nullptr || cap < kConfigSize) {
+    return 0;
+  }
+  put32(out, 0, m.config_version);
+  for (std::size_t i = 0; i < kMaxProbes; ++i) {
+    const std::size_t o = 4 + kConfigProbeSize * i;
+    const ConfigProbe& p = m.probe[i];
+    put8(out, o, p.flags);
+    puti16(out, o + 1, p.high_c);
+    puti16(out, o + 3, p.low_c);
+    put16(out, o + 5, p.hysteresis_c);
+    put16(out, o + 7, p.raise_delay_s);
+    put16(out, o + 9, p.clear_delay_s);
+  }
+  put16(out, 48, m.door_max_open_s);
+  put16(out, 50, m.power_loss_delay_s);
+  put16(out, 52, m.fault_delay_s);
+  put16(out, 54, m.telemetry_interval_s);
+  return kConfigSize;
+}
+
+std::size_t encode(const ConfigResult& m, std::uint8_t* out, std::size_t cap) noexcept {
+  if (out == nullptr || cap < kConfigResultSize) {
+    return 0;
+  }
+  put32(out, 0, m.config_version);
+  put8(out, 4, m.result);
+  put8(out, 5, m.reserved[0]);
+  put8(out, 6, m.reserved[1]);
+  put8(out, 7, m.reserved[2]);
+  return kConfigResultSize;
 }
 
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, Hello& out) noexcept {
@@ -173,6 +280,40 @@ DecodeStatus decode(const std::uint8_t* p, std::size_t len, Ack& out) noexcept {
   return DecodeStatus::ok;
 }
 
+DecodeStatus decode(const std::uint8_t* p, std::size_t len, ConfigMessage& out) noexcept {
+  if (p == nullptr || len != kConfigSize) {
+    return DecodeStatus::bad_length;
+  }
+  out.config_version = get32(p, 0);
+  for (std::size_t i = 0; i < kMaxProbes; ++i) {
+    const std::size_t o = 4 + kConfigProbeSize * i;
+    ConfigProbe& q = out.probe[i];
+    q.flags = get8(p, o);
+    q.high_c = geti16(p, o + 1);
+    q.low_c = geti16(p, o + 3);
+    q.hysteresis_c = get16(p, o + 5);
+    q.raise_delay_s = get16(p, o + 7);
+    q.clear_delay_s = get16(p, o + 9);
+  }
+  out.door_max_open_s = get16(p, 48);
+  out.power_loss_delay_s = get16(p, 50);
+  out.fault_delay_s = get16(p, 52);
+  out.telemetry_interval_s = get16(p, 54);
+  return DecodeStatus::ok;
+}
+
+DecodeStatus decode(const std::uint8_t* p, std::size_t len, ConfigResult& out) noexcept {
+  if (p == nullptr || len != kConfigResultSize) {
+    return DecodeStatus::bad_length;
+  }
+  out.config_version = get32(p, 0);
+  out.result = get8(p, 4);
+  out.reserved[0] = get8(p, 5);
+  out.reserved[1] = get8(p, 6);
+  out.reserved[2] = get8(p, 7);
+  return DecodeStatus::ok;
+}
+
 DecodeStatus check_payload_length(const Frame& frame) noexcept {
   std::size_t want = 0;
   switch (frame.type) {
@@ -187,6 +328,12 @@ DecodeStatus check_payload_length(const Frame& frame) noexcept {
       break;
     case kTypeAck:
       want = kAckSize;
+      break;
+    case kTypeConfig:
+      want = kConfigSize;
+      break;
+    case kTypeConfigResult:
+      want = kConfigResultSize;
       break;
     default:
       return DecodeStatus::unknown_type;

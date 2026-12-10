@@ -11,8 +11,11 @@ import { SweepDirectory } from '../alerts/sweep-directory.js';
 import { CONFIG, loadWorkerConfig, type WorkerConfig } from '../config.js';
 import { DbModule } from '../db/db.module.js';
 import { MailerService } from '../notifications/mailer.service.js';
+import { BullConfigJobs } from '../devices/config-jobs.js';
+import { ConfigScheduler } from './config-scheduler.js';
 import { DeviceDirectory } from './device-directory.js';
 import { MqttIngestService } from './mqtt-ingest.service.js';
+import { PrismaConfigStore } from './prisma-config-store.js';
 import { PrismaIngestStore } from './prisma-ingest-store.js';
 import { SilentScheduler } from './silent-scheduler.js';
 
@@ -31,8 +34,11 @@ class WorkerConfigModule {}
     AlarmBus,
     AlarmChangeSink,
     PrismaIngestStore,
+    PrismaConfigStore,
+    BullConfigJobs,
     MqttIngestService,
     SilentScheduler,
+    ConfigScheduler,
     // Alert pipeline
     RecipientsService,
     SweepDirectory,

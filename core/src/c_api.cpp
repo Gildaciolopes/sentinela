@@ -236,7 +236,17 @@ sentinela_status sentinela_device_get_stats(const sentinela_device* dev, sentine
   out->rx_bad_version = s.rx_bad_version;
   out->rx_oversized = s.rx_oversized;
   out->rx_bad_crc = s.rx_bad_crc;
+  out->configs_applied = s.configs_applied;
+  out->configs_rejected = s.configs_rejected;
+  out->configs_stale = s.configs_stale;
   return SENTINELA_OK;
+}
+
+uint32_t sentinela_device_config_version(const sentinela_device* dev) {
+  if (dev == nullptr || !dev->holder.has_value()) {
+    return 0;
+  }
+  return dev->holder->device.config_version();
 }
 
 }  // extern "C"

@@ -59,6 +59,7 @@ if(SENTINELA_BUILD_TESTS)
     tests/outbox_test.cpp
     tests/device_test.cpp
     tests/format_test.cpp
+    tests/config_test.cpp
     tests/fault_link_test.cpp
     tests/c_api_test.cpp
   )

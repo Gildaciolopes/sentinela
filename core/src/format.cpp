@@ -191,6 +191,66 @@ void format_ack(Writer& w, const Frame& f) noexcept {
   w.u(m.event_id);
 }
 
+void format_config(Writer& w, const Frame& f) noexcept {
+  ConfigMessage m;
+  head(w, "CONFIG", f);
+  decode(f.payload, f.len, m);
+  w.str(" version=");
+  w.u(m.config_version);
+  // Per probe: high/low/hysteresis/raise seconds/clear seconds ("--" when the low limit is off).
+  for (std::size_t i = 0; i < kMaxProbes; ++i) {
+    const ConfigProbe& p = m.probe[i];
+    w.str(" p");
+    w.u(static_cast<std::uint32_t>(i));
+    w.str("=");
+    w.temp(p.high_c);
+    w.str("/");
+    if ((p.flags & kConfigFlagLowEnabled) != 0) {
+      w.temp(p.low_c);
+    } else {
+      w.str("--");
+    }
+    w.str("/");
+    w.temp(static_cast<std::int16_t>(p.hysteresis_c));
+    w.str("/");
+    w.u(p.raise_delay_s);
+    w.str("/");
+    w.u(p.clear_delay_s);
+  }
+  w.str(" door=");
+  w.u(m.door_max_open_s);
+  w.str("s power=");
+  w.u(m.power_loss_delay_s);
+  w.str("s fault=");
+  w.u(m.fault_delay_s);
+  w.str("s telemetry=");
+  w.u(m.telemetry_interval_s);
+  w.str("s");
+}
+
+void format_config_result(Writer& w, const Frame& f) noexcept {
+  ConfigResult m;
+  head(w, "CONFIG_RESULT", f);
+  decode(f.payload, f.len, m);
+  w.str(" version=");
+  w.u(m.config_version);
+  w.str(" ");
+  switch (m.result) {
+    case static_cast<std::uint8_t>(ConfigResultCode::applied):
+      w.str("applied");
+      break;
+    case static_cast<std::uint8_t>(ConfigResultCode::rejected):
+      w.str("rejected");
+      break;
+    case static_cast<std::uint8_t>(ConfigResultCode::stale):
+      w.str("stale");
+      break;
+    default:
+      w.str("?");
+      break;
+  }
+}
+
 }  // namespace
 
 std::size_t format_frame(const std::uint8_t* frame, std::size_t len, char* out,
@@ -218,6 +278,12 @@ std::size_t format_frame(const std::uint8_t* frame, std::size_t len, char* out,
     case kTypeAck:
       name = "ACK";
       break;
+    case kTypeConfig:
+      name = "CONFIG";
+      break;
+    case kTypeConfigResult:
+      name = "CONFIG_RESULT";
+      break;
     default:
       break;
   }
@@ -238,6 +304,10 @@ std::size_t format_frame(const std::uint8_t* frame, std::size_t len, char* out,
     format_telemetry(w, f);
   } else if (f.type == kTypeAlarmEvent) {
     format_alarm(w, f);
+  } else if (f.type == kTypeConfig) {
+    format_config(w, f);
+  } else if (f.type == kTypeConfigResult) {
+    format_config_result(w, f);
   } else {
     format_ack(w, f);
   }

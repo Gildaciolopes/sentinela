@@ -141,7 +141,7 @@ describe('IngestHandler: other frames', () => {
   it('records HELLO with the firmware version and boot id', async () => {
     const { store, handler } = setup();
     await handler.handleUp('sim-door-01', helloFrame(0xfffffff0));
-    expect(store.hellos).toEqual([{ fwVersion: '1.2.3', bootId: 0xfffffff0n }]);
+    expect(store.hellos).toEqual([{ fwVersion: '1.2.3', bootId: 0xfffffff0n, configVersion: 0 }]);
   });
 
   it('records telemetry: centi-degrees, door, power, alarm mask and device time', async () => {

@@ -113,7 +113,7 @@ AlarmEvent ev(std::uint32_t id, std::uint32_t epoch, std::uint32_t up, std::uint
 
 }  // namespace
 
-TEST(Vectors, FileHasAllNames) { EXPECT_EQ(vectors().size(), 18U); }
+TEST(Vectors, FileHasAllNames) { EXPECT_EQ(vectors().size(), 22U); }
 
 TEST(Vectors, Hello) {
   const Bytes& b = vec("hello");
@@ -220,6 +220,64 @@ TEST(Vectors, Ack) {
   expect_reencodes(b, kTypeAck, 9, a);
 }
 
+namespace {
+void expect_probe(const ConfigProbe& p, std::uint8_t flags, std::int16_t high, std::int16_t low,
+                  std::uint16_t hyst, std::uint16_t raise, std::uint16_t clear, int idx) {
+  EXPECT_EQ(p.flags, flags) << idx;
+  EXPECT_EQ(p.high_c, high) << idx;
+  EXPECT_EQ(p.low_c, low) << idx;
+  EXPECT_EQ(p.hysteresis_c, hyst) << idx;
+  EXPECT_EQ(p.raise_delay_s, raise) << idx;
+  EXPECT_EQ(p.clear_delay_s, clear) << idx;
+}
+}  // namespace
+
+TEST(Vectors, ConfigTwoProbes) {
+  const Bytes& b = vec("config_two_probes");
+  Frame f;
+  const ConfigMessage c = decode_vec<ConfigMessage>(b, f);
+  EXPECT_EQ(f.type, kTypeConfig);
+  EXPECT_EQ(f.type, 0x81);
+  EXPECT_EQ(f.seq, 20);
+  EXPECT_EQ(f.len, 56);
+  EXPECT_EQ(c.config_version, 7U);
+  expect_probe(c.probe[0], 0, 500, 0, 100, 600, 60, 0);
+  expect_probe(c.probe[1], 1, -1500, -2500, 200, 900, 120, 1);
+  expect_probe(c.probe[2], 0, 800, 0, 100, 900, 60, 2);
+  expect_probe(c.probe[3], 0, 800, 0, 100, 900, 60, 3);
+  EXPECT_EQ(c.door_max_open_s, 180);
+  EXPECT_EQ(c.power_loss_delay_s, 45);
+  EXPECT_EQ(c.fault_delay_s, 90);
+  EXPECT_EQ(c.telemetry_interval_s, 30);
+  EXPECT_EQ(validate(c, 2), ConfigError::none);
+  EXPECT_EQ(validate(c), ConfigError::none);
+  expect_reencodes(b, kTypeConfig, 20, c);
+}
+
+TEST(Vectors, ConfigResultApplied) {
+  const Bytes& b = vec("config_result_applied");
+  Frame f;
+  const ConfigResult r = decode_vec<ConfigResult>(b, f);
+  EXPECT_EQ(f.type, kTypeConfigResult);
+  EXPECT_EQ(f.type, 0x05);
+  EXPECT_EQ(f.seq, 21);
+  EXPECT_EQ(f.len, 8);
+  EXPECT_EQ(r.config_version, 7U);
+  EXPECT_EQ(r.result, 0);
+  EXPECT_EQ(r.reserved[0] | r.reserved[1] | r.reserved[2], 0);
+  expect_reencodes(b, kTypeConfigResult, 21, r);
+}
+
+TEST(Vectors, ConfigResultRejected) {
+  const Bytes& b = vec("config_result_rejected");
+  Frame f;
+  const ConfigResult r = decode_vec<ConfigResult>(b, f);
+  EXPECT_EQ(f.seq, 22);
+  EXPECT_EQ(r.config_version, 8U);
+  EXPECT_EQ(r.result, 1);
+  expect_reencodes(b, kTypeConfigResult, 22, r);
+}
+
 TEST(Vectors, UnknownTypeValidCrcIsDeliveredAndFlagged) {
   const Bytes& b = vec("unknown_type_valid_crc");
   const Frame f = frame_of(b);
@@ -297,6 +355,17 @@ TEST(VectorsReject, BadLengthTelemetry) {
   EXPECT_EQ(f.len, 25);
   Telemetry t;
   EXPECT_EQ(decode(f.payload, f.len, t), DecodeStatus::bad_length);
+  EXPECT_EQ(check_payload_length(f), DecodeStatus::bad_length);
+}
+
+TEST(VectorsReject, BadLengthConfig) {
+  const Bytes& b = vec("reject_bad_length_config");
+  const Frame f = frame_of(b);
+  EXPECT_EQ(f.type, kTypeConfig);
+  EXPECT_EQ(f.seq, 23);
+  EXPECT_EQ(f.len, 55);
+  ConfigMessage c;
+  EXPECT_EQ(decode(f.payload, f.len, c), DecodeStatus::bad_length);
   EXPECT_EQ(check_payload_length(f), DecodeStatus::bad_length);
 }
 

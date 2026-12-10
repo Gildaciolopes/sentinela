@@ -1,4 +1,11 @@
-import { MSG_ALARM_EVENT, MSG_HELLO, MSG_TELEMETRY, encodeFrame } from '@sentinela/schemas';
+import {
+  MSG_ALARM_EVENT,
+  MSG_CONFIG_RESULT,
+  MSG_HELLO,
+  MSG_TELEMETRY,
+  encodeFrame,
+} from '@sentinela/schemas';
+import type { ConfigResult } from '@sentinela/schemas';
 import type {
   AlarmEventData,
   HelloData,
@@ -41,11 +48,12 @@ export function alarmFrame(o: {
   return encodeFrame(MSG_ALARM_EVENT, 7, payload);
 }
 
-export function helloFrame(bootId = 0x11223344): Uint8Array {
+export function helloFrame(bootId = 0x11223344, configVersion = 0): Uint8Array {
   const payload = new Uint8Array(12);
   const v = new DataView(payload.buffer);
   payload.set([1, 2, 3, 2]); // fw 1.2.3, two probes
   v.setUint32(4, bootId, true);
+  v.setUint32(8, configVersion, true);
   return encodeFrame(MSG_HELLO, 1, payload);
 }
 
@@ -101,6 +109,13 @@ export class FakeStore implements IngestStore {
     this.events.push(event);
     return Promise.resolve(this.alarmResult);
   }
+  configResults: { version: number; result: ConfigResult }[] = [];
+  rebased = false;
+  recordConfigResult(_d: IngestDevice, version: number, result: ConfigResult): Promise<boolean> {
+    this.calls.push('config_result');
+    this.configResults.push({ version, result });
+    return Promise.resolve(this.rebased && result === 'stale');
+  }
   setOnline(_d: IngestDevice, online: boolean): Promise<void> {
     this.calls.push('online');
     this.online.push(online);
@@ -114,4 +129,12 @@ export class FakeStore implements IngestStore {
     this.opened.push(device);
     return Promise.resolve('opened');
   }
+}
+
+export function configResultFrame(version: number, result: number): Uint8Array {
+  const payload = new Uint8Array(8);
+  const v = new DataView(payload.buffer);
+  v.setUint32(0, version, true);
+  v.setUint8(4, result);
+  return encodeFrame(MSG_CONFIG_RESULT, 3, payload);
 }

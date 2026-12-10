@@ -35,7 +35,7 @@ diagnoses written by a language model.
       e-mail and daily digest, one-click acknowledgement links for employees, live dashboard
 - [x] Dashboard (Next.js, Tailwind CSS, shadcn/ui): sites and equipment ordered by risk,
       temperature charts, alarms with acknowledgement, live updates
-- [ ] Remote threshold configuration from the dashboard to the device
+- [x] Remote threshold configuration from the dashboard to the device (simulated device)
 - [ ] Temperature log PDF for inspections
 - [ ] Public website (pt-BR first, English): landing page, loss calculator, waitlist and contact,
       stored in the platform's own database

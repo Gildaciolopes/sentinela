@@ -1,11 +1,13 @@
 import {
   AlarmWithAckListSchema,
+  DeviceConfigViewSchema,
   DeviceSeriesSchema,
   DeviceSummarySchema,
   SiteDetailSchema,
 } from '@sentinela/schemas';
 import { setRequestLocale } from 'next-intl/server';
 
+import { ConfigPanel } from '@/components/config-panel';
 import { DeviceAlarms } from '@/components/device-alarms';
 import { DeviceView } from '@/components/device-view';
 import { ForbiddenPanel, LoadError, TenantInactiveNotice } from '@/components/notices';
@@ -47,9 +49,10 @@ export default async function DevicePage({
   const device = result.data;
 
   const canReadAlarms = me.permissions.includes('alarm:read');
-  const [siteRaw, seriesRaw, open, closed] = await Promise.all([
+  const [siteRaw, seriesRaw, configRaw, open, closed] = await Promise.all([
     serverFetchRaw(`/sites/${encodeURIComponent(device.siteId)}`),
     serverFetchRaw(`/devices/${encodeURIComponent(device.id)}/series?range=24h`),
+    serverFetchRaw(`/devices/${encodeURIComponent(device.id)}/config`),
     canReadAlarms ? loadAlarms(device.id, 'open', OPEN_LIMIT) : Promise.resolve([]),
     canReadAlarms ? loadAlarms(device.id, 'closed', CLOSED_LIMIT) : Promise.resolve([]),
   ]);
@@ -59,6 +62,8 @@ export default async function DevicePage({
     : null;
   const seriesParsed =
     seriesRaw.status === 200 ? DeviceSeriesSchema.safeParse(seriesRaw.body) : null;
+  const configParsed =
+    configRaw.status === 200 ? DeviceConfigViewSchema.safeParse(configRaw.body) : null;
   const alarms = open === null || closed === null ? null : [...open, ...closed];
   const limited =
     hitLimit(open, OPEN_LIMIT) || hitLimit(closed, CLOSED_LIMIT) ? (alarms?.length ?? null) : null;
@@ -71,6 +76,13 @@ export default async function DevicePage({
         site={site}
         locale={locale}
         now={Date.now()}
+      />
+      <ConfigPanel
+        deviceId={device.id}
+        initial={configParsed?.success ? configParsed.data : null}
+        canEdit={me.permissions.includes('threshold:configure')}
+        timeZone={site?.timezone ?? 'UTC'}
+        latestTempsC={device.lastReading?.tempsC ?? []}
       />
       {canReadAlarms ? (
         <DeviceAlarms

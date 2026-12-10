@@ -23,6 +23,7 @@ import {
   windowFor,
   worstAlarm,
 } from './dashboard-logic.js';
+import { limitsFromConfig, toNumber, type ConfigLimits } from './config-logic.js';
 import { SUMMARY_ARGS, toSummary } from './devices.service.js';
 import { queryBuckets, queryLimits, type BucketRow, type RawClient } from './series.sql.js';
 
@@ -39,6 +40,44 @@ export class DashboardService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PolicyService) private readonly policy: PolicyService,
   ) {}
+
+  /**
+   * Probe 1 limits per device: the applied configuration wins while the device still reports
+   * that version; everything else (never configured, desired values still pending or rejected,
+   * a reboot that lost the configuration) falls back to the thresholds of its latest TEMP_HIGH /
+   * TEMP_LOW alarm. Desired values are never used: the device does not run them.
+   */
+  private async limits(
+    tenantId: string,
+    deviceIds: readonly string[],
+  ): Promise<{ high: Map<string, number>; low: Map<string, number> }> {
+    const [{ high, low }, configs] = await Promise.all([
+      queryLimits(this.prisma.client as unknown as RawClient, { tenantId, deviceIds }),
+      deviceIds.length === 0
+        ? Promise.resolve([])
+        : this.prisma.client.deviceConfig.findMany({
+            where: { tenantId, deviceId: { in: [...deviceIds] } },
+            select: {
+              deviceId: true,
+              appliedVersion: true,
+              appliedValues: true,
+              device: { select: { configVersion: true } },
+            },
+          }),
+    ]);
+    for (const row of configs) {
+      const limits: ConfigLimits | null = limitsFromConfig({
+        appliedValues: row.appliedValues,
+        appliedVersion: row.appliedVersion === null ? null : toNumber(row.appliedVersion),
+        deviceConfigVersion: toNumber(row.device.configVersion),
+      });
+      if (!limits) continue;
+      high.set(row.deviceId, limits.highC);
+      if (limits.lowC === null) low.delete(row.deviceId);
+      else low.set(row.deviceId, limits.lowC);
+    }
+    return { high, low };
+  }
 
   async overview(actor: Actor, now = new Date()): Promise<Overview> {
     const siteScope = this.policy.scopeSites(actor);
@@ -57,10 +96,7 @@ export class DashboardService {
     const deviceIds = devices.map((d) => d.id);
     const w = windowFor(SPARK_RANGE, now);
     const [{ high: highs, low: lows }, buckets] = await Promise.all([
-      queryLimits(this.prisma.client as unknown as RawClient, {
-        tenantId: dataScope.tenantId,
-        deviceIds,
-      }),
+      this.limits(dataScope.tenantId, deviceIds),
       queryBuckets(this.prisma.client as unknown as RawClient, {
         tenantId: dataScope.tenantId,
         deviceIds,
@@ -145,10 +181,7 @@ export class DashboardService {
         to: now,
         bucketSeconds: RANGES[range].bucketSeconds,
       }),
-      queryLimits(this.prisma.client as unknown as RawClient, {
-        tenantId: device.tenantId,
-        deviceIds: [device.id],
-      }),
+      this.limits(device.tenantId, [device.id]),
       this.prisma.client.alarm.findMany({
         where: {
           tenantId: device.tenantId,

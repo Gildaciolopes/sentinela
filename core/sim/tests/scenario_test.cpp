@@ -247,3 +247,119 @@ TEST(Scenarios, PowerOutage) {
   expect_event(run, 2, AlarmCode::power_loss, AlarmKind::clear, 0, 3120);
   expect_event(run, 3, AlarmCode::temp_high, AlarmKind::clear, 0, 3820);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Remote configuration: a CONFIG frame injected into the headless run at a simulated time.
+
+namespace {
+
+// The CONFIG that equals what the scenario's device already runs (second granularity).
+ConfigMessage config_like(const Scenario& s, std::uint32_t version) {
+  ConfigMessage m;
+  m.config_version = version;
+  for (std::size_t i = 0; i < kMaxProbes; ++i) {
+    const TemperatureConfig& t = s.config.temp[i];
+    m.probe[i].flags = t.low_enabled ? kConfigFlagLowEnabled : 0;
+    m.probe[i].high_c = t.high;
+    m.probe[i].low_c = t.low;
+    m.probe[i].hysteresis_c = static_cast<std::uint16_t>(t.hysteresis);
+    m.probe[i].raise_delay_s = static_cast<std::uint16_t>(t.raise_delay_ms / kMsPerSecond);
+    m.probe[i].clear_delay_s = static_cast<std::uint16_t>(t.clear_delay_ms / kMsPerSecond);
+  }
+  m.door_max_open_s = static_cast<std::uint16_t>(s.config.door.max_open_ms / kMsPerSecond);
+  m.power_loss_delay_s = static_cast<std::uint16_t>(s.config.power.loss_delay_ms / kMsPerSecond);
+  m.fault_delay_s = static_cast<std::uint16_t>(s.config.fault_delay_ms / kMsPerSecond);
+  m.telemetry_interval_s =
+      static_cast<std::uint16_t>(s.config.telemetry_interval_ms / kMsPerSecond);
+  return m;
+}
+
+std::vector<std::uint8_t> config_frame(const ConfigMessage& m) {
+  std::uint8_t payload[kConfigSize];
+  encode(m, payload, sizeof payload);
+  std::vector<std::uint8_t> out(kMaxFrame);
+  out.resize(encode_frame(kTypeConfig, 0, payload, sizeof payload, out.data(), out.size()));
+  return out;
+}
+
+struct ConfigRun {
+  std::vector<Event> events;
+  std::vector<std::int16_t> thresholds;  // of the events above
+  std::vector<std::uint8_t> results;     // CONFIG_RESULT codes, in order
+  std::size_t config_frames_logged = 0;
+};
+
+Scenario load(const std::string& name) {
+  Scenario s;
+  std::string err;
+  EXPECT_TRUE(load_scenario(std::string(SENTINELA_SCENARIO_DIR) + "/" + name, s, err)) << err;
+  return s;
+}
+
+ConfigRun run_with_config(const Scenario& s, const std::vector<InboundFrame>& inbound) {
+  ConfigRun run;
+  std::uint32_t seen = 0;
+  run_headless(
+      s, 0xC0FFEE, 1700000000U,
+      [&](std::uint32_t, bool to_server, const std::uint8_t* f, std::size_t n) {
+        Frame fr;
+        ASSERT_EQ(decode_frame(f, n, fr), FrameStatus::ok);
+        if (!to_server && fr.type == kTypeConfig) {
+          ++run.config_frames_logged;
+        } else if (to_server && fr.type == kTypeConfigResult) {
+          ConfigResult r;
+          ASSERT_EQ(decode(fr.payload, fr.len, r), DecodeStatus::ok);
+          run.results.push_back(r.result);
+        } else if (to_server && fr.type == kTypeAlarmEvent) {
+          AlarmEvent e;
+          ASSERT_EQ(decode(fr.payload, fr.len, e), DecodeStatus::ok);
+          if (e.event_id > seen) {
+            seen = e.event_id;
+            run.events.push_back({e.code, e.kind, e.channel, e.uptime_s});
+            run.thresholds.push_back(e.threshold);
+          }
+        }
+      },
+      inbound);
+  return run;
+}
+
+}  // namespace
+
+TEST(ScenarioRemoteConfig, LoweringTheHighLimitMidRunRaisesTempHighEarlier) {
+  const Scenario s = load("cold-room-warming.scn");
+  // Baseline: TEMP_HIGH is raised at about 2153 s (limit 8.00 C).
+  const ConfigRun baseline = run_with_config(s, {});
+  ASSERT_EQ(baseline.events.size(), 1U);
+  EXPECT_NEAR(static_cast<double>(baseline.events[0].uptime_s), 2153.0, 5.0);
+  EXPECT_EQ(baseline.thresholds[0], 800);
+  EXPECT_TRUE(baseline.results.empty());
+
+  // At t=600 s the server lowers the limit to 5.00 C (the ramp is at 4.92 C). 5.00 C is crossed
+  // at about 618 s, so the alarm is raised 900 s later, at about 1520 s.
+  ConfigMessage m = config_like(s, 1);
+  m.probe[0].high_c = 500;
+  const ConfigRun run = run_with_config(s, {{600000, config_frame(m)}});
+  EXPECT_EQ(run.config_frames_logged, 1U);
+  ASSERT_EQ(run.results.size(), 1U);
+  EXPECT_EQ(run.results[0], static_cast<std::uint8_t>(ConfigResultCode::applied));
+  ASSERT_EQ(run.events.size(), 1U);
+  EXPECT_EQ(run.events[0].code, static_cast<std::uint8_t>(AlarmCode::temp_high));
+  EXPECT_EQ(run.events[0].kind, static_cast<std::uint8_t>(AlarmKind::raise));
+  EXPECT_NEAR(static_cast<double>(run.events[0].uptime_s), 1520.0, 5.0);
+  EXPECT_EQ(run.thresholds[0], 500);
+  EXPECT_LT(run.events[0].uptime_s, baseline.events[0].uptime_s);
+}
+
+TEST(ScenarioRemoteConfig, ARejectedConfigLeavesTheScenarioOutcomeUnchanged) {
+  const Scenario s = load("cold-room-warming.scn");
+  ConfigMessage m = config_like(s, 1);
+  m.probe[0].high_c = 500;
+  m.telemetry_interval_s = 1;  // invalid: the whole message is refused
+  const ConfigRun run = run_with_config(s, {{600000, config_frame(m)}});
+  ASSERT_EQ(run.results.size(), 1U);
+  EXPECT_EQ(run.results[0], static_cast<std::uint8_t>(ConfigResultCode::rejected));
+  ASSERT_EQ(run.events.size(), 1U);
+  EXPECT_NEAR(static_cast<double>(run.events[0].uptime_s), 2153.0, 5.0);
+  EXPECT_EQ(run.thresholds[0], 800);
+}
