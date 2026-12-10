@@ -285,6 +285,7 @@ model Device {
   alarmEvents AlarmEvent[]
   alarms      Alarm[]
   config      DeviceConfig?
+  configHistory DeviceConfigHistory[]
 
   @@unique([tenantId, id])
   @@index([tenantId, siteId])
@@ -492,5 +493,24 @@ model DeviceConfig {
   updatedBy User?  @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, deviceId])
+  @@index([tenantId])
+}
+
+/// Every configuration a device confirmed (CONFIG_RESULT applied for the desired version), so a
+/// report can tell which limits were in force at any past time. Written in the same transaction as
+/// DeviceConfig.appliedVersion; one row per version.
+model DeviceConfigHistory {
+  id        String   @id @default(cuid())
+  tenantId  String
+  deviceId  String
+  version   BigInt
+  /// The DeviceConfig of packages/schemas the device runs from `appliedAt`.
+  values    Json
+  appliedAt DateTime
+
+  device Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([deviceId, version])
+  @@index([deviceId, appliedAt])
   @@index([tenantId])
 }

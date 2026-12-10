@@ -37,6 +37,13 @@ function setup(over: { desired: bigint; deviceVersion: bigint }) {
   };
   const device = { id: DEVICE.id, tenantId: DEVICE.tenantId, configVersion: over.deviceVersion };
   const audits: { data: Record<string, unknown> }[] = [];
+  const history: {
+    tenantId: string;
+    deviceId: string;
+    version: bigint;
+    values: unknown;
+    appliedAt: Date;
+  }[] = [];
   const client = {
     deviceConfig: {
       findFirst: () => Promise.resolve(config),
@@ -61,6 +68,25 @@ function setup(over: { desired: bigint; deviceVersion: bigint }) {
         return Promise.resolve({ count: 0 });
       },
     },
+    deviceConfigHistory: {
+      createMany: (args: {
+        data: {
+          tenantId: string;
+          deviceId: string;
+          version: bigint;
+          values: unknown;
+          appliedAt: Date;
+        }[];
+        skipDuplicates: boolean;
+      }) => {
+        for (const row of args.data) {
+          if (!history.some((h) => h.deviceId === row.deviceId && h.version === row.version)) {
+            history.push(row);
+          }
+        }
+        return Promise.resolve({ count: args.data.length });
+      },
+    },
     auditLog: {
       create: (args: { data: Record<string, unknown> }) => {
         audits.push(args);
@@ -74,7 +100,7 @@ function setup(over: { desired: bigint; deviceVersion: bigint }) {
     {} as DeviceDirectory,
     { changed: () => Promise.resolve() } as never,
   );
-  return { store, config, device, audits };
+  return { store, config, device, audits, history };
 }
 
 describe('PrismaIngestStore.recordConfigResult', () => {
@@ -88,6 +114,29 @@ describe('PrismaIngestStore.recordConfigResult', () => {
       sendAttempts: 0,
     });
     expect(device.configVersion).toBe(4n);
+  });
+
+  it('applied writes one limits-history row per version, in the same transaction, keeping the first time', async () => {
+    const { store, history } = setup({ desired: 4n, deviceVersion: 0n });
+    await store.recordConfigResult(DEVICE, 4, 'applied', NOW);
+    await store.recordConfigResult(DEVICE, 4, 'applied', new Date(NOW.getTime() + 60_000));
+    expect(history).toEqual([
+      {
+        tenantId: DEVICE.tenantId,
+        deviceId: DEVICE.id,
+        version: 4n,
+        values: { marker: 'same' },
+        appliedAt: NOW,
+      },
+    ]);
+  });
+
+  it('rejected, stale and applied for another version write no history', async () => {
+    const { store, history } = setup({ desired: 4n, deviceVersion: 9n });
+    await store.recordConfigResult(DEVICE, 4, 'rejected', NOW);
+    await store.recordConfigResult(DEVICE, 4, 'stale', NOW);
+    await store.recordConfigResult(DEVICE, 3, 'applied', NOW);
+    expect(history).toEqual([]);
   });
 
   it('any answer resets the resend backoff', async () => {

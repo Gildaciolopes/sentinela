@@ -2,11 +2,11 @@ import type { ReportLocale } from '@sentinela/schemas';
 import {
   aggregateProbe,
   detectGaps,
-  hasLimits,
   summarizeProbe,
   type DayRow,
   type Gap,
   type Limits,
+  type LimitsTimeline,
   type ProbeSummary,
   type Sample,
 } from './aggregate.js';
@@ -25,11 +25,23 @@ export interface DeviceInput {
   probeCount: number;
   /** When the device was claimed into the site: nothing before it counts as silence. */
   since: Date;
-  /** Limits of the applied configuration per probe, null when none is in force. */
-  configLimits: readonly { highC: number; lowC: number | null }[] | null;
-  /** Latest alarm thresholds per probe channel (fallback). */
+  /**
+   * Every configuration the device confirmed, with the limits of each probe and the time it
+   * applied them: the limits in force over time. Any order.
+   */
+  configHistory: readonly ConfigHistoryInput[];
+  /**
+   * The latest alarm thresholds per probe channel seen before the first applied configuration:
+   * the limits of the time the history does not cover.
+   */
   highByChannel: ReadonlyMap<number, number>;
   lowByChannel: ReadonlyMap<number, number>;
+}
+
+export interface ConfigHistoryInput {
+  appliedAt: Date;
+  /** Limits per probe slot; a probe without an entry has none configured. */
+  probes: readonly { highC: number; lowC: number | null }[];
 }
 
 export interface AlarmInput {
@@ -61,11 +73,24 @@ export interface BuildInput {
   alarms: readonly AlarmInput[];
 }
 
+/** Limits in force during part of the period (clipped to it). */
+export interface LimitsSegment {
+  fromMs: number;
+  toMs: number;
+  limits: Limits;
+  source: LimitsSource;
+}
+
 export interface ReportProbe {
   /** 1-based, as printed on the device. */
   probe: number;
+  /** The limits in force at the end of the period. */
   limits: Limits;
   source: LimitsSource;
+  /** The limits in force over the period, in order; more than one when they changed within it. */
+  segments: LimitsSegment[];
+  /** Whether any limit was in force during the period (else minutes outside are not computed). */
+  measured: boolean;
   rows: DayRow[];
   summary: ProbeSummary;
 }
@@ -139,21 +164,31 @@ export function buildTemperatureReport(input: BuildInput): TemperatureReport {
         const c = r.temps[p];
         if (hasSlotValue(c)) samples.push({ t: r.epochMs, c });
       }
-      const { limits, source } = limitsOf(d, p);
-      const dayRows = aggregateProbe(samples, days, hasLimits(limits) ? limits : null);
+      const { timeline, segments } = limitsOver(d, p, periodStart, periodEnd);
+      const measured = segments.some((g) => hasAnyLimit(g.limits));
+      const dayRows = aggregateProbe(samples, days, measured ? timeline : null, {
+        untilMs: input.generatedAt.getTime(),
+      });
+      const last = segments[segments.length - 1]!;
       probes.push({
         probe: p + 1,
-        limits,
-        source,
+        limits: last.limits,
+        source: last.source,
+        segments,
+        measured,
         rows: dayRows,
-        summary: summarizeProbe(dayRows, limits),
+        summary: summarizeProbe(dayRows, measured),
       });
     }
     const gaps = detectGaps(
       rows.map((r) => r.epochMs),
-      periodStart,
-      gapEnd,
-      d.since.getTime(),
+      {
+        fromMs: periodStart,
+        toMs: gapEnd,
+        sinceMs: d.since.getTime(),
+        knownFromMs: periodStart - READING_MARGIN_MS,
+        knownUntilMs: Math.min(periodEnd + READING_MARGIN_MS, input.generatedAt.getTime()),
+      },
     );
     return { name: d.name, serial: d.serial, probes, gaps };
   });
@@ -201,15 +236,70 @@ export function buildTemperatureReport(input: BuildInput): TemperatureReport {
   };
 }
 
+const hasAnyLimit = (l: Limits): boolean => l.highC !== null || l.lowC !== null;
+const NO_LIMITS: Limits = { highC: null, lowC: null };
+
+interface RawSegment {
+  fromMs: number;
+  limits: Limits;
+  source: LimitsSource;
+}
+
 /**
- * The applied configuration wins; else the latest alarm thresholds of the probe; else none. A
- * configuration without a low limit means "no low limit" and does not fall back to old alarms.
+ * The limits in force over time for one probe. Until the first applied configuration of the
+ * device they are the latest alarm thresholds of the probe (else none); from each applied
+ * configuration on they are its limits (a configuration without a low limit means no low limit,
+ * and a probe it does not cover has none). A new configuration with the same limits is not a
+ * change. Returns the timeline for the aggregation and the segments that touch the period.
  */
-function limitsOf(d: DeviceInput, probe: number): { limits: Limits; source: LimitsSource } {
-  const cfg = d.configLimits?.[probe];
-  if (cfg) return { limits: { highC: cfg.highC, lowC: cfg.lowC }, source: 'config' };
+function limitsOver(
+  d: DeviceInput,
+  probe: number,
+  periodStart: number,
+  periodEnd: number,
+): { timeline: LimitsTimeline; segments: LimitsSegment[] } {
   const highC = d.highByChannel.get(probe) ?? null;
   const lowC = d.lowByChannel.get(probe) ?? null;
-  if (highC === null && lowC === null) return { limits: { highC, lowC }, source: 'none' };
-  return { limits: { highC, lowC }, source: 'alarm' };
+  const raw: RawSegment[] = [
+    {
+      fromMs: -Infinity,
+      limits: { highC, lowC },
+      source: highC === null && lowC === null ? 'none' : 'alarm',
+    },
+  ];
+  const history = [...d.configHistory].sort(
+    (x, y) => x.appliedAt.getTime() - y.appliedAt.getTime(),
+  );
+  for (const h of history) {
+    const cfg = h.probes[probe];
+    raw.push({
+      fromMs: h.appliedAt.getTime(),
+      limits: cfg ? { highC: cfg.highC, lowC: cfg.lowC } : NO_LIMITS,
+      source: cfg ? 'config' : 'none',
+    });
+  }
+  // Merge neighbours with equal limits: only a real change of limits starts a new segment.
+  const merged: RawSegment[] = [];
+  for (const seg of raw) {
+    const prev = merged[merged.length - 1];
+    if (prev && prev.limits.highC === seg.limits.highC && prev.limits.lowC === seg.limits.lowC) {
+      prev.source = seg.source;
+    } else merged.push({ ...seg });
+  }
+  const timeline = merged.map((m) => ({
+    fromMs: m.fromMs,
+    limits: hasAnyLimit(m.limits) ? m.limits : null,
+  }));
+  const segments: LimitsSegment[] = [];
+  merged.forEach((m, i) => {
+    const end = merged[i + 1]?.fromMs ?? Infinity;
+    if (end <= periodStart || m.fromMs >= periodEnd) return;
+    segments.push({
+      fromMs: Math.max(m.fromMs, periodStart),
+      toMs: Math.min(end, periodEnd),
+      limits: m.limits,
+      source: m.source,
+    });
+  });
+  return { timeline, segments };
 }

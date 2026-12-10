@@ -1,7 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GET } from '../src/app/api/[...path]/route';
-import { presetRange, rangeError, reportUrl, todayIn } from '../src/lib/report';
+import {
+  failureKind,
+  filenameFromDisposition,
+  presetRange,
+  rangeError,
+  readReportFailure,
+  reportUrl,
+  todayIn,
+} from '../src/lib/report';
 
 describe('report periods', () => {
   it('7 and 30 days end today and include it', () => {
@@ -93,5 +101,57 @@ describe('proxy and the PDF download', () => {
     );
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes);
+  });
+});
+
+describe('download failures', () => {
+  const answer = (status: number, body?: unknown) => ({
+    status,
+    json: () =>
+      body === undefined ? Promise.reject(new SyntaxError('no json')) : Promise.resolve(body),
+  });
+
+  it('maps the status to a kind', () => {
+    expect(failureKind(422)).toBe('tooLarge');
+    expect(failureKind(403)).toBe('forbidden');
+    expect(failureKind(404)).toBe('notFound');
+    expect(failureKind(429)).toBe('rateLimited');
+    expect(failureKind(500)).toBe('other');
+    expect(failureKind(401)).toBe('other');
+  });
+
+  it('carries the API message of a 4xx answer', async () => {
+    const body = { statusCode: 422, code: 'VALIDATION', message: 'choose a shorter period' };
+    expect(await readReportFailure(answer(422, body))).toEqual({
+      kind: 'tooLarge',
+      message: 'choose a shorter period',
+    });
+    expect(
+      await readReportFailure(answer(429, { code: 'RATE_LIMITED', message: 'Too many requests' })),
+    ).toEqual({ kind: 'rateLimited', message: 'Too many requests' });
+    expect(await readReportFailure(answer(403, { message: 'Not allowed' }))).toEqual({
+      kind: 'forbidden',
+      message: 'Not allowed',
+    });
+  });
+
+  it('falls back to no message for an unreadable body, an empty message or a server error', async () => {
+    expect(await readReportFailure(answer(404))).toEqual({ kind: 'notFound', message: null });
+    expect(await readReportFailure(answer(422, { message: '  ' }))).toEqual({
+      kind: 'tooLarge',
+      message: null,
+    });
+    expect(await readReportFailure(answer(500, { message: 'boom' }))).toEqual({
+      kind: 'other',
+      message: null,
+    });
+  });
+
+  it('reads the file name of the attachment, and only a safe one', () => {
+    expect(
+      filenameFromDisposition('attachment; filename="sentinela-x-2026-03-01-2026-03-07.pdf"'),
+    ).toBe('sentinela-x-2026-03-01-2026-03-07.pdf');
+    expect(filenameFromDisposition('attachment; filename="../etc/passwd"')).toBeNull();
+    expect(filenameFromDisposition(null)).toBeNull();
   });
 });

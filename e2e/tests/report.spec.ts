@@ -45,7 +45,8 @@ function day(offsetDays: number): string {
 async function pdfText(bytes: Uint8Array): Promise<string> {
   const doc = await getDocumentProxy(new Uint8Array(bytes));
   const { text } = await extractText(doc, { mergePages: true });
-  return text;
+  // Table cells wrap ("Temperatura alta · Sonda 1" over two lines): compare on flat whitespace.
+  return text.replace(/\s+/g, ' ');
 }
 
 const reportPath = (query: Record<string, string>) =>
@@ -133,7 +134,8 @@ test('the owner downloads it with the button on the site page', async ({ page })
   await page.goto(`/dashboard/sites/${centro}`);
   await expect(page.getByTestId('report-panel')).toBeVisible();
 
-  // The default period (7 days) is valid; the button is a download link.
+  // The default period (7 days) is valid; the button fetches the PDF and saves it from a Blob URL
+  // (Playwright reports that as a regular download).
   await expect(page.getByTestId('report-error')).toHaveCount(0);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -178,10 +180,7 @@ test('presets and the custom period are validated before the download', async ({
   await page.getByTestId('report-from').fill(day(-3));
   await page.getByTestId('report-to').fill(day(0));
   await expect(page.getByTestId('report-error')).toHaveCount(0);
-  await expect(page.getByTestId('report-download')).toHaveAttribute(
-    'href',
-    /from=\d{4}-\d{2}-\d{2}/,
-  );
+  await expect(page.getByTestId('report-download')).toBeEnabled();
 });
 
 test('scope: an admin outside the site gets 403, another tenant 404, a long range 422, no session 401', async () => {

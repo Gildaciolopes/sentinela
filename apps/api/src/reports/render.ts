@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
-import { isOutside, type DayRow, type Limits } from './aggregate.js';
+import { hasLimits, type DayRow, type Limits } from './aggregate.js';
 import type { ReportProbe, TemperatureReport } from './build.js';
 import { fmtDate, fmtDateTime, fmtDuration, fmtNumber, fmtWeekday } from './format.js';
 import { REPORT_STRINGS, type ReportStrings } from './strings.js';
@@ -297,12 +297,36 @@ class Writer {
 
   // --- device and probe sections ----------------------------------------------------------
 
-  private limitsLine(limits: Limits, source: ReportProbe['source']): string {
+  private limitsText(limits: Limits): string {
     const { r, s } = this;
+    if (!hasLimits(limits)) return s.limitSource.none;
     const high = limits.highC === null ? s.limitNone : `${fmtNumber(r.locale, limits.highC, 1)} °C`;
     const low = limits.lowC === null ? s.limitNone : `${fmtNumber(r.locale, limits.lowC, 1)} °C`;
-    if (source === 'none') return `${s.limits}: ${s.limitSource.none}`;
-    return `${s.limits}: ${s.limitHigh} ${high} · ${s.limitLow} ${low} · ${s.limitSource[source]}`;
+    return `${s.limitHigh} ${high} · ${s.limitLow} ${low}`;
+  }
+
+  /**
+   * The limits of a probe: one line when they held for the whole period, else each stretch in
+   * order ("until 20/03 14:05: max 5.0 °C; then: max 12.0 °C").
+   */
+  private limitsLine(probe: ReportProbe): string {
+    const { r, s } = this;
+    const segs = probe.segments;
+    if (!probe.measured) return `${s.limits}: ${s.limitSource.none}`;
+    if (segs.length <= 1) {
+      return `${s.limits}: ${this.limitsText(probe.limits)} · ${s.limitSource[probe.source]}`;
+    }
+    const at = (ms: number) => fmtDateTime(r.locale, s, ms, r.timeZone);
+    const parts = segs.map((g, i) => {
+      const lead =
+        i === 0
+          ? s.limitsUntil(at(g.toMs))
+          : i === segs.length - 1
+            ? s.limitsThen
+            : s.limitsFromUntil(at(g.fromMs), at(g.toMs));
+      return `${lead}: ${this.limitsText(g.limits)}`;
+    });
+    return `${s.limits}: ${parts.join('; ')}`;
   }
 
   private probeSection(deviceName: string, serial: string, probe: ReportProbe): void {
@@ -311,8 +335,9 @@ class Writer {
     const title = `${deviceName} · ${s.probe(probe.probe)}`;
     this.sectionTitle(title, `${s.serial} ${serial}`);
     this.font('mono', 8);
-    this.text(this.limitsLine(probe.limits, probe.source), MARGIN, this.y, CONTENT_W);
-    this.y += this.heightOf(this.limitsLine(probe.limits, probe.source), 'mono', 8, CONTENT_W) + 6;
+    const limitsLine = this.limitsLine(probe);
+    this.text(limitsLine, MARGIN, this.y, CONTENT_W);
+    this.y += this.heightOf(limitsLine, 'mono', 8, CONTENT_W) + 6;
 
     const cols: Col[] = [
       { label: s.colDate, w: 152, font: 'mono' },
@@ -323,34 +348,41 @@ class Writer {
       { label: s.col16, w: 62, align: 'right', font: 'mono' },
       { label: s.colOutside, w: 49, align: 'right', font: 'mono' },
     ];
-    const limits = probe.source === 'none' ? null : probe.limits;
-    const rows = probe.rows.map((d) => this.dayCells(d, limits));
+    const rows = probe.rows.map((d) => this.dayCells(d));
     this.table(cols, rows, title);
     this.y += 4;
     this.font('sans', 7, MUTED);
-    const note = probe.source === 'none' ? `${s.noLimitsNote} ${s.tableNote}` : s.tableNote;
+    const note = [
+      probe.measured ? null : s.noLimitsNote,
+      s.tableNote,
+      probe.measured ? s.outsideGapsNote : null,
+      probe.segments.length > 1 ? s.limitsChangedNote : null,
+    ]
+      .filter((n) => n !== null)
+      .join(' ');
     this.text(note, MARGIN, this.y, CONTENT_W);
     this.y += this.heightOf(note, 'sans', 7, CONTENT_W) + 16;
   }
 
-  private dayCells(d: DayRow, limits: Limits | null): CellInput[] {
+  private dayCells(d: DayRow): CellInput[] {
     const { r, s } = this;
     const date = `${fmtDate(r.locale, s, d.date)} ${fmtWeekday(s, d.date)}`;
     if (d.count === 0) {
       return [date, { text: `— ${s.noReadings}`, color: MUTED }, '', '', '', '', ''];
     }
-    const temp = (c: number | null): Cell => {
-      const out = c !== null && isOutside(Math.round(c * 100), limits);
-      return { text: fmtNumber(r.locale, c, 1), bold: out, color: out ? ALARM : INK };
-    };
+    const temp = (c: number | null, out: boolean): Cell => ({
+      text: fmtNumber(r.locale, c, 1),
+      bold: out,
+      color: out ? ALARM : INK,
+    });
     const outside = d.minutesOutside;
     return [
       date,
-      temp(d.minC),
-      temp(d.maxC),
+      temp(d.minC, d.outside.min),
+      temp(d.maxC, d.outside.max),
       { text: fmtNumber(r.locale, d.avgC, 1) },
-      temp(d.at08C),
-      temp(d.at16C),
+      temp(d.at08C, d.outside.at08),
+      temp(d.at16C, d.outside.at16),
       outside === null
         ? '—'
         : { text: String(outside), bold: outside > 0, color: outside > 0 ? ALARM : INK },

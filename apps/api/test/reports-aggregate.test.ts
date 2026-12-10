@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  GAP_MS,
   aggregateProbe,
+  constantTimeline,
   detectGaps,
   isOutside,
+  limitsAt,
   nearestWithin,
   summarizeProbe,
   type Sample,
@@ -143,12 +144,73 @@ describe('minutes outside the limits', () => {
     expect(isOutside(-500, { highC: 8, lowC: null })).toBe(false);
   });
 
-  it('an interval of a gap or more counts nothing (the silence is reported as a gap)', () => {
-    const s = [minute(60, 900), minute(60 + GAP_MS / MIN, 900), minute(120, 700)];
-    // 15 min interval (>= gap): not counted; the next 45 min one is a gap too.
+  it('a silence counts the held value for 15 minutes only (the rest is reported as a gap)', () => {
+    // 12 C at minute 60, then nothing for 3 h: 15 min outside, not 180.
+    const s = [minute(60, 1200), minute(240, 700)];
     const row = aggregateProbe(s, days, limits)[0]!;
-    expect(row.minutesOutside).toBe(1); // the reading itself is outside: shows at least 1 min
+    expect(row.minutesOutside).toBe(15);
     expect(row.anyOutside).toBe(true);
+  });
+
+  it('a shorter interval counts whole; the last reading holds 15 minutes, up to the data end', () => {
+    expect(
+      aggregateProbe([minute(60, 900), minute(70, 700)], days, limits)[0]!.minutesOutside,
+    ).toBe(10);
+    expect(aggregateProbe([minute(60, 900)], days, limits)[0]!.minutesOutside).toBe(15);
+    expect(
+      aggregateProbe([minute(60, 900)], days, limits, { untilMs: minute(60, 0).t + 4 * MIN })[0]!
+        .minutesOutside,
+    ).toBe(4);
+  });
+
+  describe('limits that change during the period', () => {
+    // Until minute 100 the high limit is 5 C, from then on 12 C.
+    const change = minute(100, 0).t;
+    const timeline = [
+      { fromMs: -Infinity, limits: { highC: 5, lowC: null } },
+      { fromMs: change, limits: { highC: 12, lowC: null } },
+    ];
+
+    it('limitsAt picks the limits in force at a time', () => {
+      expect(limitsAt(timeline, change - 1)).toEqual({ highC: 5, lowC: null });
+      expect(limitsAt(timeline, change)).toEqual({ highC: 12, lowC: null });
+      expect(limitsAt(constantTimeline(null), change)).toBeNull();
+      expect(
+        limitsAt([{ fromMs: change, limits: { highC: 1, lowC: null } }], change - 1),
+      ).toBeNull();
+    });
+
+    it('counts minutes against the right limit on each side of the change', () => {
+      // 8 C from minute 90 to 110: outside the 5 C limit until 100, inside the 12 C one after.
+      const s = [minute(90, 800), minute(100, 800), minute(110, 800), minute(115, 400)];
+      const [row] = aggregateProbe(s, days, timeline);
+      expect(row!.minutesOutside).toBe(10);
+      // The reverse: 8 C while the limit is 12 C, then the limit is lowered to 5 C.
+      const lowered = [
+        { fromMs: -Infinity, limits: { highC: 12, lowC: null } },
+        { fromMs: change, limits: { highC: 5, lowC: null } },
+      ];
+      expect(aggregateProbe(s, days, lowered)[0]!.minutesOutside).toBe(15);
+    });
+
+    it('an interval that spans the change is split at it', () => {
+      const [row] = aggregateProbe(
+        [minute(95, 800), minute(105, 800), minute(115, 400)],
+        days,
+        timeline,
+      );
+      expect(row!.minutesOutside).toBe(5); // 95 -> 100 outside; 100 -> 115 inside
+    });
+
+    it('marks each figure with the limits in force at its own reading', () => {
+      // 8 C at minute 50 is outside (limit 5 C); the same 8 C at 07:50 is inside (limit 12 C).
+      const s = [minute(50, 800), minute(120, 300), minute(8 * 60 - 10, 800)];
+      const [row] = aggregateProbe(s, days, timeline);
+      expect(row!.outside).toEqual({ min: false, max: true, at08: false, at16: false });
+      const [after] = aggregateProbe([minute(120, 800)], days, timeline);
+      expect(after!.outside.max).toBe(false);
+      expect(after!.anyOutside).toBe(false);
+    });
   });
 
   it('splits an excursion at local midnight', () => {
@@ -200,14 +262,14 @@ describe('summary', () => {
       days,
       limits,
     );
-    expect(summarizeProbe(rows, limits)).toEqual({
+    expect(summarizeProbe(rows, true)).toEqual({
       daysWithData: 2,
       daysWithinLimits: 1,
       daysOutside: 1,
       daysWithoutData: 1,
       minutesOutside: 5,
     });
-    expect(summarizeProbe(rows, null).minutesOutside).toBeNull();
+    expect(summarizeProbe(rows, false).minutesOutside).toBeNull();
   });
 });
 
@@ -215,9 +277,15 @@ describe('silence gaps', () => {
   const from = Date.parse('2026-03-01T03:00:00Z');
   const to = from + 24 * 60 * MIN;
   const t = (m: number) => from + m * MIN;
+  const win = (over: Partial<Parameters<typeof detectGaps>[1]> = {}) => ({
+    fromMs: from,
+    toMs: to,
+    sinceMs: 0,
+    ...over,
+  });
 
   it('lists silences of at least 15 minutes between readings', () => {
-    const gaps = detectGaps([t(0), t(5), t(20), t(40), t(41)], from, to, 0);
+    const gaps = detectGaps([t(0), t(5), t(20), t(40), t(41)], win());
     // 5 -> 20 is exactly 15 min: a gap; 20 -> 40 is 20 min; the end of the period is 1399 min away.
     expect(gaps).toEqual([
       { fromMs: t(5), toMs: t(20) },
@@ -227,21 +295,64 @@ describe('silence gaps', () => {
   });
 
   it('14 minutes is not a gap', () => {
-    expect(detectGaps([t(0), t(14), t(28)], from, t(29), 0)).toEqual([]);
+    expect(detectGaps([t(0), t(14), t(28)], win({ toMs: t(29) }))).toEqual([]);
   });
 
   it('a device with no reading at all is silent for the whole period (since the claim)', () => {
-    expect(detectGaps([], from, to, 0)).toEqual([{ fromMs: from, toMs: to }]);
-    expect(detectGaps([], from, to, t(600))).toEqual([{ fromMs: t(600), toMs: to }]);
-    expect(detectGaps([], from, to, to)).toEqual([]);
+    expect(detectGaps([], win())).toEqual([{ fromMs: from, toMs: to }]);
+    expect(detectGaps([], win({ sinceMs: t(600) }))).toEqual([{ fromMs: t(600), toMs: to }]);
+    expect(detectGaps([], win({ sinceMs: to }))).toEqual([]);
   });
 
-  it('is clipped to the period; readings outside it do not matter', () => {
-    const gaps = detectGaps([t(-30), t(100)], from, to, 0);
+  it('is clipped to the period', () => {
+    const gaps = detectGaps([t(-30), t(100)], win());
     expect(gaps).toEqual([
       { fromMs: from, toMs: t(100) },
       { fromMs: t(100), toMs: to },
     ]);
+  });
+
+  describe('across the boundaries', () => {
+    it('start: a silence that began before the period is measured whole, reported from the start', () => {
+      // Last reading 10 min before the period, next 10 min after it: 20 min of silence, 10 inside.
+      expect(detectGaps([t(-10), t(10)], win({ toMs: t(20) }))).toEqual([
+        { fromMs: from, toMs: t(10) },
+      ]);
+      // 14 min in total across the start is not a gap.
+      expect(detectGaps([t(-10), t(4)], win({ toMs: t(10) }))).toEqual([]);
+    });
+
+    it('start: no reading in the margin means the last one is older, so the silence counts', () => {
+      const known = { knownFromMs: t(-15) };
+      expect(detectGaps([t(5)], win({ ...known, toMs: t(10) }))).toEqual([
+        { fromMs: from, toMs: t(5) },
+      ]);
+      // ...but not before the device existed.
+      expect(detectGaps([t(5)], win({ ...known, toMs: t(10), sinceMs: t(0) }))).toEqual([]);
+    });
+
+    it('end: a silence that ends after the period is reported up to the end', () => {
+      // Last reading 5 min before the end, next 12 min after it: 17 min, 5 inside.
+      expect(
+        detectGaps([t(1430), t(1435), t(1452)], win({ toMs: t(1440), sinceMs: t(1430) })),
+      ).toEqual([{ fromMs: t(1435), toMs: t(1440) }]);
+      // 10 min in total across the end is not a gap.
+      expect(
+        detectGaps([t(1430), t(1435), t(1445)], win({ toMs: t(1440), sinceMs: t(1430) })),
+      ).toEqual([]);
+    });
+
+    it('end: no reading in the margin means the next one is later, so the silence counts', () => {
+      const known = { knownUntilMs: t(1440 + 15) };
+      const since = { sinceMs: t(1430) };
+      expect(detectGaps([t(1436)], win({ ...known, ...since, toMs: t(1440) }))).toEqual([
+        { fromMs: t(1436), toMs: t(1440) },
+      ]);
+      // A period still running (end = now) has no later reading to wait for.
+      expect(
+        detectGaps([t(1436)], win({ ...since, toMs: t(1440), knownUntilMs: t(1440) })),
+      ).toEqual([]);
+    });
   });
 });
 

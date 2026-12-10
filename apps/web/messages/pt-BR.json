@@ -135,7 +135,13 @@
     "download": "Baixar PDF",
     "errorRequired": "Escolha a data inicial e a final.",
     "errorOrder": "A data final é anterior à inicial.",
-    "errorTooLong": "O período é de no máximo {max} dias."
+    "errorTooLong": "O período é de no máximo {max} dias.",
+    "downloading": "Preparando o PDF…",
+    "errorTooLarge": "Há dados demais neste período para um relatório: escolha um período menor.",
+    "errorForbidden": "Você não tem acesso ao relatório desta unidade.",
+    "errorNotFound": "Unidade não encontrada.",
+    "errorRateLimited": "Muitos relatórios pedidos: aguarde um instante e tente de novo.",
+    "errorOther": "Não foi possível gerar o relatório. Tente de novo."
   },
   "Platform": {
     "title": "Plataforma",

@@ -1,15 +1,21 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { TemperatureReportQuery } from '@sentinela/schemas';
+import { DeviceConfigBaseSchema, type TemperatureReportQuery } from '@sentinela/schemas';
 import type { Actor } from '../auth/actor.js';
 import { auditAs, writeAudit } from '../audit/audit.js';
 import { PrismaService } from '../db/prisma.service.js';
-import { probeLimitsFromConfig, toNumber } from '../devices/config-logic.js';
+import { rateLimited, validation } from '../common/api-error.js';
+import { Throttle } from '../common/throttle.js';
 import type { RawClient } from '../devices/series.sql.js';
 import { PolicyService } from '../policy/policy.service.js';
 import { buildTemperatureReport, READING_MARGIN_MS, type DeviceInput } from './build.js';
 import { slugify } from './format.js';
 import { renderTemperatureReport } from './render.js';
-import { queryReadings, queryThresholds } from './reports.sql.js';
+import {
+  MAX_REPORT_READINGS,
+  countReadings,
+  queryReadings,
+  queryThresholds,
+} from './reports.sql.js';
 import { isKnownTimeZone, reportDays } from './time.js';
 
 export interface GeneratedReport {
@@ -17,11 +23,18 @@ export interface GeneratedReport {
   filename: string;
 }
 
+/** Reports one actor may start per minute. */
+export const REPORTS_PER_MINUTE = 10;
+
 @Injectable()
 export class ReportsService {
+  /** Actors with a report being built: one at a time each (a report is heavy). */
+  private readonly running = new Set<string>();
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PolicyService) private readonly policy: PolicyService,
+    @Inject(Throttle) private readonly throttle: Throttle,
   ) {}
 
   /**
@@ -32,6 +45,21 @@ export class ReportsService {
     actor: Actor,
     q: TemperatureReportQuery,
     now = new Date(),
+  ): Promise<GeneratedReport> {
+    this.throttle.hit(`report:${actor.userId}`, REPORTS_PER_MINUTE);
+    if (this.running.has(actor.userId)) throw rateLimited();
+    this.running.add(actor.userId);
+    try {
+      return await this.build(actor, q, now);
+    } finally {
+      this.running.delete(actor.userId);
+    }
+  }
+
+  private async build(
+    actor: Actor,
+    q: TemperatureReportQuery,
+    now: Date,
   ): Promise<GeneratedReport> {
     const site = await this.policy.assertSiteAccess(actor, q.siteId);
     const tenantId = site.tenantId;
@@ -48,22 +76,32 @@ export class ReportsService {
         deviceId: true,
         name: true,
         createdAt: true,
-        configVersion: true,
         provisioned: { select: { probeCount: true, claimedAt: true } },
-        config: { select: { appliedVersion: true, appliedValues: true } },
       },
     });
     const deviceIds = devices.map((d) => d.id);
     const raw = this.prisma.client as unknown as RawClient;
 
-    const [readings, thresholds, alarms] = await Promise.all([
-      queryReadings(raw, {
-        tenantId,
-        deviceIds,
-        from: new Date(periodStart.getTime() - READING_MARGIN_MS),
-        to: new Date(periodEnd.getTime() + READING_MARGIN_MS),
+    const readingsQuery = {
+      tenantId,
+      siteId: site.id,
+      deviceIds,
+      from: new Date(periodStart.getTime() - READING_MARGIN_MS),
+      to: new Date(periodEnd.getTime() + READING_MARGIN_MS),
+    };
+    // Count first: a report that would read too many rows is refused before any is loaded.
+    if ((await countReadings(raw, readingsQuery)) > MAX_REPORT_READINGS) {
+      throw validation('Too many readings in this period for one report: choose a shorter period');
+    }
+
+    const [readings, thresholds, history, alarms] = await Promise.all([
+      queryReadings(raw, readingsQuery),
+      queryThresholds(raw, { tenantId, deviceIds, periodEnd }),
+      this.prisma.client.deviceConfigHistory.findMany({
+        where: { tenantId, deviceId: { in: deviceIds }, appliedAt: { lt: periodEnd } },
+        orderBy: [{ appliedAt: 'asc' }, { version: 'asc' }],
+        select: { deviceId: true, appliedAt: true, values: true },
       }),
-      queryThresholds(raw, { tenantId, deviceIds }),
       this.prisma.client.alarm.findMany({
         where: {
           tenantId,
@@ -89,16 +127,18 @@ export class ReportsService {
         name: d.name,
         probeCount: d.provisioned.probeCount,
         since: d.provisioned.claimedAt ?? d.createdAt,
-        configLimits: probeLimitsFromConfig(
-          d.config
-            ? {
-                appliedValues: d.config.appliedValues,
-                appliedVersion:
-                  d.config.appliedVersion === null ? null : toNumber(d.config.appliedVersion),
-                deviceConfigVersion: toNumber(d.configVersion),
-              }
-            : null,
-        ),
+        configHistory: history
+          .filter((h) => h.deviceId === d.id)
+          .map((h) => {
+            // Only what the device confirmed counts: a stored value that does not parse has no limits.
+            const parsed = DeviceConfigBaseSchema.safeParse(h.values);
+            return {
+              appliedAt: h.appliedAt,
+              probes: parsed.success
+                ? parsed.data.probes.map((p) => ({ highC: p.highC, lowC: p.lowC }))
+                : [],
+            };
+          }),
         highByChannel: high,
         lowByChannel: low,
       };

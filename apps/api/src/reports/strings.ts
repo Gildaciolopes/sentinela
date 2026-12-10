@@ -19,6 +19,12 @@ export interface ReportStrings {
   limitLow: string;
   limitNone: string;
   limitSource: Record<'config' | 'alarm' | 'none', string>;
+  /** Header of a probe whose limits changed within the period: "until 20/03 14:05: ...". */
+  limitsUntil: (to: string) => string;
+  limitsFromUntil: (from: string, to: string) => string;
+  limitsThen: string;
+  limitsChangedNote: string;
+  outsideGapsNote: string;
   colDate: string;
   colMin: string;
   colMax: string;
@@ -113,6 +119,12 @@ const pt: ReportStrings = {
     alarm: 'últimos limites de alarme',
     none: 'limites não configurados',
   },
+  limitsUntil: (to) => `até ${to}`,
+  limitsFromUntil: (from, to) => `de ${from} até ${to}`,
+  limitsThen: 'depois',
+  limitsChangedNote:
+    'Os limites mudaram no período: minutos fora e valores em negrito usam os limites em vigor no momento de cada leitura.',
+  outsideGapsNote: 'Minutos fora não incluem períodos sem comunicação (ver lista de falhas).',
   colDate: 'Data',
   colMin: 'Mín (°C)',
   colMax: 'Máx (°C)',
@@ -186,6 +198,13 @@ const en: ReportStrings = {
     alarm: 'latest alarm thresholds',
     none: 'limits not configured',
   },
+  limitsUntil: (to) => `until ${to}`,
+  limitsFromUntil: (from, to) => `from ${from} until ${to}`,
+  limitsThen: 'then',
+  limitsChangedNote:
+    'The limits changed during the period: minutes outside and values in bold use the limits in force at the time of each reading.',
+  outsideGapsNote:
+    'Minutes outside do not include periods without communication (see the list of gaps).',
   colDate: 'Date',
   colMin: 'Min (°C)',
   colMax: 'Max (°C)',

@@ -191,6 +191,7 @@ describe('checkTenantScope: other cases', () => {
         'AuditLog',
         'Device',
         'DeviceConfig',
+        'DeviceConfigHistory',
         'Employee',
         'EmployeeSite',
         'Invitation',
@@ -208,6 +209,7 @@ describe('checkTenantScope: other cases', () => {
     for (const model of [
       'Device',
       'DeviceConfig',
+      'DeviceConfigHistory',
       'Reading',
       'AlarmEvent',
       'Alarm',

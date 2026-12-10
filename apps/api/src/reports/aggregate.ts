@@ -39,6 +39,8 @@ export interface DayRow {
   minutesOutside: number | null;
   /** Whether any reading of the day is outside the limits. */
   anyOutside: boolean;
+  /** Which printed figures were outside the limits in force at the time of their reading. */
+  outside: { min: boolean; max: boolean; at08: boolean; at16: boolean };
 }
 
 const toC = (centi: number): number => centi / 100;
@@ -85,33 +87,80 @@ export function nearestWithin(
   return best;
 }
 
+/** The limits in force from `fromMs` on (until the next point); the first point starts at -Infinity. */
+export interface LimitsPoint {
+  fromMs: number;
+  /** null = not configured. */
+  limits: Limits | null;
+}
+export type LimitsTimeline = readonly LimitsPoint[];
+
+export const constantTimeline = (limits: Limits | null): LimitsTimeline => [
+  { fromMs: -Infinity, limits },
+];
+
+/** The limits in force at `t`; null before the first point or when none are configured. */
+export function limitsAt(timeline: LimitsTimeline, t: number): Limits | null {
+  let found: Limits | null = null;
+  for (const p of timeline) {
+    if (p.fromMs > t) break;
+    found = p.limits;
+  }
+  return found;
+}
+
+/** Whether any limit was ever in force on the timeline (else minutes outside are not computed). */
+export const timelineMeasured = (timeline: LimitsTimeline): boolean =>
+  timeline.some((p) => hasLimits(p.limits));
+
+export interface AggregateOptions {
+  /** The time up to which the data is known (the generation time): the last reading holds no longer. */
+  untilMs?: number;
+}
+
 /**
  * One row per day for one probe. `samples` may reach a little beyond the period at both ends: the
  * value held across the first and last boundary counts toward the minutes outside.
  *
- * Minutes outside integrate the held value: each reading holds until the next one, and an interval
- * counts only when it is shorter than a gap (a longer silence says nothing about the temperature
- * and shows up in the gap list instead). Intervals are split at midnight of the site's time zone.
+ * Minutes outside integrate the held value against the limits in force at each moment (`limits`
+ * is one fixed pair or a timeline of limit changes): each reading holds until the next one, but at
+ * most {@link GAP_MS}. Past that a silence says nothing about the temperature and shows up in the
+ * gap list instead. Intervals are split at midnight of the site's time zone and at every change
+ * of limits.
  */
 export function aggregateProbe(
   samples: readonly Sample[],
   days: readonly ReportDay[],
-  limits: Limits | null,
+  limits: Limits | null | LimitsTimeline,
+  options: AggregateOptions = {},
 ): DayRow[] {
-  const measured = hasLimits(limits);
+  const timeline: LimitsTimeline = Array.isArray(limits)
+    ? (limits as LimitsTimeline)
+    : constantTimeline(limits as Limits | null);
+  const measured = timelineMeasured(timeline);
   const outsideMs = days.map(() => 0);
 
   if (measured) {
     let d = 0;
-    for (let i = 0; i + 1 < samples.length; i++) {
+    let k = 0;
+    for (let i = 0; i < samples.length; i++) {
       const a = samples[i]!;
-      const b = samples[i + 1]!;
-      if (b.t - a.t >= GAP_MS || !isOutside(a.c, limits)) continue;
-      while (d < days.length && days[d]!.endMs <= a.t) d++;
-      for (let j = d; j < days.length && days[j]!.startMs < b.t; j++) {
-        const from = Math.max(a.t, days[j]!.startMs);
-        const to = Math.min(b.t, days[j]!.endMs);
-        if (to > from) outsideMs[j]! += to - from;
+      const next = samples[i + 1];
+      const end = Math.min(next ? next.t : (options.untilMs ?? Infinity), a.t + GAP_MS);
+      let t = a.t;
+      while (t < end) {
+        while (k + 1 < timeline.length && timeline[k + 1]!.fromMs <= t) k++;
+        while (d < days.length && days[d]!.endMs <= t) d++;
+        if (d >= days.length) break;
+        if (t < days[d]!.startMs) {
+          t = days[d]!.startMs;
+          continue;
+        }
+        let stop = Math.min(end, days[d]!.endMs);
+        if (k + 1 < timeline.length) stop = Math.min(stop, timeline[k + 1]!.fromMs);
+        const here = timeline[k]!.fromMs <= t ? timeline[k]!.limits : null;
+        if (isOutside(a.c, here)) outsideMs[d]! += stop - t;
+        t = stop;
       }
     }
   }
@@ -131,20 +180,32 @@ export function aggregateProbe(
         at16C: null,
         minutesOutside: null,
         anyOutside: false,
+        outside: { min: false, max: false, at08: false, at16: false },
       };
     }
     let min = Infinity;
     let max = -Infinity;
+    let minOut = false;
+    let maxOut = false;
     let sum = 0;
     let anyOutside = false;
     for (const s of inDay) {
-      if (s.c < min) min = s.c;
-      if (s.c > max) max = s.c;
+      const out = measured && isOutside(s.c, limitsAt(timeline, s.t));
+      if (s.c < min) {
+        min = s.c;
+        minOut = out;
+      } else if (s.c === min) minOut ||= out;
+      if (s.c > max) {
+        max = s.c;
+        maxOut = out;
+      } else if (s.c === max) maxOut ||= out;
       sum += s.c;
-      if (measured && isOutside(s.c, limits)) anyOutside = true;
+      if (out) anyOutside = true;
     }
     const at08 = nearestWithin(samples, day.at08Ms);
     const at16 = nearestWithin(samples, day.at16Ms);
+    const flag = (s: Sample | null) =>
+      s !== null && measured && isOutside(s.c, limitsAt(timeline, s.t));
     const minutes = measured ? Math.ceil(outsideMs[idx]! / 60_000) : null;
     return {
       date: day.date,
@@ -157,6 +218,7 @@ export function aggregateProbe(
       // A single out-of-limit reading always shows (at least 1 min), even when its interval was a gap.
       minutesOutside: minutes === null ? null : anyOutside ? Math.max(minutes, 1) : minutes,
       anyOutside,
+      outside: { min: minOut, max: maxOut, at08: flag(at08), at16: flag(at16) },
     };
   });
 }
@@ -166,34 +228,54 @@ export interface Gap {
   toMs: number;
 }
 
+export interface GapWindow {
+  /** The period (clipped to the generation time at the end). */
+  fromMs: number;
+  toMs: number;
+  /** When the device started to exist (its claim): nothing before it counts as silence. */
+  sinceMs: number;
+  /**
+   * The span the readings were fetched for (the period plus a margin each side). A silence that
+   * reaches past a boundary is measured up to these bounds: with no reading before `fromMs` the
+   * last one is at least that old, with none after `toMs` the next one is at least that far.
+   */
+  knownFromMs?: number;
+  knownUntilMs?: number;
+}
+
 /**
- * Silences of at least {@link GAP_MS} within `[fromMs, toMs]`, clipped to it. `sinceMs` is when
- * the device started to exist (its claim): nothing before it counts as silence. Without any
- * reading in the window the whole window is one gap.
+ * Silences of at least {@link GAP_MS} within the window, clipped to it. Readings just outside the
+ * window are part of `timestamps`: a silence that starts before the window or ends after it is
+ * measured whole and reported only for its part inside. Without any reading the whole window is
+ * one gap.
  */
-export function detectGaps(
-  timestamps: readonly number[],
-  fromMs: number,
-  toMs: number,
-  sinceMs: number,
-): Gap[] {
-  const start = Math.max(fromMs, sinceMs);
-  if (toMs - start < GAP_MS) return [];
+export function detectGaps(timestamps: readonly number[], w: GapWindow): Gap[] {
+  const knownFrom = w.knownFromMs ?? w.fromMs;
+  const knownUntil = w.knownUntilMs ?? w.toMs;
   const gaps: Gap[] = [];
-  let prev = start;
-  const consider = (to: number) => {
-    if (to - prev >= GAP_MS) gaps.push({ fromMs: prev, toMs: to });
+  const consider = (prev: number, next: number) => {
+    if (next - prev < GAP_MS) return;
+    const from = Math.max(prev, w.fromMs, w.sinceMs);
+    const to = Math.min(next, w.toMs);
+    if (to > from) gaps.push({ fromMs: from, toMs: to });
   };
+
+  // The last reading before the window; without one, a bound on it.
+  let prev = Math.max(w.sinceMs, knownFrom);
   for (const t of timestamps) {
-    if (t <= start) {
-      prev = start;
-      continue;
+    if (t >= w.fromMs) break;
+    prev = Math.max(t, w.sinceMs);
+  }
+  for (const t of timestamps) {
+    if (t < w.fromMs) continue;
+    if (t >= w.toMs) {
+      consider(prev, t);
+      return gaps;
     }
-    if (t > toMs) break;
-    consider(t);
+    consider(prev, t);
     prev = t;
   }
-  consider(toMs);
+  consider(prev, Math.max(knownUntil, w.toMs));
   return gaps;
 }
 
@@ -206,9 +288,8 @@ export interface ProbeSummary {
   minutesOutside: number | null;
 }
 
-export function summarizeProbe(rows: readonly DayRow[], limits: Limits | null): ProbeSummary {
+export function summarizeProbe(rows: readonly DayRow[], measured: boolean): ProbeSummary {
   const withData = rows.filter((r) => r.count > 0);
-  const measured = hasLimits(limits);
   const outside = measured
     ? withData.filter((r) => r.anyOutside || (r.minutesOutside ?? 0) > 0).length
     : 0;

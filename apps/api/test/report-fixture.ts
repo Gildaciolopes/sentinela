@@ -19,6 +19,11 @@ export const FIXTURE_GENERATED_AT = new Date('2026-03-04T15:30:00.000Z');
 const STEP_MS = 5 * 60_000;
 const NO_READING = -32768;
 
+/** Local midnight of 2026-03-01 in America/Sao_Paulo (UTC-3, no DST in 2026). */
+const START_MS = reportDays(FIXTURE_FROM, FIXTURE_FROM, FIXTURE_ZONE)[0]!.startMs;
+const END_MS = reportDays(FIXTURE_TO, FIXTURE_TO, FIXTURE_ZONE)[0]!.endMs;
+const hour = (day: number, h: number, m = 0) => START_MS + day * 86_400_000 + (h * 60 + m) * 60_000;
+
 const DEVICES: DeviceInput[] = [
   {
     id: 'dev-camara',
@@ -26,10 +31,29 @@ const DEVICES: DeviceInput[] = [
     name: 'Câmara fria 1',
     probeCount: 2,
     since: new Date('2026-02-20T12:00:00.000Z'),
-    // Probe 1 (fridge) has an applied configuration; probe 2 (freezer) only has an alarm threshold.
-    configLimits: [{ highC: 8, lowC: 0 }],
-    highByChannel: new Map([[1, -15]]),
-    lowByChannel: new Map(),
+    // Before the first applied configuration the alarm thresholds stand in. Then the fridge limit
+    // is tight (3.6 °C) until the owner raises it to 8 °C on day 2 at noon; the freezer keeps -15 °C.
+    configHistory: [
+      {
+        appliedAt: new Date(hour(0, 6)),
+        probes: [
+          { highC: 3.6, lowC: 0 },
+          { highC: -15, lowC: null },
+        ],
+      },
+      {
+        appliedAt: new Date(hour(1, 12)),
+        probes: [
+          { highC: 8, lowC: 0 },
+          { highC: -15, lowC: null },
+        ],
+      },
+    ],
+    highByChannel: new Map([
+      [0, 8],
+      [1, -15],
+    ]),
+    lowByChannel: new Map([[0, 0]]),
   },
   {
     id: 'dev-balcao',
@@ -37,16 +61,11 @@ const DEVICES: DeviceInput[] = [
     name: 'Balcão expositor',
     probeCount: 1,
     since: new Date('2026-02-20T12:00:00.000Z'),
-    configLimits: null,
+    configHistory: [],
     highByChannel: new Map(),
     lowByChannel: new Map(),
   },
 ];
-
-/** Local midnight of 2026-03-01 in America/Sao_Paulo (UTC-3, no DST in 2026). */
-const START_MS = reportDays(FIXTURE_FROM, FIXTURE_FROM, FIXTURE_ZONE)[0]!.startMs;
-const END_MS = reportDays(FIXTURE_TO, FIXTURE_TO, FIXTURE_ZONE)[0]!.endMs;
-const hour = (day: number, h: number, m = 0) => START_MS + day * 86_400_000 + (h * 60 + m) * 60_000;
 
 function readings(): ReadingRow[] {
   const rows: ReadingRow[] = [];

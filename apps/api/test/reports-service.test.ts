@@ -3,21 +3,39 @@ import { describe, expect, it } from 'vitest';
 import { TemperatureReportQuerySchema } from '@sentinela/schemas';
 import type { Actor } from '../src/auth/actor.js';
 import type { PrismaService } from '../src/db/prisma.service.js';
+import { Throttle } from '../src/common/throttle.js';
 import { checkTenantScope } from '../src/db/tenant-scope.js';
 import { probeLimitsFromConfig } from '../src/devices/config-logic.js';
 import { PolicyService } from '../src/policy/policy.service.js';
 import { ReportsController } from '../src/reports/reports.controller.js';
 import { ReportsService } from '../src/reports/reports.service.js';
-import { readingsSql, thresholdsSql } from '../src/reports/reports.sql.js';
+import {
+  MAX_REPORT_READINGS,
+  readingsCountSql,
+  readingsSql,
+  thresholdsSql,
+} from '../src/reports/reports.sql.js';
 
 describe('report SQL carries the tenant condition', () => {
   const readings = readingsSql({
     tenantId: 'tenant-a',
+    siteId: 'site-1',
     deviceIds: ['d1', 'd2'],
     from: new Date('2026-03-01T00:00:00Z'),
     to: new Date('2026-03-02T00:00:00Z'),
   });
-  const thresholds = thresholdsSql({ tenantId: 'tenant-a', deviceIds: ['d1'] });
+  const thresholds = thresholdsSql({
+    tenantId: 'tenant-a',
+    deviceIds: ['d1'],
+    periodEnd: new Date('2026-03-02T00:00:00Z'),
+  });
+  const count = readingsCountSql({
+    tenantId: 'tenant-a',
+    siteId: 'site-1',
+    deviceIds: ['d1', 'd2'],
+    from: new Date('2026-03-01T00:00:00Z'),
+    to: new Date('2026-03-02T00:00:00Z'),
+  });
 
   it('readings: explicit tenantId bound next to the device ids and the period bounds', () => {
     expect(readings.text).toMatch(/r\."tenantId" = \$\d+/);
@@ -28,6 +46,23 @@ describe('report SQL carries the tenant condition', () => {
     expect(readings.values).toContain('2026-03-02T00:00:00.000Z');
   });
 
+  it('readings and their count carry the site as well as the tenant (defence in depth)', () => {
+    for (const sql of [readings, count]) {
+      expect(sql.text).toMatch(/r\."tenantId" = \$\d+/);
+      expect(sql.text).toMatch(/r\."siteId" = \$\d+/);
+      expect(sql.values).toContain('tenant-a');
+      expect(sql.values).toContain('site-1');
+    }
+    expect(count.text).toContain('count(*)');
+    expect(count.values).toContainEqual(['d1', 'd2']);
+  });
+
+  it('thresholds: only alarms from before the first applied configuration, tenant on the history too', () => {
+    expect(thresholds.text).toContain('"DeviceConfigHistory"');
+    expect(thresholds.text).toMatch(/h\."tenantId" = \$\d+/);
+    expect(thresholds.values).toContain('2026-03-02T00:00:00.000Z');
+  });
+
   it('thresholds: explicit tenantId, one row per device, probe channel and code', () => {
     expect(thresholds.text).toMatch(/a\."tenantId" = \$\d+/);
     expect(thresholds.text).toContain('DISTINCT ON (a."deviceId", a."channel", a."code")');
@@ -35,7 +70,7 @@ describe('report SQL carries the tenant condition', () => {
   });
 
   it('never interpolates values into the text', () => {
-    for (const sql of [readings, thresholds]) {
+    for (const sql of [readings, thresholds, count]) {
       expect(sql.text).not.toContain('tenant-a');
       expect(sql.text).not.toContain('d1');
     }
@@ -129,6 +164,12 @@ const prisma = {
         return Promise.resolve([]);
       },
     },
+    deviceConfigHistory: {
+      findMany: (args: { where: { tenantId: string } }) => {
+        checkTenantScope('DeviceConfigHistory', 'findMany', args);
+        return Promise.resolve([]);
+      },
+    },
     alarm: {
       findMany: (args: { where: { tenantId: string } }) => {
         checkTenantScope('Alarm', 'findMany', args);
@@ -144,7 +185,7 @@ const prisma = {
     $queryRaw: () => Promise.resolve([]),
   },
 } as unknown as PrismaService;
-const service = new ReportsService(prisma, new PolicyService(prisma));
+const service = new ReportsService(prisma, new PolicyService(prisma), new Throttle());
 
 const actor = (over: Partial<Actor>): Actor => ({
   userId: 'u1',
@@ -248,5 +289,105 @@ describe('report route', () => {
       type: 'application/pdf',
       disposition: 'attachment; filename="sentinela-x-2026-03-01-2026-03-02.pdf"',
     });
+  });
+});
+
+// --- caps and rate limits -------------------------------------------------------------------
+
+/** A service over one site with one device; `raw` answers every `$queryRaw`. */
+function serviceWith(raw: (sql: { text: string; values: unknown[] }) => unknown) {
+  const sqls: { text: string; values: unknown[] }[] = [];
+  const client = {
+    ...(prisma as unknown as { client: Record<string, unknown> }).client,
+    device: {
+      findMany: (args: { where: { tenantId: string; siteId: string } }) => {
+        checkTenantScope('Device', 'findMany', args);
+        return Promise.resolve([
+          {
+            id: 'd1',
+            deviceId: 'sntl-1',
+            name: 'Câmara',
+            createdAt: new Date('2026-01-01T00:00:00Z'),
+            provisioned: { probeCount: 1, claimedAt: null },
+          },
+        ]);
+      },
+    },
+    $queryRaw: (sql: { text: string; values: unknown[] }) => {
+      sqls.push(sql);
+      return Promise.resolve(raw(sql));
+    },
+  };
+  const p = { client } as unknown as PrismaService;
+  return { sqls, service: new ReportsService(p, new PolicyService(p), new Throttle()) };
+}
+const isCount = (sql: { text: string }) => sql.text.includes('count(*)');
+
+describe('report size cap', () => {
+  it('refuses a period with too many readings (422 VALIDATION) before loading any', async () => {
+    const { service: svc, sqls } = serviceWith((sql) =>
+      isCount(sql) ? [{ count: MAX_REPORT_READINGS + 1 }] : [],
+    );
+    let error: { getStatus(): number; getResponse(): { code: string } } | undefined;
+    try {
+      await svc.temperature(actor({}), { ...query, siteId: 'centro' });
+    } catch (e) {
+      error = e as typeof error;
+    }
+    expect(error?.getStatus()).toBe(422);
+    expect(error?.getResponse().code).toBe('VALIDATION');
+    expect(sqls.filter((q) => !isCount(q))).toHaveLength(0);
+  });
+
+  it('accepts exactly the cap, and reads the readings per device with the site filter', async () => {
+    const { service: svc, sqls } = serviceWith((sql) =>
+      isCount(sql) ? [{ count: MAX_REPORT_READINGS }] : [],
+    );
+    expect(await status(svc.temperature(actor({}), { ...query, siteId: 'centro' }))).toBe(200);
+    const readingQueries = sqls.filter((q) => q.text.includes('FROM "Reading"'));
+    expect(readingQueries).toHaveLength(2); // the count and the one device
+    for (const q of readingQueries) {
+      expect(q.text).toMatch(/r\."siteId" = \$\d+/);
+      expect(q.values).toContain('centro');
+      expect(q.values).toContain('fresh');
+    }
+  });
+});
+
+describe('report limits per actor', () => {
+  it('one report at a time: a second one while the first runs is 429 RATE_LIMITED, then it frees up', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { service: svc } = serviceWith((sql) =>
+      isCount(sql) ? gate.then(() => [{ count: 1 }]) : [],
+    );
+    const first = svc.temperature(actor({}), { ...query, siteId: 'centro' });
+    // Another user is not affected; the same user is.
+    expect(await status(svc.temperature(actor({}), { ...query, siteId: 'centro' }))).toBe(429);
+    release();
+    expect((await first).pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(await status(svc.temperature(actor({}), { ...query, siteId: 'centro' }))).toBe(200);
+  });
+
+  it('a failed report frees the slot too', async () => {
+    let fail = true;
+    const { service: svc } = serviceWith((sql) => {
+      if (isCount(sql) && fail) throw new Error('db down');
+      return isCount(sql) ? [{ count: 1 }] : [];
+    });
+    await svc.temperature(actor({}), { ...query, siteId: 'centro' }).catch(() => undefined);
+    fail = false;
+    expect(await status(svc.temperature(actor({}), { ...query, siteId: 'centro' }))).toBe(200);
+  });
+
+  it('at most 10 reports a minute per actor: the 11th is 429, another actor is not', async () => {
+    const { service: svc } = serviceWith((sql) => (isCount(sql) ? [{ count: 1 }] : []));
+    for (let i = 0; i < 10; i++) {
+      expect(await status(svc.temperature(actor({}), { ...query, siteId: 'centro' }))).toBe(200);
+    }
+    expect(await status(svc.temperature(actor({}), { ...query, siteId: 'centro' }))).toBe(429);
+    expect(
+      await status(svc.temperature(actor({ userId: 'u2' }), { ...query, siteId: 'centro' })),
+    ).toBe(200);
   });
 });

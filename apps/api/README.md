@@ -174,7 +174,7 @@ Design and rules: `docs/architecture.md` (Temperature report). Code in `src/repo
 
 | Route | Permission | Response |
 |---|---|---|
-| `GET /api/reports/temperature.pdf?siteId=&from=&to=&locale=` | `report:read` | `application/pdf`, `Content-Disposition: attachment; filename="sentinela-<site-slug>-<from>-<to>.pdf"`, `Cache-Control: no-store`. `from`/`to` are `YYYY-MM-DD` in the site's time zone, both included, at most 31 days; `locale` is `pt-BR` (default) or `en`. Another tenant's or unknown site is 404, a site outside an ADMIN's assignments 403, a bad range or date 422. Audited as `report.temperature`. |
+| `GET /api/reports/temperature.pdf?siteId=&from=&to=&locale=` | `report:read` | `application/pdf`, `Content-Disposition: attachment; filename="sentinela-<site-slug>-<from>-<to>.pdf"`, `Cache-Control: no-store`. `from`/`to` are `YYYY-MM-DD` in the site's time zone, both included, at most 31 days; `locale` is `pt-BR` (default) or `en`. Another tenant's or unknown site is 404, a site outside an ADMIN's assignments 403, a bad range or date 422, a period with over 600 000 readings 422 (`VALIDATION`, choose a shorter period), more than 10 reports a minute or a second one while one runs for the same user 429 (`RATE_LIMITED`). Audited as `report.temperature`. |
 
 - `aggregate.ts` (daily figures, minutes outside, readings at 08:00 / 16:00, gaps), `time.ts` (local
   days and DST), `build.ts` (report data), `render.ts` (pdfkit, A4), `strings.ts` / `format.ts`
@@ -185,8 +185,13 @@ Design and rules: `docs/architecture.md` (Temperature report). Code in `src/repo
   text `temperature-report.txt` / `.en.txt` (extracted with `unpdf`, a dev dependency) are
   compared in `test/reports-render.test.ts`. After an intentional change to the layout or the
   strings, regenerate them with `pnpm --filter @sentinela/api report:golden` and review the diff.
-- A very long period of a device that sends every few seconds reads a few hundred thousand rows
-  into memory; the 31-day cap and the 5 s minimum telemetry interval bound it.
+- Limits: `DeviceConfigHistory` (one row per applied config version, written by
+  `PrismaIngestStore.recordConfigResult`; the migration backfills it from `DeviceConfig`) gives the
+  limits in force at each time, so a mid-period change counts minutes against the right limit; see
+  `docs/architecture.md`. Before the first applied version the alarm thresholds stand in.
+- A count query runs before the readings are read (one query per device afterwards): over
+  `MAX_REPORT_READINGS` (600 000) the request is a 422, so memory stays bounded whatever the
+  telemetry interval.
 
 ## Alerts
 
