@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AiRuntime } from './ai/ai.runtime.js';
 import { AlertsRuntime } from './alerts/alerts.runtime.js';
+import { BillingRuntime } from './billing/billing.runtime.js';
 import { loadWorkerConfig } from './config.js';
 import { LeadRetentionScheduler } from './leads/lead-retention.scheduler.js';
 import { ConfigScheduler } from './ingest/config-scheduler.js';
@@ -34,6 +35,7 @@ async function bootstrap(): Promise<void> {
       await app.get(LeadRetentionScheduler).stop();
       await app.get(AlertsRuntime).stop();
       await app.get(AiRuntime).stop();
+      await app.get(BillingRuntime).stop();
       await app.close();
     } catch (error) {
       logger.error(error instanceof Error ? error.message : 'shutdown failed');
@@ -43,7 +45,7 @@ async function bootstrap(): Promise<void> {
   };
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
-  logger.log('worker running (ingestion, alerts, mail, ai)');
+  logger.log('worker running (ingestion, alerts, mail, ai, billing)');
 }
 
 void bootstrap();

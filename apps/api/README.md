@@ -24,6 +24,7 @@ reports.
 - Alerts (below): recipients, notification pipeline, mail budget, acknowledgement (dashboard and
   signed e-mail link) and live alarm updates (SSE).
 - AI diagnosis, weekly reports and machine questions (below): Claude in the worker only.
+- Billing (below): plans, device pool, subscription, payment webhook; Asaas sandbox and a local fake.
 - Graceful shutdown on SIGTERM/SIGINT.
 
 ## Accounts and multitenancy
@@ -263,6 +264,56 @@ results and enqueues questions. Design, budget and flow: `docs/architecture.md`.
     `ai:eval --yes` runs the eight cases live, checks them and writes `eval/results/<date>.md`.
 - Tests are unit tests with a mocked SDK and fixtures; no test calls the API.
 
+## Billing (sandbox only)
+
+`src/billing/`: plans, the device pool, the subscription and the payment webhook. Design and rules:
+`docs/architecture.md` (Billing). Money is integer BRL cents everywhere; the Asaas adapter converts to
+reais (`value: 49.9`) at the edge only.
+
+- **Provider**: `PaymentProvider` (`createCustomer`, `createSubscription`, `updateSubscriptionValue`,
+  `cancelSubscription`, `getPaymentUrl`) with `AsaasProvider` (`fetch` to `ASAAS_BASE_URL`, header
+  `access_token`, 10 s timeout, typed `ProviderError`, the key is never logged or put in a message)
+  and `FakeProvider` (deterministic ids, calls recorded in Redis, used by CI and `make e2e`).
+  `BILLING_PROVIDER=fake` is the default; `asaas` must be asked for explicitly (a key alone never
+  selects it) and needs `ASAAS_API_KEY` and `ASAAS_WEBHOOK_TOKEN`. The config refuses the fake in
+  production and a non-sandbox `ASAAS_BASE_URL` unless `ASAAS_ALLOW_PRODUCTION=true`.
+- **Pricing**: `GET /api/public/pricing`, `POST /api/public/quote` (public, 30/min per address),
+  `PUT /api/platform/pricing` (PLATFORM, audited, tiers must cover every device count once).
+  Marginal volume tiers in the `PriceTier` table, illustrative until validated.
+- **Subscription** (OWNER, `billing:manage`; an ADMIN gets 403): `GET /api/billing`,
+  `POST /api/billing/checkout` (only with no subscription or a CANCELED one), `PUT /api/billing/quantity`
+  (increase now, decrease next cycle), `PUT /api/billing/allocations` (the request replaces the
+  allocations; never calls the gateway), `POST /api/billing/cancel` (the tenant stays ACTIVE).
+  `GET /api/billing/notice` returns `{ subscriptionStatus }` to every user of the tenant (no amounts).
+  Quantity, allocations and cancel run under a row lock on the tenant and call the gateway inside the
+  transaction, so a gateway failure changes nothing.
+- **Pool**: `POST /api/devices/claim` also needs a free slot in the site's allocation (409 with a
+  message starting `POOL_FULL`); with no subscription (or a CANCELED one) the PLATFORM-set
+  `pilotDevicePool` (`PUT /api/platform/tenants/:id/pilot-pool`) is the limit. The claim takes the same
+  tenant row lock, so two claims for the last slot cannot both pass.
+- **Webhook** `POST /api/webhooks/asaas` (public, no `Origin` needed): the `asaas-access-token` header
+  is compared in constant time with `ASAAS_WEBHOOK_TOKEN` (wrong, missing or unset: the same 401). The
+  event is stored in `BillingEvent` (unique provider event id) before anything else, queued on
+  `billing-events` and answered `200 { received: true }`; a duplicate is a 200 and is not applied
+  again. The worker (`BillingRuntime`) applies it (`BillingEventProcessor`): invoices are keyed by the
+  provider payment id and only move forward, the subscription status follows the invoices, an unknown
+  tenant or event is stored and marked processed. A sweep every 10 minutes turns billing cycles
+  (applies a scheduled decrease: gateway first, then the database) and replays events whose job was lost.
+- **Help and support**: `POST /api/billing/help` (OWNER, 10/hour, 202 `{ id }`) queues the AI task
+  `help` (grounded on `src/ai/help-facts.ts` and the current tiers), `GET /api/billing/help/:id` polls
+  it; `POST /api/billing/support` (OWNER or ADMIN) stores a `SupportRequest` and e-mails
+  `LEADS_NOTIFY_EMAIL`.
+- **Test hooks** (`/api/test/billing/*`, PLATFORM, 404 unless the fake provider is selected and
+  `NODE_ENV` is not production): emit an Asaas-shaped event for a tenant, read an event's state and the
+  calls the fake received. They go through the real intake, queue and worker.
+- **Try the real sandbox**: create a sandbox account at asaas.com, put the key in `.env`
+  (`BILLING_PROVIDER=asaas`, `ASAAS_API_KEY=...`, `ASAAS_WEBHOOK_TOKEN=<random, 16+ chars>`), register
+  the webhook in the Asaas sandbox panel for `https://<public api host>/api/webhooks/asaas` with the
+  same token (use a tunnel for a local stack), check out as an owner, then confirm the charge in the
+  panel (or `POST /v3/sandbox/payment/{id}/confirm`) and watch the invoice and status change.
+- Tests: unit tests with a mocked `fetch`, an in-memory stand-in for the database (`test/billing-fakes.ts`)
+  and the fake provider; no test calls Asaas.
+
 ## Environment
 
 | Variable             | Default                                   | Notes                                                  |
@@ -287,6 +338,11 @@ results and enqueues questions. Design, budget and flow: `docs/architecture.md`.
 | `ANTHROPIC_API_KEY`  | none                                      | worker only, never committed; never reaches the API process |
 | `AI_MODEL`           | `claude-opus-5-5`                         | worker: model of every AI task                         |
 | `AI_TENANT_MONTHLY_BUDGET_USD` | `5`                             | worker: per-tenant monthly AI budget (estimated cost)  |
+| `BILLING_PROVIDER`   | `fake`                                    | `fake` or `asaas` (explicit; refused: fake in production) |
+| `ASAAS_API_KEY`      | none                                      | sandbox key, only in `.env`, never logged or committed |
+| `ASAAS_BASE_URL`     | `https://api-sandbox.asaas.com/v3`        | anything else needs `ASAAS_ALLOW_PRODUCTION=true`      |
+| `ASAAS_WEBHOOK_TOKEN` | none                                     | 16+ characters; the `asaas-access-token` webhook header (unset: every webhook is a 401) |
+| `ASAAS_ALLOW_PRODUCTION` | `false`                               | real charges: only with customers                      |
 | `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_SECURE` | none         | optional SMTP login (e.g. a Gmail app password in a pilot) |
 | `SEED_DEVICE_PASSWORD` | `sentinela-dev-device`                  | seed only: MQTT password of the four simulator devices |
 | `SMTP_HOST`          | none                                      | Mailpit in development and CI                          |
@@ -322,6 +378,7 @@ DATABASE_URL=postgresql://sentinela:sentinela-dev@localhost:5432/sentinela \
   (OWNER), `admin.centro@fresh.example` (ADMIN: Centro and Jardins), `admin.fabrica@fresh.example`
   (ADMIN: Fábrica); two employees per site, one shared by Centro and Jardins.
 - Sorveteria Polar: site Loja Praia, `owner@polar.example` (OWNER), one employee.
+- Pilot device pools (no subscription is seeded): Fresh 20, Polar 5, so claims keep working.
 - `platform@sentinela.example` (PLATFORM, no tenant).
 
 - The four simulator devices (`sim-door-01`, `sim-normal-01`, `sim-power-01`, `sim-warming-01`):

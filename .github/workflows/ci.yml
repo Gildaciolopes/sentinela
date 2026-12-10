@@ -93,6 +93,8 @@ jobs:
           ENABLE_MQTT_OBSERVER: '1'
           # The AI worker replays hand-authored/recorded fixtures: CI never calls the API.
           AI_MODE: fixture
+          # Payments go through the in-process fake: CI never contacts Asaas.
+          BILLING_PROVIDER: fake
       - name: Seed development tenants
         run: make seed
       - run: make sim-build

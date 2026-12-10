@@ -1,0 +1,19 @@
+{
+  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones. Matches the default illustrative tiers: 5 x R$ 49 + 3 x R$ 39.",
+  "recorded": false,
+  "task": "help",
+  "case": "pricing-eight-devices",
+  "contextSummary": "help=quanto custa para 8 dispositivos?",
+  "model": "claude-opus-5-5",
+  "usage": {
+    "inputTokens": 1900,
+    "outputTokens": 450,
+    "cacheReadTokens": 2600,
+    "cacheWriteTokens": 0
+  },
+  "response": {
+    "answer": "Com 8 dispositivos, os 5 primeiros custam R$ 49,00 cada (R$ 245,00) e os 3 seguintes R$ 39,00 cada (R$ 117,00), num total de R$ 362,00 por mês. As faixas são marginais: cada dispositivo paga a faixa em que a sua posição cai. Os preços são ilustrativos enquanto o Sentinela está em validação.",
+    "confidence": 0.9,
+    "usedData": ["faixas de preço vigentes"]
+  }
+}

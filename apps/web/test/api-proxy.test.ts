@@ -183,6 +183,22 @@ describe('/api/* proxy', () => {
       expect((await POST(post({ origin: 'http://evil.example' }))).status).toBe(403);
     });
 
+    it('lets provider webhooks through without an Origin header, forwarding their token', async () => {
+      vi.stubEnv('WEB_URL', 'http://localhost:3000');
+      const fn = mockFetch(async () => Response.json({ received: true }));
+      const res = await POST(
+        new Request('http://localhost:3000/api/webhooks/asaas', {
+          method: 'POST',
+          body: '{}',
+          headers: { host: 'localhost:3000', 'asaas-access-token': 'shared-token-value' },
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(new Headers(fn.mock.calls[0]![1]?.headers).get('asaas-access-token')).toBe(
+        'shared-token-value',
+      );
+    });
+
     it('forwards the browser origin unchanged', async () => {
       vi.stubEnv('WEB_URL', 'http://localhost:3000');
       const fn = mockFetch(async () => Response.json({}));

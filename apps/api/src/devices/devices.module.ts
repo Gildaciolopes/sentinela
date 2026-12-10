@@ -11,6 +11,7 @@ import {
 import { BullConfigJobs } from './config-jobs.js';
 import { DeviceConfigService } from './device-config.service.js';
 import { DevicesService } from './devices.service.js';
+import { PoolGate } from './pool-gate.js';
 import { ProvisionedInventory } from './provisioned-inventory.js';
 import { ProvisioningService } from './provisioning.service.js';
 
@@ -33,6 +34,7 @@ import { ProvisioningService } from './provisioning.service.js';
     BullConfigJobs,
     DeviceConfigService,
     ClaimService,
+    PoolGate,
     ProvisioningService,
   ],
   exports: [DevicesService],

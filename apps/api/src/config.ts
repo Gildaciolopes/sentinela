@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { loadBillingConfig, type BillingConfig } from './billing/billing-config.js';
 
 const ConfigSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
@@ -74,6 +75,8 @@ export interface Config extends DbConfig, MailConfig {
   readonly smtpUser?: string;
   readonly smtpPassword?: string;
   readonly smtpSecure: boolean;
+  /** Payment provider (F10): the fake in development and CI, Asaas sandbox in a pilot. */
+  readonly billing: BillingConfig;
 }
 
 /**
@@ -124,6 +127,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(d.SMTP_USER ? { smtpUser: d.SMTP_USER } : {}),
     ...(d.SMTP_PASSWORD ? { smtpPassword: d.SMTP_PASSWORD } : {}),
     smtpSecure: d.SMTP_SECURE,
+    billing: loadBillingConfig(env),
   };
 }
 
@@ -203,6 +207,7 @@ export interface WorkerConfig extends DbConfig, MailConfig {
   readonly aiMode: 'live' | 'fixture' | 'off';
   readonly aiModel: string;
   readonly aiTenantMonthlyBudgetUsd: number;
+  readonly billing: BillingConfig;
 }
 
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
@@ -237,6 +242,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     aiMode,
     aiModel: d.AI_MODEL,
     aiTenantMonthlyBudgetUsd: d.AI_TENANT_MONTHLY_BUDGET_USD,
+    billing: loadBillingConfig(env),
   };
 }
 

@@ -4,11 +4,18 @@ import type {
   AiRowStatus,
   AiStore,
   DiagnosisRecord,
+  HelpStore,
   SiteRef,
   WeeklyRecord,
 } from '../src/ai/jobs.js';
 import type { UsageRecord, UsageStore } from '../src/ai/runner.js';
-import type { DeviceCtx, DiagnosisTrigger, SiteCtx, WeeklyCtx } from '../src/ai/context.js';
+import type {
+  DeviceCtx,
+  DiagnosisTrigger,
+  HelpCtx,
+  SiteCtx,
+  WeeklyCtx,
+} from '../src/ai/context.js';
 import type { QuestionOutput, WeeklyReportOutput } from '@sentinela/schemas';
 
 export const usage = (over: Partial<AiTokenUsage> = {}): AiTokenUsage => ({
@@ -86,7 +93,7 @@ export const TRIGGER: DiagnosisTrigger = {
   threshold: 4,
 };
 
-export class MemoryAiStore implements AiStore {
+export class MemoryAiStore implements AiStore, HelpStore {
   diagnoses = new Map<string, DiagnosisRecord>();
   reports = new Map<string, WeeklyReportOutput>();
   /** Weeks stored without output (failed, refused, over budget). */
@@ -94,6 +101,16 @@ export class MemoryAiStore implements AiStore {
   questions = new Map<string, { id: string; deviceId: string; question: string; status: string }>();
   finished: { id: string; status: string; answer: QuestionOutput | null; reason: string | null }[] =
     [];
+  helps = new Map<
+    string,
+    { id: string; question: string; status: string; quote: HelpCtx['quote'] }
+  >();
+  finishedHelp: {
+    id: string;
+    status: string;
+    answer: QuestionOutput | null;
+    reason: string | null;
+  }[] = [];
   trigger: DiagnosisTrigger = TRIGGER;
   sites: SiteRef[] = [];
   devices: DeviceCtx[] = [DEVICE];
@@ -148,6 +165,32 @@ export class MemoryAiStore implements AiStore {
   }
   questionContext() {
     return Promise.resolve({ site: SITE, device: DEVICE });
+  }
+  helpRequest(tenantId: string, id: string) {
+    void tenantId;
+    return Promise.resolve(this.helps.get(id) ?? null);
+  }
+  helpPricing(): Promise<Pick<HelpCtx, 'tiers' | 'illustrative'>> {
+    return Promise.resolve({
+      illustrative: true,
+      tiers: [
+        { from: 1, to: 5, unitCents: 4900 },
+        { from: 6, to: null, unitCents: 3900 },
+      ],
+    });
+  }
+  finishHelp(
+    tenantId: string,
+    id: string,
+    status: 'answered' | 'failed' | 'budget_exceeded',
+    answer: QuestionOutput | null,
+    reason: string | null,
+  ): Promise<void> {
+    void tenantId;
+    this.finishedHelp.push({ id, status, answer, reason });
+    const h = this.helps.get(id);
+    if (h) h.status = status;
+    return Promise.resolve();
   }
   finishQuestion(
     tenantId: string,

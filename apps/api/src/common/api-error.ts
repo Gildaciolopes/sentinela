@@ -7,6 +7,7 @@ const STATUS: Record<ErrorCode, number> = {
   TENANT_INACTIVE: 403,
   NOT_FOUND: 404,
   CONFLICT: 409,
+  POOL_FULL: 409,
   VALIDATION: 422,
   RATE_LIMITED: 429,
 };

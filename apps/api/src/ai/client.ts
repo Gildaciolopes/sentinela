@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
 /** What every model call goes through. The real client and the fixture client implement it. */
-export type AiTask = 'diagnosis' | 'weekly_report' | 'question';
+export type AiTask = 'diagnosis' | 'weekly_report' | 'question' | 'help';
 
 export type AiMode = 'live' | 'fixture' | 'off';
 
@@ -12,6 +12,7 @@ export const TASK_EFFORT: Readonly<Record<AiTask, AiEffort>> = {
   diagnosis: 'medium',
   weekly_report: 'medium',
   question: 'low',
+  help: 'low',
 };
 
 /** Input-token budgets per task (the count_tokens check shrinks the context to fit). */
@@ -19,6 +20,7 @@ export const TASK_INPUT_BUDGET: Readonly<Record<AiTask, number>> = {
   diagnosis: 6000,
   weekly_report: 12_000,
   question: 6000,
+  help: 6000,
 };
 
 export const MAX_OUTPUT_TOKENS = 16_000;

@@ -165,6 +165,46 @@ describe('answer-question', () => {
   });
 });
 
+describe('checkout help', () => {
+  const h = {
+    id: 'h1',
+    question: 'Quanto custa para 8 dispositivos?',
+    status: 'pending',
+    quote: null,
+  };
+  const job = { tenantId: 't1', helpId: 'h1' };
+
+  it('answers with the price list and the question in the user message, task help', async () => {
+    const { client, store, jobs } = setup();
+    store.helps.set('h1', { ...h });
+    client.results = [okResult({ answer: 'R$ 362,00.', confidence: 0.9, usedData: ['faixas'] })];
+    expect(await jobs.help(job, false)).toBe('ok');
+    expect(store.finishedHelp[0]).toMatchObject({ id: 'h1', status: 'answered' });
+    const call = client.calls[0]!;
+    expect(call.task).toBe('help');
+    expect(call.request.user).toContain('dispositivos 1 a 5: R$ 49,00');
+    expect(call.request.user).toContain('dispositivos 6 em diante: R$ 39,00');
+    expect(call.request.user).toContain('Quanto custa para 8 dispositivos?');
+    // the stable system prompt holds the product facts but no price or question
+    expect(call.request.system).toContain('FATOS DO PRODUTO');
+    expect(call.request.system).not.toContain('R$ 49');
+  });
+
+  it('a question that is not pending is left alone', async () => {
+    const { client, store, jobs } = setup();
+    store.helps.set('h1', { ...h, status: 'answered' });
+    expect(await jobs.help(job, false)).toBe('noop');
+    expect(client.calls).toHaveLength(0);
+  });
+
+  it('over budget: the question ends budget_exceeded', async () => {
+    const { store, jobs } = setup(0);
+    store.helps.set('h1', { ...h });
+    await jobs.help(job, false);
+    expect(store.finishedHelp[0]).toMatchObject({ status: 'budget_exceeded' });
+  });
+});
+
 describe('weekly report', () => {
   const job = { tenantId: 't1', siteId: 's1', weekStart: '2026-11-30' };
 

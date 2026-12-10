@@ -25,17 +25,23 @@ enum TenantStatus {
 }
 
 model Tenant {
-  id        String       @id @default(cuid())
-  name      String
-  slug      String       @unique
-  status    TenantStatus @default(ACTIVE)
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  id              String       @id @default(cuid())
+  name            String
+  slug            String       @unique
+  status          TenantStatus @default(ACTIVE)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  /// Devices a tenant without a paid subscription may claim (pilot); set by PLATFORM only.
+  pilotDevicePool Int          @default(0)
 
-  sites       Site[]
-  users       User[]
-  employees   Employee[]
-  invitations Invitation[]
+  sites           Site[]
+  users           User[]
+  employees       Employee[]
+  invitations     Invitation[]
+  subscription    Subscription?
+  invoices        Invoice[]
+  supportRequests SupportRequest[]
+  billingHelps    BillingHelp[]
 }
 
 model Site {
@@ -54,6 +60,7 @@ model Site {
   alarmEvents   AlarmEvent[]
   alarms        Alarm[]
   weeklyReports WeeklyReport[]
+  allocation    SiteAllocation?
 
   @@unique([tenantId, id])
   @@index([tenantId])
@@ -74,14 +81,16 @@ model User {
   role     Role
   active   Boolean @default(true)
 
-  tenant        Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  sessions      Session[]
-  accounts      Account[]
-  assignments   SiteAssignment[]
-  invitations   Invitation[]
-  ackedAlarms   Alarm[]
-  configsEdited DeviceConfig[]
-  aiQuestions   AiQuestion[]
+  tenant          Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sessions        Session[]
+  accounts        Account[]
+  assignments     SiteAssignment[]
+  invitations     Invitation[]
+  ackedAlarms     Alarm[]
+  configsEdited   DeviceConfig[]
+  aiQuestions     AiQuestion[]
+  supportRequests SupportRequest[]
+  billingHelps    BillingHelp[]
 
   @@index([tenantId])
   @@map("user")
@@ -665,4 +674,164 @@ model AiUsage {
 
   @@index([tenantId, createdAt])
   @@index([createdAt])
+}
+
+// --- Billing (F10) -----------------------------------------------------------------------------
+
+enum SubscriptionStatus {
+  NONE
+  PENDING
+  ACTIVE
+  OVERDUE
+  CANCELED
+}
+
+enum BillingType {
+  UNDEFINED
+  PIX
+  BOLETO
+  CREDIT_CARD
+}
+
+enum InvoiceStatus {
+  PENDING
+  CONFIRMED
+  RECEIVED
+  OVERDUE
+  REFUNDED
+  CANCELED
+}
+
+/// Platform data (NOT tenant-owned): the price list. One row today (`code = 'default'`); the tiers
+/// are marginal volume tiers edited by PLATFORM only (audited), seeded by the migration.
+model Plan {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  name         String
+  currency     String   @default("BRL")
+  /// True while the prices are illustrative (before validation with customers).
+  illustrative Boolean  @default(true)
+  updatedAt    DateTime @updatedAt
+
+  tiers PriceTier[]
+}
+
+model PriceTier {
+  id          String @id @default(cuid())
+  planId      String
+  /// First device count of the tier (1-based, inclusive) and the last one (null = unbounded).
+  fromDevices Int
+  toDevices   Int?
+  unitCents   Int
+
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, fromDevices])
+}
+
+/// One subscription per tenant (1:1). Absent row = status NONE. `quantity` is the device pool the
+/// tenant pays for; a decrease waits in `scheduledQuantity` until the next cycle.
+model Subscription {
+  id                     String             @id @default(cuid())
+  tenantId               String             @unique
+  status                 SubscriptionStatus @default(PENDING)
+  quantity               Int
+  scheduledQuantity      Int?
+  providerCustomerId     String
+  providerSubscriptionId String             @unique
+  billingType            BillingType        @default(UNDEFINED)
+  /// Due date of the current cycle's charge; advanced by the cycle sweep once it has passed.
+  nextDueDate            DateTime?          @db.Date
+  /// First due date: the day of month the cycle repeats on.
+  cycleAnchor            DateTime           @db.Date
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([status, nextDueDate])
+}
+
+/// How many devices of the pool a site may hold. Sum over a tenant <= Subscription.quantity.
+model SiteAllocation {
+  tenantId  String
+  siteId    String
+  devices   Int
+  updatedAt DateTime @updatedAt
+
+  site Site @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([tenantId, siteId])
+  @@index([tenantId])
+}
+
+/// One provider charge. `perSite` is the breakdown at the time the charge was created.
+model Invoice {
+  id                String        @id @default(cuid())
+  tenantId          String
+  providerPaymentId String        @unique
+  dueDate           DateTime      @db.Date
+  valueCents        Int
+  status            InvoiceStatus @default(PENDING)
+  paymentUrl        String?
+  perSite           Json
+  /// Provider time of the newest event applied; an older event never overwrites a newer one.
+  lastEventAt       DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, dueDate])
+}
+
+/// A webhook event as received, stored BEFORE it is processed. Platform data: the tenant is only
+/// known after resolution. `providerEventId` is the provider's unique event id (idempotency).
+model BillingEvent {
+  id              String    @id @default(cuid())
+  provider        String
+  providerEventId String    @unique
+  type            String
+  payload         Json
+  tenantId        String?
+  receivedAt      DateTime  @default(now())
+  processedAt     DateTime?
+  error           String?
+
+  @@index([processedAt, receivedAt])
+}
+
+/// A customer asking a human for help from the checkout (also e-mailed to the team).
+model SupportRequest {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  subject   String
+  message   String
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+/// A question to the checkout help assistant and its answer (AI worker task `help`).
+model BillingHelp {
+  id            String           @id @default(cuid())
+  tenantId      String
+  userId        String
+  question      String
+  /// The configurator state the owner was looking at (ConfiguratorRequest), or null.
+  quote         Json?
+  status        AiQuestionStatus @default(pending)
+  failureReason String?
+  answer        Json?
+  createdAt     DateTime         @default(now())
+  answeredAt    DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, userId, createdAt])
 }

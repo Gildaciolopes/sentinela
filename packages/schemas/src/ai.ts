@@ -123,7 +123,7 @@ export const QuestionSchema = z.object({
 });
 export type Question = z.infer<typeof QuestionSchema>;
 
-export const AI_TASKS = ['diagnosis', 'weekly_report', 'question'] as const;
+export const AI_TASKS = ['diagnosis', 'weekly_report', 'question', 'help'] as const;
 export const AiTaskSchema = z.enum(AI_TASKS);
 export const AiUsageRowSchema = z.object({
   tenantId: z.string(),

@@ -164,7 +164,12 @@ async function readCapped(request: Request, limit: number): Promise<ArrayBuffer 
 }
 
 export async function forwardToApi(request: Request): Promise<Response> {
-  if (!isOriginAllowed(request)) return errorResponse(403, 'FORBIDDEN', 'Bad origin');
+  // Provider webhooks come from servers, not browsers: no Origin header. The API authenticates
+  // them with their own shared token, so only these paths skip the browser origin check.
+  const isWebhook = new URL(request.url).pathname.startsWith('/api/webhooks/');
+  if (!isWebhook && !isOriginAllowed(request)) {
+    return errorResponse(403, 'FORBIDDEN', 'Bad origin');
+  }
   const { url, headers } = buildUpstreamRequest(request);
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
   let body: ArrayBuffer | undefined;

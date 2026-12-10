@@ -592,6 +592,54 @@ Panificadora Fresh — 16 devices
   idempotently (the same event may arrive more than once; a subscription generates many charges).
 - Hardware is priced separately (sale or loan) once the physical product exists.
 
+### Billing: model, pool and state
+
+Prices are **marginal volume tiers** stored in the database (`PriceTier`, edited by PLATFORM only and
+audited, illustrative until validated with customers): the default is devices 1 to 5 at R$ 49,
+6 to 20 at R$ 39 and 21 and up at R$ 29, per device per month, and the price of a pool is the sum over
+the tiers its devices fall in. Money is integer BRL cents in the API; the Asaas adapter sends reais
+with two decimals.
+
+```
+Tenant ──< Site ──< Device
+   │         └── SiteAllocation (devices the site may hold; sum <= Subscription.quantity)
+   ├── Subscription (1:1, absent = NONE): status, quantity, scheduledQuantity, nextDueDate
+   │     └──< Invoice (one per provider charge, keyed by the provider payment id; per-site snapshot)
+   └── pilotDevicePool (set by PLATFORM; the pool of a tenant with no paid subscription)
+BillingEvent (platform data): every webhook event, unique provider event id, stored before processing
+```
+
+- **Pool.** A claim needs a free slot in the target site's allocation (`409` with a message starting
+  `POOL_FULL`); a tenant with no subscription, or a canceled one, is limited by `pilotDevicePool`
+  instead. Claims, quantity changes, allocation changes and the scheduled decrease all take a row lock
+  on the tenant, so two claims for the last slot cannot both pass.
+- **Quantity.** Increasing is immediate (allocations and claims) and updates the gateway amount,
+  including the charge already generated and unpaid (`updatePendingPayments`). Decreasing is stored as
+  `scheduledQuantity`, refused below the devices already claimed, and applied by the billing sweep
+  once the current cycle's due date has passed (gateway first, then the database; allocations are
+  trimmed from free slots only, and the quantity never goes below what is claimed by then).
+  Reallocating between sites never calls the gateway.
+- **Status.** NONE, PENDING (checkout done, nothing paid), ACTIVE, OVERDUE, CANCELED. The status
+  follows the invoices, not the order events arrive in: an invoice only moves forward (a late OVERDUE
+  after RECEIVED changes nothing), paying one charge while another is overdue leaves the account
+  OVERDUE, and an OVERDUE for an older charge does not flip an account that already paid a newer one.
+  A canceled subscription stays canceled (only a new checkout revives it). **Billing never changes the
+  tenant's own status**: OVERDUE shows a notice to every user of the tenant, alarms and e-mails keep
+  working, and closing an account after cancellation is a PLATFORM decision.
+- **Webhook.** `POST /api/webhooks/asaas` is public and takes no `Origin`; the shared secret in the
+  `asaas-access-token` header is compared in constant time and an unset secret refuses everything. The
+  event is stored (unique provider event id) before anything else, queued on `billing-events` and
+  answered 200; a redelivery answers 200 without being applied twice, an unknown tenant or event type
+  is stored and marked processed with a note. The worker applies events; a periodic sweep replays any
+  whose queue job was lost.
+- **Providers.** `BILLING_PROVIDER=fake` (default) is an in-process gateway used by CI and the e2e
+  suite, with test-only hooks that play the provider; `asaas` talks to the Asaas sandbox and must be
+  selected explicitly. The configuration refuses the fake in production and any non-sandbox URL
+  without `ASAAS_ALLOW_PRODUCTION=true`.
+- **Help.** The checkout assistant is the AI task `help` in the worker (same budget, usage and
+  fixtures as the other tasks), grounded on a short product-facts constant and the current tiers; a
+  support request is stored and e-mailed to the team.
+
 ## Website
 
 The public site lives in the same Next.js app (separate route group): landing page, a calculator
