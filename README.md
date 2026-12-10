@@ -31,14 +31,15 @@ diagnoses written by a language model.
       isolation proven by API and Playwright tests
 - [x] API: sites, devices, readings, alarms; device claim; per-device broker credentials and ingest
       worker; silent-device alarm
-- [ ] Alerts: deduplicated e-mail (SMTP; Mailpit in development) and dashboard, one-click
-      acknowledgement links for employees
+- [x] Alerts: deduplicated e-mail (SMTP; Mailpit in development) with bounded reminders, closing
+      e-mail and daily digest, one-click acknowledgement links for employees, live dashboard
 - [ ] Dashboard (Next.js, Tailwind CSS, shadcn/ui)
 - [ ] Temperature log PDF for inspections
 - [ ] Public website (pt-BR first, English): landing page, loss calculator, waitlist and contact,
       stored in the platform's own database
 - [x] Monorepo foundation: Docker Compose stack, Makefile, CI with service health and Playwright tests
-- [ ] End-to-end alarm test in CI (simulator → Mosquitto → API → Mailpit → dashboard)
+- [x] End-to-end alarm test in CI (simulator → Mosquitto → worker → database → Mailpit; live
+      dashboard)
 
 **Phase 2: compressor health**
 - [ ] Anomaly detector in the core (per-machine baseline), evaluated in CI on public machine-sound
