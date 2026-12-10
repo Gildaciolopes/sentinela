@@ -1,0 +1,31 @@
+import { defineConfig, devices } from '@playwright/test';
+import { env } from './support/env';
+
+export default defineConfig({
+  testDir: './tests',
+  fullyParallel: false,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  workers: 1,
+  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
+  use: {
+    baseURL: env.webUrl,
+    trace: 'retain-on-failure',
+  },
+  projects: [
+    { name: 'stack', testMatch: /stack\.spec\.ts/ },
+    {
+      name: 'browser',
+      testMatch: /(theme|i18n|a11y|status)\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+      dependencies: ['stack'],
+    },
+    {
+      // Stops a dependency on purpose, so it runs after everything else.
+      name: 'degraded',
+      testMatch: /degraded\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+      dependencies: ['browser'],
+    },
+  ],
+});

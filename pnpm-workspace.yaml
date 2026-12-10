@@ -3,3 +3,7 @@ packages:
   - apps/web
   - packages/*
   - e2e
+allowBuilds:
+  '@swc/core': false
+  esbuild: false
+  '@parcel/watcher': false
