@@ -282,6 +282,8 @@ test('the door-left-open scenario of a seeded device ends as a closed DOOR_OPEN 
     'sim',
     'run',
     '--rm',
+    // Never (re)create the broker or other services from here: the stack is already up.
+    '--no-deps',
     'simulator',
     '--scenario',
     '/scenarios/door-left-open.scn',

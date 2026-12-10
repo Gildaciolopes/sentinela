@@ -1,8 +1,6 @@
 'use client';
 
 import type { AlarmStreamEvent } from '@sentinela/schemas';
-import { springs } from '@usefluid/motion';
-import { useReducedMotion, useSpring } from '@usefluid/motion/react';
 import { useTranslations } from 'next-intl';
 import {
   createContext,
@@ -15,6 +13,8 @@ import {
   type ReactNode,
 } from 'react';
 
+import { IslandToast } from '@/components/motion/island-toast';
+
 import {
   applyCountEvent,
   backoffDelay,
@@ -25,7 +25,6 @@ import {
   pushToast,
   shouldResync,
   toastFor,
-  TOAST_MS,
   type CountState,
   type Toast,
 } from '@/lib/alarm-stream';
@@ -37,7 +36,14 @@ const ME_URL = '/api/me';
 const HINT_AFTER_MS = 10_000;
 
 type Listener = (event: AlarmStreamEvent) => void;
-type Ctx = { subscribe(listener: Listener): () => void; counts: CountState };
+type StreamState = 'connected' | 'reconnecting' | 'signed-out';
+type Ctx = {
+  subscribe(listener: Listener): () => void;
+  counts: CountState;
+  state: StreamState;
+  hint: boolean;
+  resetCounts(): void;
+};
 const StreamContext = createContext<Ctx | null>(null);
 
 /** Calls `listener` for every valid stream event; no-op outside a provider. */
@@ -58,7 +64,58 @@ export function useLiveOpenCount(siteId: string, initial: number): number {
 }
 
 /**
- * One EventSource for the page. EventSource reconnects by itself; when the browser gives up
+ * Restarts the per-site live deltas when a server-rendered page that shows counts mounts: the
+ * provider outlives page navigations, the server numbers already include earlier events.
+ */
+export function ResetLiveCounts() {
+  const reset = useContext(StreamContext)?.resetCounts;
+  useEffect(() => reset?.(), [reset]);
+  return null;
+}
+
+/** The stream's connection state, shown once in the dashboard layout. */
+export function LiveStatus() {
+  const t = useTranslations('Live');
+  const ctx = useContext(StreamContext);
+  if (!ctx) return null;
+  const { state, hint } = ctx;
+  return (
+    <p
+      data-testid="live-status"
+      data-state={state}
+      className="flex items-center gap-2 font-mono text-xs text-muted-foreground"
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'inline-block size-2 rounded-full',
+          state === 'connected'
+            ? 'bg-state-ok'
+            : state === 'signed-out'
+              ? 'bg-state-alarm'
+              : 'bg-state-warning',
+        )}
+      />
+      <span>
+        {state === 'connected'
+          ? t('connected')
+          : state === 'signed-out'
+            ? t('signedOut')
+            : hint
+              ? t('reconnecting')
+              : t('connecting')}
+      </span>
+      {state === 'signed-out' ? (
+        <Link href="/login" data-testid="live-signin" className="underline">
+          {t('signIn')}
+        </Link>
+      ) : null}
+    </p>
+  );
+}
+
+/**
+ * One EventSource for the dashboard. EventSource reconnects by itself; when the browser gives up
  * (readyState CLOSED, e.g. after a non-200) `/api/me` says why: 401 shows the signed-out state, 403
  * stops, anything else reopens with backoff. Every open after the first refreshes the page data. `siteId` limits toasts to
  * one site; without it every site announces.
@@ -70,10 +127,9 @@ export function AlarmStreamProvider({
   siteId?: string;
   children: ReactNode;
 }) {
-  const t = useTranslations('Live');
   const listeners = useRef(new Set<Listener>());
   const router = useRouter();
-  const [state, setState] = useState<'connected' | 'reconnecting' | 'signed-out'>('connected');
+  const [state, setState] = useState<StreamState>('connected');
   const [hint, setHint] = useState(false);
   const [counts, setCounts] = useState<CountState>(emptyCounts);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -163,41 +219,14 @@ export function AlarmStreamProvider({
       listeners.current.delete(l);
     };
   }, []);
-  const value = useMemo<Ctx>(() => ({ subscribe, counts }), [subscribe, counts]);
+  const resetCounts = useCallback(() => setCounts(emptyCounts), []);
+  const value = useMemo<Ctx>(
+    () => ({ subscribe, counts, state, hint, resetCounts }),
+    [subscribe, counts, state, hint, resetCounts],
+  );
 
   return (
     <StreamContext.Provider value={value}>
-      <p
-        data-testid="live-status"
-        data-state={state}
-        className="flex items-center gap-2 font-mono text-xs text-muted-foreground"
-      >
-        <span
-          aria-hidden="true"
-          className={cn(
-            'inline-block size-2 rounded-full',
-            state === 'connected'
-              ? 'bg-state-ok'
-              : state === 'signed-out'
-                ? 'bg-state-alarm'
-                : 'bg-state-warning',
-          )}
-        />
-        <span>
-          {state === 'connected'
-            ? t('connected')
-            : state === 'signed-out'
-              ? t('signedOut')
-              : hint
-                ? t('reconnecting')
-                : t('connecting')}
-        </span>
-        {state === 'signed-out' ? (
-          <Link href="/login" data-testid="live-signin" className="underline">
-            {t('signIn')}
-          </Link>
-        ) : null}
-      </p>
       {children}
       <div
         aria-live="assertive"
@@ -205,7 +234,7 @@ export function AlarmStreamProvider({
         className="pointer-events-none fixed inset-x-0 top-3 z-50 flex flex-col items-center gap-2 px-4"
       >
         {toasts.map((toast) => (
-          <ToastItem
+          <IslandToast
             key={toast.id}
             toast={toast}
             onDismiss={() => setToasts((q) => dismissToast(q, toast.id))}
@@ -213,50 +242,5 @@ export function AlarmStreamProvider({
         ))}
       </div>
     </StreamContext.Provider>
-  );
-}
-
-/** Drops in from the top with a FluidUI spring; with reduced motion it just appears. */
-function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss(): void }) {
-  const t = useTranslations('Alarms');
-  const tl = useTranslations('Live');
-  const reduced = useReducedMotion();
-  const ref = useRef<HTMLDivElement>(null);
-  const [shown, setShown] = useState(false);
-  const dismiss = useRef(onDismiss);
-  useEffect(() => {
-    dismiss.current = onDismiss;
-  });
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => setShown(true));
-    const timer = window.setTimeout(() => dismiss.current(), TOAST_MS);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-    };
-  }, []);
-  useSpring(
-    { y: shown ? 0 : -72 },
-    ({ y }) => {
-      if (ref.current) ref.current.style.transform = `translateY(${y}px)`;
-    },
-    { ...springs.bouncy, immediate: reduced },
-  );
-  return (
-    <div
-      ref={ref}
-      data-testid="alarm-toast"
-      data-alarm-id={toast.alarm.id}
-      data-code={toast.alarm.code}
-      style={reduced ? undefined : { transform: 'translateY(-72px)' }}
-      className="pointer-events-auto flex w-full max-w-md items-center justify-between gap-3 rounded-full border border-state-alarm bg-state-alarm-surface px-5 py-2 text-sm text-state-alarm shadow-sm"
-    >
-      <span>
-        {tl('newAlarm', { alarm: t(`code.${toast.alarm.code}`), device: toast.alarm.deviceName })}
-      </span>
-      <button type="button" onClick={onDismiss} className="font-mono text-xs underline">
-        {tl('dismiss')}
-      </button>
-    </div>
   );
 }

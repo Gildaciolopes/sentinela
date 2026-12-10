@@ -27,6 +27,8 @@ function runScenario(scenario: string, speed: number): Promise<number> {
     'sim',
     'run',
     '--rm',
+    // Never (re)create the broker or other services from here: the stack is already up.
+    '--no-deps',
     'simulator',
     '--scenario',
     `/scenarios/${scenario}`,

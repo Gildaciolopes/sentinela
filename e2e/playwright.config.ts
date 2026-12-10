@@ -42,11 +42,18 @@ export default defineConfig({
       dependencies: ['ingestion'],
     },
     {
+      // Owner home by risk, device page, alarms page, owl, axe. Makes its own devices and frames.
+      name: 'dashboard',
+      testMatch: /dashboard\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+      dependencies: ['accounts'],
+    },
+    {
       // Stops a dependency on purpose, so it runs after everything else.
       name: 'degraded',
       testMatch: /degraded\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
-      dependencies: ['browser', 'simulator', 'accounts', 'ingestion', 'alerts'],
+      dependencies: ['browser', 'simulator', 'accounts', 'ingestion', 'alerts', 'dashboard'],
     },
   ],
 });

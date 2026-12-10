@@ -41,9 +41,9 @@ public site will live in this one app (route groups); today it holds the foundat
   `device-open-alarms-<id>`, `alarm-list`, `alarm-row-<id>`, `claim-form`, `claim-device-id`,
   `claim-code`, `claim-name`, `claim-submit`, `claim-error`.
 - **Live alarms and acknowledgement** (F4, built against the spec and mocks until the API lands):
-  `AlarmStreamProvider` opens one `EventSource('/api/alarms/stream')` on the site page (events
-  filtered to the site) and on the dashboard (all sites; the card open-alarm counts follow the
-  stream). Each event is validated with `AlarmStreamEventSchema` and merged by pure functions in
+  `AlarmStreamProvider` opens one `EventSource('/api/alarms/stream')` for the whole dashboard (in
+  the dashboard layout, for users with `alarm:read`; the connection state shows once as
+  `live-status`; the card open-alarm counts follow the stream). Each event is validated with `AlarmStreamEventSchema` and merged by pure functions in
   `src/lib/alarm-stream.ts` (opened inserts at the top, closed leaves the open panel,
   acknowledged shows the ack). A new alarm shows a toast that drops in from the top with a FluidUI
   spring (appears without motion under `prefers-reduced-motion`), auto-dismisses after 8 s and is
@@ -57,8 +57,47 @@ public site will live in this one app (route groups); today it holds the foundat
   `/ack?token=` page (no session) reads `GET /api/ack/:token`, shows the alarm and acknowledges
   only on an explicit click (`POST /api/ack/:token`, never on load); invalid, expired and used
   links show one message, and a throttled visit (429) shows "too many attempts" instead. Test ids: `live-status` (`data-state` connected | reconnecting | signed-out), `live-signin`,
-  `alarm-toast`, `alarm-ack-button-<id>`, `alarm-ack-note-<id>`, `alarm-ack-confirm-<id>`,
+  `alarm-toast` (an `IslandToast`, see below), `alarm-ack-button-<id>`, `alarm-ack-note-<id>`, `alarm-ack-confirm-<id>`,
   `alarm-ack-info-<id>`, `ack-page`, `ack-confirm`, `ack-done`, `ack-error`, `ack-already`.
+- **Dashboard** (F5 part 1; it reads `GET /api/overview` and `GET /api/devices/:id/series`, whose
+  shapes are `OverviewSchema` and `DeviceSeriesSchema` in `@sentinela/schemas`). Verified here
+  with unit tests and against a mock API (axe clean in both themes); the Playwright suite
+  `e2e/tests/dashboard.spec.ts` runs against the real stack.
+  - **Navigation**: Unidades, Alarmes (badge `nav-alarms-count` with the live open count, re-read
+    after stream events) and Plataforma (`tenant:read`).
+  - **`/dashboard`** (`overview`): sites as instrument panels (`overview-site-<id>`, `data-risk`)
+    in risk order with their equipment (`overview-device-<id>`, `data-risk`): state chip (alarm,
+    fault, disconnected, near limit, normal; text plus semantic colour), the probe-1 reading in the
+    Doto dot-matrix face on a `StatCounter`, door and power, open alarms and a 6 h sparkline. Stream
+    events reorder it at once (`applyAlarmEvent`) and a debounced re-fetch corrects it; it also
+    re-fetches every 15 s. The site list with "New site" stays below. Empty states: the curious
+    owl when there is no equipment yet (with the hint to claim a device), the calm owl "no open
+    alarms" only when nothing is open.
+  - **`/dashboard/devices/[id]`** (`device-page`): name, device id, site link, online and last
+    seen, the reading rolling to new values (`device-reading`, `data-value`), probes, door and
+    power, pill tabs 6 h / 24 h / 7 d (`range-tab-*`, `aria-selected`) driving the `AreaMorph`
+    chart (`series-chart`, `data-range`, `data-points`) with limit lines, alarm bands and min/avg/max,
+    and the device's alarm history with acknowledgement info (open and closed alarms filtered by
+    device). 404 is the not-found page with the surprised owl, 403 the forbidden panel.
+  - **`/dashboard/alarms`** (`alarms-page`): tabs Ativos / Histórico (`alarms-tab-active|history`),
+    filters by site and type (`alarms-filter-site`, `alarms-filter-code`), inline acknowledgement
+    (the same `AlarmRow` as the site page), live from the stream.
+  - **Owl** (`src/components/owl.tsx`, `<Owl mood size followPointer title />`): the approved
+    prototype (`design/owl-prototype.html`) as server-safe SVG: stroke `((1.6 + size * 0.012) * 27)
+    / size` in viewBox units (`-1 -4 28 27`), folded wings only from 40 px, no chest mark, glyphs
+    `?` `!` `z`, curious tilt of -8 degrees with a raised brow and a glance toward the `?`. A small
+    client wrapper adds the blink (every 3 to 6 s) and the pointer follow (at most 0.9 px); both
+    are off under `prefers-reduced-motion`. Rendered output was compared pixel for pixel with the
+    prototype at 24, 32, 48, 96 and 220 px. Used only in empty states and the 404 page, never next
+    to an open alarm.
+  - **Motion pieces** (`src/components/motion/`, only `@usefluid/motion`): `StatCounter` (spring
+    roll, tabular figures, instant under reduced motion), `AreaMorph` (`MorphPath` area and line,
+    nulls break the line, geometry in `src/lib/chart.ts`, the SVG is named by a text summary) and
+    `IslandToast` (the alarm toast as an island that drops in and widens).
+  - Test ids: `overview`, `overview-site-<id>`, `overview-device-<id>`, `overview-reading-<id>`,
+    `device-page`, `device-reading`, `probe-list`, `range-tab-6h|24h|7d`, `series-chart`,
+    `device-alarms`, `alarms-page`, `alarms-tab-active|history`, `alarms-filter-site|code`,
+    `alarms-list`, `owl` (`data-mood`, `data-size`), `nav-alarms-count`.
 - **`/api/*` proxy** (`src/app/api/[...path]/route.ts`, logic in `src/lib/api-proxy.ts`): forwards
   every method to `API_INTERNAL_URL/api/*` with query, body, cookie and content type, sends
   `Origin` as `WEB_URL` (so Better Auth sees the public origin) and returns status, body and all
@@ -98,5 +137,5 @@ docker run --rm -p 3000:3000 -e API_INTERNAL_URL=http://host.docker.internal:400
 
 ## Later
 
-Landing page with the 3D exploded view, equipment detail,
-alarm toast and charts (see `docs/brand.md` and the roadmap in the root README).
+Landing page with the 3D exploded view and the light 3D equipment model on the device page (see
+`docs/brand.md` and the roadmap in the root README).

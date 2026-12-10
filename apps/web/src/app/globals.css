@@ -142,3 +142,69 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Watch owl (apps/web/design/owl-prototype.html): blink lid and mood-glyph animations. */
+.owl .lid,
+.owl .glyph {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.owl.blink .lid {
+  animation: owl-blink 180ms ease-in-out;
+}
+.owl .bob {
+  animation: owl-bob 2.4s ease-in-out infinite;
+}
+.owl .pop {
+  animation: owl-pop 420ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+.owl .drift {
+  animation: owl-drift 3.2s ease-in-out infinite;
+}
+@keyframes owl-blink {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes owl-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  50% {
+    transform: translateY(-0.7px) rotate(8deg);
+  }
+}
+@keyframes owl-pop {
+  from {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes owl-drift {
+  0%,
+  100% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  50% {
+    transform: translate(0.6px, -0.8px);
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .owl.blink .lid,
+  .owl .bob,
+  .owl .pop,
+  .owl .drift {
+    animation: none !important;
+  }
+}

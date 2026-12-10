@@ -19,15 +19,15 @@ export function parseStreamEvent(data: string): AlarmStreamEvent | null {
 /**
  * Merges one event into the list of OPEN alarms of one site (`siteId`), newest first.
  * opened: insert at the top; closed: drop from the open list; acknowledged: replace (or insert
- * when it is open and unknown). Events of other sites leave the list untouched (same reference).
+ * when it is open and unknown). Events of other sites leave the list untouched (same reference); without `siteId` every site counts.
  */
 export function mergeAlarmEvent(
   list: AlarmWithAck[],
   event: AlarmStreamEvent,
-  siteId: string,
+  siteId?: string,
 ): AlarmWithAck[] {
   const { alarm } = event;
-  if (alarm.siteId !== siteId) return list;
+  if (siteId !== undefined && alarm.siteId !== siteId) return list;
   const without = list.filter((a) => a.id !== alarm.id);
   if (event.type === 'closed' || alarm.state === 'CLOSED') return without;
   const known = without.length !== list.length;

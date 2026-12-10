@@ -6,7 +6,6 @@ import { AutoRefresh } from '@/components/auto-refresh';
 import { ClaimDeviceForm } from '@/components/claim-device-form';
 import { ForbiddenPanel, LoadError, TenantInactiveNotice } from '@/components/notices';
 import { Panel } from '@/components/panel';
-import { AlarmStreamProvider } from '@/components/alarm-stream';
 import { AlarmsPanel } from '@/components/alarms-panel';
 import { DevicesPanel } from '@/components/site-devices';
 import { Link } from '@/i18n/navigation';
@@ -68,14 +67,12 @@ export default async function SitePage({
       <AutoRefresh seconds={15} />
 
       {canReadAlarms ? (
-        <AlarmStreamProvider siteId={site.id}>
-          <AlarmsPanel
-            alarms={alarms}
-            siteId={site.id}
-            timeZone={site.timezone}
-            canAck={me.permissions.includes('alarm:ack')}
-          />
-        </AlarmStreamProvider>
+        <AlarmsPanel
+          alarms={alarms}
+          siteId={site.id}
+          timeZone={site.timezone}
+          canAck={me.permissions.includes('alarm:ack')}
+        />
       ) : null}
 
       {canReadDevices || canClaim ? (
