@@ -1,6 +1,6 @@
 # Telemetry protocol
 
-> Draft 0.1 (`VER = 0x01`). Every peer is built from this repository, so breaking changes keep
+> Draft 0.2 (`VER = 0x01`). Every peer is built from this repository, so breaking changes keep
 > `VER` while the protocol is a draft and are recorded below. Once a device ships, every
 > incompatible change bumps `VER`.
 
@@ -38,7 +38,9 @@ SOF 0xA5 | VER u8 | TYPE u8 | SEQ u8 | LEN u16 | payload[LEN] | CRC u16
 | `0x02` | `TELEMETRY` | device → server | 26 | periodic, best effort |
 | `0x03` | `ALARM_EVENT` | device → server | 24 | reliable: outbox until `ACK` |
 | `0x04` | `ANOMALY_EVENT` | device → server | — | reserved for the anomaly detector |
+| `0x05` | `CONFIG_RESULT` | device → server | 8 | one per received `CONFIG` |
 | `0x80` | `ACK` | server → device | 8 | one per received `ALARM_EVENT` |
+| `0x81` | `CONFIG` | server → device | 56 | until a `CONFIG_RESULT` for its version arrives |
 
 ### `HELLO` (12 bytes)
 
@@ -91,6 +93,47 @@ Alarm codes:
 | 5 | `POWER_LOSS` | 0 | on battery for the loss delay |
 
 Behaviour of each alarm is in [state-machines.md](state-machines.md).
+
+### `CONFIG` (56 bytes)
+
+Sets the device's alarm configuration. Values use the units of
+[state-machines.md](state-machines.md); temperatures in centi-degrees Celsius, delays in seconds.
+
+| Offset | Field | Type | Notes |
+|---|---|---|---|
+| 0 | `config_version` | u32 | > 0, increases with every change |
+| 4 | `probe[4]` | 11 bytes × 4 | see below; probes beyond `probe_count` are ignored |
+| 48 | `door_max_open_s` | u16 | 1–7200 |
+| 50 | `power_loss_delay_s` | u16 | 1–3600 |
+| 52 | `fault_delay_s` | u16 | 10–3600 |
+| 54 | `telemetry_interval_s` | u16 | 5–3600 |
+
+Each probe block (11 bytes):
+
+| Offset | Field | Type | Notes |
+|---|---|---|---|
+| 0 | `flags` | u8 | bit 0: low limit enabled; other bits 0 |
+| 1 | `high_c` | i16 | −5500…12500 |
+| 3 | `low_c` | i16 | ignored when bit 0 is clear; must be below `high_c − 2 × hysteresis_c` |
+| 5 | `hysteresis_c` | u16 | 1–2000 |
+| 7 | `raise_delay_s` | u16 | 1–43200 |
+| 9 | `clear_delay_s` | u16 | 1–43200 |
+
+### `CONFIG_RESULT` (8 bytes)
+
+| Offset | Field | Type | Notes |
+|---|---|---|---|
+| 0 | `config_version` | u32 | the version received |
+| 4 | `result` | u8 | 0 applied, 1 rejected (a value out of range or inconsistent), 2 stale (older than the current version) |
+| 5 | `reserved` | u8 × 3 | 0 |
+
+The device applies a valid `CONFIG` atomically: each machine whose configuration changed resets as
+described in state-machines.md (a raised alarm is cleared first), then the device answers
+`CONFIG_RESULT`. A `CONFIG` with the version already applied is answered again without being
+re-applied. A rejected configuration leaves the current one in force. `HELLO.config_version`
+reports the version in force (0 = factory defaults), so after a reconnect the server re-sends its
+desired configuration when the versions differ. The device keeps the configuration in RAM for
+now; the firmware will persist it.
 
 ### `ACK` (8 bytes)
 
@@ -172,4 +215,5 @@ for tests. The broker setup is described in [infra/README.md](../infra/README.md
 
 ## Change log
 
+- Draft 0.2: `CONFIG` (0x81) and `CONFIG_RESULT` (0x05) for remote alarm configuration.
 - Draft 0.1: first version.

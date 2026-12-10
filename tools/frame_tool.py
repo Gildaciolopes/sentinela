@@ -16,6 +16,7 @@ VER = 0x01
 NO_READING = -32768
 
 HELLO, TELEMETRY, ALARM_EVENT, ACK = 0x01, 0x02, 0x03, 0x80
+CONFIG_RESULT, CONFIG = 0x05, 0x81
 
 
 def crc16_ccitt_false(data: bytes) -> int:
@@ -52,6 +53,21 @@ def ack(boot_id, event_id) -> bytes:
     return struct.pack("<II", boot_id, event_id)
 
 
+def probe_block(high, low=None, hyst=100, raise_s=900, clear_s=60) -> bytes:
+    flags = 1 if low is not None else 0
+    return struct.pack("<BhhHHH", flags, high, low if low is not None else 0, hyst, raise_s, clear_s)
+
+
+def config(version, probes, door_s=300, power_s=30, fault_s=120, telemetry_s=60) -> bytes:
+    blocks = list(probes) + [probe_block(800)] * (4 - len(probes))
+    return struct.pack("<I", version) + b"".join(blocks) + struct.pack(
+        "<HHHH", door_s, power_s, fault_s, telemetry_s)
+
+
+def config_result(version, result) -> bytes:
+    return struct.pack("<IB3x", version, result)
+
+
 def vectors():
     """Named vectors. Valid frames first, then frames every parser must reject."""
     boot = 0x1A2B3C4D
@@ -75,6 +91,12 @@ def vectors():
     yield "alarm_power_loss_clear", build(ALARM_EVENT, 8, alarm(
         boot, 6, 1765365000, 4200, 5, 0, 2, 0, 0))
     yield "ack", build(ACK, 9, ack(boot, 5))
+    yield "config_two_probes", build(CONFIG, 20, config(
+        7, [probe_block(500, None, 100, 600, 60), probe_block(-1500, -2500, 200, 900, 120)],
+        door_s=180, power_s=45, fault_s=90, telemetry_s=30))
+    yield "config_result_applied", build(CONFIG_RESULT, 21, config_result(7, 0))
+    yield "config_result_rejected", build(CONFIG_RESULT, 22, config_result(8, 1))
+    yield "reject_bad_length_config", build(CONFIG, 23, config(7, [probe_block(500)])[:55])
     yield "unknown_type_valid_crc", build(0x42, 10, b"\x01\x02")
     yield "empty_payload_unknown_type", build(0x7F, 11, b"")
 
