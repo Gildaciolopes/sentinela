@@ -51,7 +51,7 @@ jobs:
         run: pnpm e2e
       - name: Stack logs on failure
         if: failure()
-        run: docker compose -f infra/compose.yaml logs --no-color
+        run: docker compose --env-file .env -f infra/compose.yaml logs --no-color
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -60,4 +60,4 @@ jobs:
           retention-days: 7
       - name: Stop the stack
         if: always()
-        run: docker compose -f infra/compose.yaml down --volumes
+        run: make clean

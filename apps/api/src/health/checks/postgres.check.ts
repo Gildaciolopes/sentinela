@@ -13,6 +13,10 @@ export class PostgresCheck implements HealthCheck, OnModuleDestroy {
       connectionString: config.databaseUrl,
       max: 2,
       connectionTimeoutMillis: 1500,
+      // A hung query (half-open TCP) must release its client instead of pinning the pool.
+      query_timeout: 1500,
+      keepAlive: true,
+      idleTimeoutMillis: 10_000,
     });
     // Idle clients can emit errors when the server goes away; they must not crash the process.
     this.pool.on('error', () => undefined);

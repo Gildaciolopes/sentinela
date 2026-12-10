@@ -1,12 +1,25 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { SystemStatusSchema } from '@sentinela/schemas';
 import { env } from '../support/env';
 
 const composeFile = fileURLToPath(new URL('../../infra/compose.yaml', import.meta.url));
+const envFile = fileURLToPath(new URL('../../.env', import.meta.url));
+// Same invocation as the Makefile, so a custom COMPOSE_PROJECT_NAME in .env targets this stack.
 const compose = (...args: string[]) =>
-  execFileSync('docker', ['compose', '-f', composeFile, ...args], { stdio: 'inherit' });
+  execFileSync(
+    'docker',
+    [
+      'compose',
+      ...(existsSync(envFile) ? ['--env-file', envFile] : []),
+      '-f',
+      composeFile,
+      ...args,
+    ],
+    { stdio: 'inherit' },
+  );
 
 test.describe.configure({ mode: 'serial' });
 

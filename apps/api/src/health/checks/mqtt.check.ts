@@ -18,6 +18,8 @@ export class MqttCheck implements HealthCheck, OnModuleDestroy {
       clientId: `sentinela-api-${instanceId}`,
       reconnectPeriod: 2000,
       connectTimeout: 1500,
+      // Detect a dead broker within seconds instead of the 60 s default.
+      keepalive: 5,
     });
     this.client.on('error', () => undefined);
   }

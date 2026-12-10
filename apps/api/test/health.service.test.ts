@@ -50,7 +50,7 @@ describe('HealthService', () => {
 
     expect(status.status).toBe('degraded');
     expect(status.services[2]).toMatchObject({ name: 'mqtt', state: 'down', latencyMs: null });
-    expect(status.services[2]?.error).toMatch(/timed out after 40 ms/);
+    expect(status.services[2]?.error).toBe('timeout');
     expect(elapsed).toBeLessThan(1000);
   });
 

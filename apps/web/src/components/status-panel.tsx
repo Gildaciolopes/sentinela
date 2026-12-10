@@ -125,10 +125,10 @@ export function StatusPanel() {
       <div
         data-testid="status-overall"
         data-state={overall}
-        aria-live="polite"
         className="grid items-end gap-x-6 gap-y-2 border-b border-border px-5 py-6 sm:grid-cols-[1fr_auto]"
       >
-        <div>
+        {/* Only the state is announced; latency changes on every poll and would be noise. */}
+        <div aria-live="polite" aria-atomic="true">
           <p className="font-mono text-xs tracking-[0.18em] text-muted-foreground uppercase">
             {t('overall')}
           </p>
