@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import {
+  AlarmCountSchema,
   AlarmWithAckListSchema,
+  DeviceSeriesSchema,
+  OverviewSchema,
   type AlarmWithAck,
   type ProvisionedDevice,
 } from '@sentinela/schemas';
@@ -24,6 +27,8 @@ import {
 const suffix = randomUUID().slice(0, 6);
 const alarmName = `Câmara dash ${suffix}`;
 const calmName = `Balcão dash ${suffix}`;
+/** Wire value of a probe slot without a reading. */
+const NO_READING = -32768;
 const bootId = (Date.now() & 0x7fffffff) | 1;
 
 let platform: APIRequestContext;
@@ -47,13 +52,14 @@ test.beforeAll(async () => {
   alarmId = hot.id;
   calmId = calm.id;
 
-  // A few readings, then a high-temperature alarm on the first device.
+  // A few readings (one slot without a reading, -32768), then a high-temperature alarm.
   await publishAs(hot.device, [
     helloFrame(bootId),
     telemetryFrame(1, 1, 420),
     telemetryFrame(2, 2, 430),
-    telemetryFrame(3, 3, 912),
-    tempAlarmFrame(4, bootId, 1, 1, 912),
+    telemetryFrame(3, 3, NO_READING),
+    telemetryFrame(4, 4, 912),
+    tempAlarmFrame(5, bootId, 1, 1, 912),
   ]);
   await publishAs(calm.device, [
     helloFrame(bootId + 2),
@@ -77,7 +83,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   // Close the alarm so later suites start clean.
-  await publishAs(alarmDevice, [tempAlarmFrame(5, bootId, 2, 2, 690)]);
+  await publishAs(alarmDevice, [tempAlarmFrame(6, bootId, 2, 2, 690)]);
   for (const c of [platform, freshOwner]) await c.dispose();
 });
 
@@ -126,6 +132,57 @@ test('the owner home lists the device with the open alarm first, by risk', async
   await expect(page.getByTestId('nav-alarms-count')).not.toHaveAttribute('data-count', '0');
   // The owl is never next to an open alarm: no all-clear owl while one is open.
   await expect(page.getByTestId('overview-all-clear')).toHaveCount(0);
+});
+
+test('the all-clear owl shows exactly when a tenant has devices and no open alarm', async ({
+  page,
+}) => {
+  const polar = await signedIn(users.polarOwner);
+  try {
+    const overview = OverviewSchema.parse(await (await polar.get('/api/overview')).json());
+    const devices = overview.sites.reduce((n, s) => n + s.devices.length, 0);
+    const open = AlarmCountSchema.parse(
+      await (await polar.get('/api/alarms/count?state=open')).json(),
+    );
+    expect(open.open).toBe(overview.sites.reduce((n, s) => n + s.openAlarms, 0));
+    await loginInBrowser(page, users.polarOwner);
+    await expect(page.getByTestId('overview')).toBeVisible();
+    await expect(page.getByTestId('overview-all-clear')).toHaveCount(
+      devices > 0 && open.open === 0 ? 1 : 0,
+    );
+  } finally {
+    await polar.dispose();
+  }
+});
+
+test('the series API ignores the no-reading sentinel and the overview ranks the alarm first', async () => {
+  const res = await freshOwner.get(`/api/devices/${alarmId}/series?range=6h`);
+  expect(res.status()).toBe(200);
+  const series = DeviceSeriesSchema.parse(await res.json());
+  const filled = series.probes[0]!.filter((p) => p.avg !== null);
+  expect(filled.length).toBeGreaterThan(0);
+  // Readings were 4.2, 4.3, (no reading) and 9.12: the -32768 slot is not 327.68 degrees below.
+  expect(Math.min(...filled.map((p) => p.min!))).toBe(4.2);
+  expect(Math.max(...filled.map((p) => p.max!))).toBe(9.12);
+  const latest = filled[filled.length - 1]!;
+  expect(latest.min!).toBeLessThanOrEqual(latest.avg!);
+  expect(latest.avg!).toBeLessThanOrEqual(latest.max!);
+  // The four frames land within seconds, so one 5 min bucket holds them unless the clock crossed
+  // a boundary between frames; then only the extremes above are comparable.
+  if (filled.length === 1) {
+    expect(latest).toMatchObject({ min: 4.2, avg: 5.87, max: 9.12 });
+  }
+  expect(series.highLimitC).toBe(8);
+
+  const overview = OverviewSchema.parse(await (await freshOwner.get('/api/overview')).json());
+  const site = overview.sites.find((s) => s.id === centro)!;
+  const index = site.devices.findIndex((d) => d.id === alarmId);
+  expect(index).toBeGreaterThanOrEqual(0);
+  expect(site.devices[index]).toMatchObject({ risk: 0, worstAlarm: 'TEMP_HIGH' });
+  expect(site.devices.slice(0, index).every((d) => d.risk === 0)).toBe(true);
+  // The sparkline carries the excursion (max), not only the average.
+  const sparkMax = Math.max(...site.devices[index]!.spark.map((p) => p.max ?? -Infinity));
+  expect(sparkMax).toBe(9.12);
 });
 
 test('the device page draws the chart and switches range', async ({ page }) => {
@@ -230,6 +287,49 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+test("an ADMIN sees only their sites' devices; the alarm filters keep to the scope", async ({
+  page,
+}) => {
+  const adminCentro = await signedIn(users.adminCentro);
+  const adminFabrica = await signedIn(users.adminFabrica);
+  try {
+    const overview = OverviewSchema.parse(await (await adminCentro.get('/api/overview')).json());
+    expect(overview.sites.map((s) => s.name).sort()).toEqual(['Padaria Centro', 'Padaria Jardins']);
+    expect((await adminCentro.get(`/api/devices/${alarmId}/series?range=6h`)).status()).toBe(200);
+    const mine = AlarmWithAckListSchema.parse(
+      await (await adminCentro.get(`/api/alarms?deviceId=${alarmId}&state=open`)).json(),
+    );
+    expect(mine.alarms.every((a) => a.deviceId === alarmId)).toBe(true);
+
+    // The other ADMIN has no access to the Centro device: API 403 and the forbidden panel.
+    expect((await adminFabrica.get(`/api/devices/${alarmId}/series?range=6h`)).status()).toBe(403);
+    expect((await adminFabrica.get(`/api/alarms?deviceId=${alarmId}`)).status()).toBe(403);
+    const fabrica = OverviewSchema.parse(await (await adminFabrica.get('/api/overview')).json());
+    expect(fabrica.sites.map((s) => s.name)).toEqual(['Padaria Fábrica']);
+    expect(fabrica.sites.flatMap((s) => s.devices).some((d) => d.id === alarmId)).toBe(false);
+  } finally {
+    await adminCentro.dispose();
+    await adminFabrica.dispose();
+  }
+  await loginInBrowser(page, users.adminFabrica);
+  await page.goto(`/dashboard/devices/${alarmId}`);
+  await expect(page.getByTestId('forbidden-page')).toBeVisible();
+  await expect(page.getByTestId('device-page')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(alarmName);
+});
+
+test("another tenant gets 404 on this device's series and alarms, and does not list it", async () => {
+  const polar = await signedIn(users.polarOwner);
+  try {
+    expect((await polar.get(`/api/devices/${alarmId}/series?range=6h`)).status()).toBe(404);
+    expect((await polar.get(`/api/alarms?deviceId=${alarmId}`)).status()).toBe(404);
+    const overview = OverviewSchema.parse(await (await polar.get('/api/overview')).json());
+    expect(overview.sites.flatMap((s) => s.devices).some((d) => d.id === alarmId)).toBe(false);
+  } finally {
+    await polar.dispose();
+  }
+});
 
 test('the 404 page shows the surprised owl, also for a device that does not exist', async ({
   page,

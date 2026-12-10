@@ -51,7 +51,9 @@ public site will live in this one app (route groups); today it holds the foundat
   gives up we ask `/api/me` why: 401 shows the signed-out state with a link to sign in, 403 stops,
   anything else reopens with backoff, and a "reconnecting" hint shows after 10 s. `event: end`
   (the server's 10-minute cap) reconnects immediately, and every open after the first refreshes the
-  server-rendered lists and counts. With `alarm:ack`
+  server-rendered lists and counts. Toasts announce a new alarm of every site in the user's scope
+  on every dashboard page (intended: an alarm must not wait for the right page); the per-site live
+  count deltas restart on each route change. With `alarm:ack`
   each open alarm has a "Confirmar" button with an optional note (`POST /api/alarms/:id/ack`), and
   acknowledged rows read "Confirmado por <name> às <time> (painel | e-mail)". The public
   `/ack?token=` page (no session) reads `GET /api/ack/:token`, shows the alarm and acknowledges

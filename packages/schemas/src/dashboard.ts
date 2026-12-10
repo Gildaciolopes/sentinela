@@ -6,7 +6,13 @@ import { AlarmCodeSchema, DeviceSummarySchema } from './devices.js';
 const id = z.string().min(1).max(64);
 const isoDate = z.iso.datetime();
 
-/** Lower rank = more urgent. 0 open critical alarm, 1 open door alarm, 2 open probe/silent alarm, 3 offline, 4 near limit, 5 normal. */
+/**
+ * Lower rank = more urgent. 0 open critical alarm, 1 open door alarm, 2 open probe/silent alarm,
+ * 3 offline, 4 within 1.0 C of the high or low limit, 5 normal. Ranks 3 and up order devices by the
+ * distance to the nearest known limit. Limits are the thresholds of the device's latest
+ * TEMP_HIGH / TEMP_LOW alarm until remote configuration (feature 007) provides them; a device that
+ * never alarmed has none.
+ */
 export const RiskRankSchema = z.number().int().min(0).max(5);
 export type RiskRank = z.infer<typeof RiskRankSchema>;
 
@@ -23,7 +29,7 @@ export const OverviewDeviceSchema = DeviceSummarySchema.extend({
   risk: RiskRankSchema,
   /** Worst open alarm code, if any. */
   worstAlarm: AlarmCodeSchema.nullable(),
-  /** Probe 1 high limit in °C when known (from the latest alarm events or configuration). */
+  /** Probe 1 high limit in °C when known (latest TEMP_HIGH alarm threshold; configuration later). */
   highLimitC: z.number().nullable(),
   /** Last 6 hours of probe 1, at most 72 points. */
   spark: z.array(SeriesPointSchema).max(72),

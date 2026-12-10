@@ -5,16 +5,18 @@ import type { Actor } from '../src/auth/actor.js';
 import {
   RANGES,
   alarmRank,
+  byRiskThenDistance,
   byRiskThenName,
   deviceRisk,
   fillSeries,
+  limitDistance,
   siteRisk,
   windowFor,
   worstAlarm,
 } from '../src/devices/dashboard-logic.js';
 import { DashboardService } from '../src/devices/dashboard.service.js';
 import { DevicesController, OverviewController } from '../src/devices/devices.controller.js';
-import { seriesSql, type BucketRow } from '../src/devices/series.sql.js';
+import { limitsSql, seriesSql, type BucketRow } from '../src/devices/series.sql.js';
 import type { PrismaService } from '../src/db/prisma.service.js';
 import { checkTenantScope } from '../src/db/tenant-scope.js';
 import { PolicyService } from '../src/policy/policy.service.js';
@@ -54,6 +56,52 @@ describe('risk ranking', () => {
     expect(deviceRisk({ ...base, latestC: 6.9 })).toBe(5);
     expect(deviceRisk({ ...base, highLimitC: null, latestC: 99 })).toBe(5);
     expect(deviceRisk({ ...base, latestC: null })).toBe(5);
+  });
+
+  it('within 1.0 C of the low limit is 4 too', () => {
+    const low = { ...base, highLimitC: null, lowLimitC: -18 };
+    expect(deviceRisk({ ...low, latestC: -17.2 })).toBe(4);
+    expect(deviceRisk({ ...low, latestC: -17 })).toBe(4);
+    expect(deviceRisk({ ...low, latestC: -16.5 })).toBe(5);
+    expect(deviceRisk({ ...low, latestC: -20 })).toBe(4);
+  });
+
+  it('limit distance is the smaller gap to a known limit; null without reading or limits', () => {
+    expect(limitDistance(5, 8, 2)).toBe(3);
+    expect(limitDistance(3, 8, 2)).toBe(1);
+    expect(limitDistance(5, 8, null)).toBe(3);
+    expect(limitDistance(5, null, 4)).toBe(1);
+    expect(limitDistance(5, null, null)).toBeNull();
+    expect(limitDistance(null, 8, 2)).toBeNull();
+  });
+
+  it('ranks 3 and up order by distance to the nearest limit, then name; alarms by name', () => {
+    const d = (id: string, name: string, risk: number, distanceC: number | null) => ({
+      id,
+      name,
+      risk,
+      distanceC,
+    });
+    const rows = [
+      d('a', 'Alpha', 5, null),
+      d('b', 'Beta', 5, 3),
+      d('c', 'Gamma', 4, 0.9),
+      d('d', 'Delta', 4, 0.2),
+      d('e', 'Eps', 3, 6),
+      d('f', 'Zeta', 0, 9),
+      d('g', 'Eta', 0, 1),
+      d('h', 'Aaa', 5, 3),
+    ];
+    expect(rows.sort(byRiskThenDistance).map((r) => r.id)).toEqual([
+      'g',
+      'f',
+      'e',
+      'd',
+      'c',
+      'h',
+      'b',
+      'a',
+    ]);
   });
 
   it('site risk is the minimum of its devices; no devices is 5', () => {
@@ -123,6 +171,18 @@ describe('bucket math', () => {
     });
     expect(sql.values).toContain(-32768);
     expect(sql.text).toContain('t.v IS NOT NULL');
+  });
+});
+
+describe('limits SQL', () => {
+  const sql = limitsSql({ tenantId: 'tenant-a', deviceIds: ['d1', 'd2'] });
+
+  it('returns the latest threshold per (device, code), scoped by tenant', () => {
+    expect(sql.text).toContain('DISTINCT ON (a."deviceId", a."code")');
+    expect(sql.text).toMatch(/a\."tenantId" = \$\d+/);
+    expect(sql.values).toContain('tenant-a');
+    expect(sql.values).toContainEqual(['d1', 'd2']);
+    expect(sql.text).not.toContain('tenant-a');
   });
 });
 
@@ -196,6 +256,7 @@ interface Fake {
   limits: Record<string, number>;
   buckets: BucketRow[];
   rawCalls: { text: string; values: unknown[] }[];
+  limitCalls: { text: string; values: unknown[] }[];
 }
 
 function build(fake: Fake) {
@@ -239,13 +300,6 @@ function build(fake: Fake) {
           select: Record<string, boolean>;
         }) => {
           checkTenantScope('Alarm', 'findMany', args);
-          if (args.where.code) {
-            return Promise.resolve(
-              Object.entries(fake.limits)
-                .filter(([key]) => key.endsWith(`:${args.where.code}`))
-                .map(([key, threshold]) => ({ deviceId: key.split(':')[0], threshold })),
-            );
-          }
           if (args.where.state === 'OPEN') return Promise.resolve(fake.alarms);
           return Promise.resolve([
             {
@@ -258,6 +312,16 @@ function build(fake: Fake) {
         },
       },
       $queryRaw: (q: { text: string; values: unknown[] }) => {
+        if (q.text.includes('"Alarm"')) {
+          fake.limitCalls.push({ text: q.text, values: q.values });
+          return Promise.resolve(
+            Object.entries(fake.limits).map(([key, threshold]) => ({
+              deviceId: key.split(':')[0],
+              code: key.split(':')[1],
+              threshold,
+            })),
+          );
+        }
         fake.rawCalls.push({ text: q.text, values: q.values });
         return Promise.resolve(fake.buckets);
       },
@@ -290,6 +354,7 @@ const newFake = (): Fake => ({
   limits: { 'd-ok:TEMP_HIGH': 4.5, 'd-ok:TEMP_LOW': -2 },
   buckets: [],
   rawCalls: [],
+  limitCalls: [],
 });
 
 describe('GET /overview', () => {
@@ -321,6 +386,27 @@ describe('GET /overview', () => {
     expect(ok.spark[0]).toMatchObject({ min: null, avg: null, max: null });
     expect(res.sites[1]!.risk).toBe(3);
     expect(res.sites[2]).toMatchObject({ risk: 5, openAlarms: 0, devices: [] });
+  });
+
+  it('near-limit devices order by distance, then the others; limits come from one query', async () => {
+    const fake = newFake();
+    fake.devices = [
+      mkDevice('n1', 'centro', { name: 'N1' }),
+      mkDevice('n2', 'centro', { name: 'N2' }),
+      mkDevice('n3', 'centro', { name: 'N3' }),
+      mkDevice('n4', 'centro', { name: 'N0' }),
+    ];
+    // latest reading is 4.0 for all: gaps 0.9 (high 4.9), 0.5 (high 4.5), 3 (low 1), none.
+    fake.limits = { 'n1:TEMP_HIGH': 4.9, 'n2:TEMP_HIGH': 4.5, 'n3:TEMP_LOW': 1 };
+    const res = await build(fake).overview(owner, T0);
+    expect(res.sites[0]!.devices.map((d) => [d.id, d.risk])).toEqual([
+      ['n2', 4],
+      ['n1', 4],
+      ['n3', 5],
+      ['n4', 5],
+    ]);
+    expect(fake.limitCalls).toHaveLength(1);
+    expect(fake.limitCalls[0]!.values).toContain('fresh');
   });
 
   it('runs one raw query for every device, scoped to the tenant', async () => {

@@ -10,12 +10,18 @@ import { DeviceAlarms } from '@/components/device-alarms';
 import { DeviceView } from '@/components/device-view';
 import { ForbiddenPanel, LoadError, TenantInactiveNotice } from '@/components/notices';
 import { getMe, serverFetchRaw, serverGet } from '@/lib/api';
-import { forDevice } from '@/lib/alarms-view';
+import { hitLimit } from '@/lib/alarms-view';
 
 export const dynamic = 'force-dynamic';
 
-async function loadAlarms(state: 'open' | 'closed', limit: number) {
-  const { status, body } = await serverFetchRaw(`/alarms?state=${state}&limit=${limit}`);
+const OPEN_LIMIT = 500;
+const CLOSED_LIMIT = 200;
+
+/** One device's alarms by state; the API filters by device, so a busy tenant cannot push them out. */
+async function loadAlarms(deviceId: string, state: 'open' | 'closed', limit: number) {
+  const { status, body } = await serverFetchRaw(
+    `/alarms?deviceId=${encodeURIComponent(deviceId)}&state=${state}&limit=${limit}`,
+  );
   if (status !== 200) return null;
   const parsed = AlarmWithAckListSchema.safeParse(body);
   return parsed.success ? parsed.data.alarms : null;
@@ -44,8 +50,8 @@ export default async function DevicePage({
   const [siteRaw, seriesRaw, open, closed] = await Promise.all([
     serverFetchRaw(`/sites/${encodeURIComponent(device.siteId)}`),
     serverFetchRaw(`/devices/${encodeURIComponent(device.id)}/series?range=24h`),
-    canReadAlarms ? loadAlarms('open', 500) : Promise.resolve([]),
-    canReadAlarms ? loadAlarms('closed', 200) : Promise.resolve([]),
+    canReadAlarms ? loadAlarms(device.id, 'open', OPEN_LIMIT) : Promise.resolve([]),
+    canReadAlarms ? loadAlarms(device.id, 'closed', CLOSED_LIMIT) : Promise.resolve([]),
   ]);
   const siteParsed = siteRaw.status === 200 ? SiteDetailSchema.safeParse(siteRaw.body) : null;
   const site = siteParsed?.success
@@ -53,8 +59,9 @@ export default async function DevicePage({
     : null;
   const seriesParsed =
     seriesRaw.status === 200 ? DeviceSeriesSchema.safeParse(seriesRaw.body) : null;
-  const alarms =
-    open === null || closed === null ? null : forDevice([...open, ...closed], device.id);
+  const alarms = open === null || closed === null ? null : [...open, ...closed];
+  const limited =
+    hitLimit(open, OPEN_LIMIT) || hitLimit(closed, CLOSED_LIMIT) ? (alarms?.length ?? null) : null;
 
   return (
     <div className="grid gap-6">
@@ -63,10 +70,12 @@ export default async function DevicePage({
         initialSeries={seriesParsed?.success ? seriesParsed.data : null}
         site={site}
         locale={locale}
+        now={Date.now()}
       />
       {canReadAlarms ? (
         <DeviceAlarms
           alarms={alarms}
+          limited={limited}
           deviceId={device.id}
           timeZone={site?.timezone ?? 'UTC'}
           canAck={me.permissions.includes('alarm:ack')}

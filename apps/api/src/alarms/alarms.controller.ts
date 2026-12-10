@@ -13,14 +13,17 @@ import {
 import {
   AckAlarmSchema,
   AlarmAckSchema,
+  AlarmCountSchema,
   AlarmDetailSchema,
   AlarmQuerySchema,
   AlarmWithAckSchema,
   can,
+  type AlarmCount,
   type AlarmWithAck,
 } from '@sentinela/schemas';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { Request, Response } from 'express';
+import { z } from 'zod';
 import { AlarmBus } from '../alerts/alarm-bus.js';
 import { type Actor, CurrentActor, RequirePermission } from '../auth/actor.js';
 import { ActorResolver } from '../auth/session.guard.js';
@@ -28,6 +31,8 @@ import { parse } from '../common/parse.js';
 import { parseRows } from '../common/parse-rows.js';
 import { serveAlarmStream } from './alarm-stream.js';
 import { AlarmsService, type AlarmDetailWithAck } from './alarms.service.js';
+
+const AlarmCountQuerySchema = z.object({ state: z.enum(['open', 'OPEN']) });
 
 const AlarmDetailWithAckSchema = AlarmDetailSchema.extend({ ack: AlarmAckSchema.nullable() });
 
@@ -47,6 +52,14 @@ export class AlarmsController {
   ): Promise<{ alarms: AlarmWithAck[] }> {
     const rows = await this.alarms.list(actor, parse(AlarmQuerySchema, query));
     return { alarms: parseRows(AlarmWithAckSchema, rows, 'alarm') };
+  }
+
+  /** Open alarms in scope, for the nav badge. Declared before `:id`. */
+  @Get('count')
+  @RequirePermission('alarm:read')
+  async count(@CurrentActor() actor: Actor, @Query() query: unknown): Promise<AlarmCount> {
+    parse(AlarmCountQuerySchema, query);
+    return AlarmCountSchema.parse({ open: await this.alarms.countOpen(actor) });
   }
 
   /**

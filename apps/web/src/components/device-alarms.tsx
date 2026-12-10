@@ -13,12 +13,15 @@ import { sortAlarms, upsertAlarm } from '@/lib/alarms-view';
 /** Open and past alarms of one device, newest first, live from the alarm stream. */
 export function DeviceAlarms({
   alarms: initial,
+  limited,
   deviceId,
   timeZone,
   canAck,
 }: {
   /** `null` when the list could not be loaded. */
   alarms: AlarmWithAck[] | null;
+  /** Number of alarms listed when a list hit its limit (older ones are missing), else null. */
+  limited: number | null;
   deviceId: string;
   timeZone: string;
   canAck: boolean;
@@ -58,6 +61,14 @@ export function DeviceAlarms({
           ))}
         </ul>
       )}
+      {sorted !== null && sorted.length > 0 && limited !== null ? (
+        <p
+          data-testid="device-alarms-limited"
+          className="border-t border-border px-5 py-3 font-mono text-xs text-muted-foreground"
+        >
+          {t('historyLimited', { count: limited })}
+        </p>
+      ) : null}
     </Panel>
   );
 }

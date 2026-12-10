@@ -46,8 +46,8 @@ function useWidth(fallback: number) {
 }
 
 /**
- * Area + line chart whose paths flow between data sets (FluidUI Area Morph, MorphPath). Nulls
- * break the line. Optional limit lines and alarm bands. The SVG carries a text summary as its
+ * Line chart whose paths flow between data sets (FluidUI Area Morph, MorphPath): the average line
+ * over a light min-to-max envelope, so a short excursion stays visible. Nulls break the line. Optional limit lines and alarm bands. The SVG carries a text summary as its
  * accessible name; without axes it is a sparkline. Needs a fixed `height`, so the layout does not
  * shift when data arrives.
  */
@@ -61,6 +61,7 @@ export function AreaMorph({
   low = null,
   bands = [],
   tone = 'ok',
+  metric = 'avg',
   locale,
   timeZone,
   range,
@@ -79,6 +80,8 @@ export function AreaMorph({
   low?: number | null;
   bands?: AlarmBand[];
   tone?: ChartTone;
+  /** What the line plots: the average (detail chart) or the max (sparkline). */
+  metric?: 'avg' | 'max';
   locale: string;
   timeZone?: string;
   range?: string;
@@ -89,7 +92,7 @@ export function AreaMorph({
   className?: string;
 }) {
   const [ref, width] = useWidth(axes ? 640 : 120);
-  const points = useMemo(() => toChartPoints(series), [series]);
+  const points = useMemo(() => toChartPoints(series, metric), [series, metric]);
   const first = points[0]?.t ?? 0;
   const last = points[points.length - 1]?.t ?? first + 1;
   const t0 = from ? Date.parse(from) : first;
@@ -238,7 +241,19 @@ export function AreaMorph({
               ),
             )
           : null}
-        {geo.area ? (
+        {axes && geo.envelope ? (
+          <path
+            data-envelope=""
+            d={geo.envelope}
+            fill={stroke}
+            fillOpacity={0.12}
+            stroke={stroke}
+            strokeOpacity={0.35}
+            strokeWidth={1}
+            strokeLinejoin="round"
+          />
+        ) : null}
+        {geo.area && !axes ? (
           <MorphPath
             key={`area-${width}`}
             d={geo.area}

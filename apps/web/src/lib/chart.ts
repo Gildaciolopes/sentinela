@@ -2,7 +2,8 @@ import type { SeriesPoint } from '@sentinela/schemas';
 
 /** Pure geometry for AreaMorph: scales, nice ticks and the line/area path strings. */
 
-export type ChartPoint = { t: number; v: number | null };
+/** `v` is the plotted value (average or max); `lo` / `hi` are the bucket min and max. */
+export type ChartPoint = { t: number; v: number | null; lo?: number | null; hi?: number | null };
 export type Pad = { top: number; right: number; bottom: number; left: number };
 
 export type ChartGeometry = {
@@ -14,18 +15,23 @@ export type ChartGeometry = {
   y(v: number): number;
   yTicks: { v: number; y: number }[];
   xTicks: { t: number; x: number }[];
+  /** Min-to-max envelope per run (a closed band between the bucket min and max). Empty without min/max. */
+  envelope: string;
   /** Number of points with a value. */
   plotted: number;
   domain: [number, number];
   plot: { left: number; right: number; top: number; bottom: number };
 };
 
-/** Probe-1 average of a series point list as chart points. */
-export function toChartPoints(series: SeriesPoint[]): ChartPoint[] {
-  return series.map((p) => ({ t: Date.parse(p.t), v: p.avg }));
+/**
+ * Series points as chart points: the line plots `avg` (or `max`, for a sparkline where a short
+ * excursion must show) and each point carries its bucket min and max for the envelope.
+ */
+export function toChartPoints(series: SeriesPoint[], plot: 'avg' | 'max' = 'avg'): ChartPoint[] {
+  return series.map((p) => ({ t: Date.parse(p.t), v: p[plot], lo: p.min, hi: p.max }));
 }
 
-/** Value domain: data plus any extra values (limits), 10 % padding, never zero-height. */
+/** Value domain: data (average, min and max) plus any extra values (limits), 10 % padding, never zero-height. */
 export function valueDomain(values: number[], extra: number[] = []): [number, number] {
   const all = [...values, ...extra].filter((v) => Number.isFinite(v));
   if (all.length === 0) return [0, 1];
@@ -79,7 +85,8 @@ export function buildChart(input: {
     bottom: Math.max(pad.top + 1, height - pad.bottom),
   };
   const values = points.flatMap((p) => (p.v === null ? [] : [p.v]));
-  const domain = valueDomain(values, input.include);
+  const spread = points.flatMap((p) => [p.lo, p.hi].filter((v): v is number => v != null));
+  const domain = valueDomain([...values, ...spread], input.include);
   const x = (t: number) => f(plot.left + ((t - from) / (to - from)) * (plot.right - plot.left));
   const y = (v: number) =>
     f(plot.bottom - ((v - domain[0]) / (domain[1] - domain[0])) * (plot.bottom - plot.top));
@@ -117,6 +124,35 @@ export function buildChart(input: {
     )
     .join(' ');
 
+  // Envelope: runs of buckets that have both min and max; a null breaks it like the line.
+  const bands: { x: number; lo: number; hi: number }[][] = [];
+  let band: { x: number; lo: number; hi: number }[] = [];
+  for (const p of points) {
+    if (p.lo == null || p.hi == null || !Number.isFinite(p.lo) || !Number.isFinite(p.hi)) {
+      if (band.length > 0) bands.push(band);
+      band = [];
+    } else {
+      band.push({ x: x(p.t), lo: y(p.lo), hi: y(p.hi) });
+    }
+  }
+  if (band.length > 0) bands.push(band);
+  const envelope = bands
+    .map((b) =>
+      b.length === 1
+        ? `M${b[0]!.x} ${b[0]!.hi} L${b[0]!.x} ${b[0]!.lo}`
+        : `M${b[0]!.x} ${b[0]!.hi}` +
+          b
+            .slice(1)
+            .map((p) => ` L${p.x} ${p.hi}`)
+            .join('') +
+          [...b]
+            .reverse()
+            .map((p) => ` L${p.x} ${p.lo}`)
+            .join('') +
+          ' Z',
+    )
+    .join(' ');
+
   const xCount = input.xTickCount ?? 4;
   const xTicks = Array.from({ length: xCount }, (_, i) => {
     const t = from + ((to - from) * i) / Math.max(1, xCount - 1);
@@ -127,7 +163,7 @@ export function buildChart(input: {
     y: y(v),
   }));
 
-  return { line, area, x, y, yTicks, xTicks, plotted: values.length, domain, plot };
+  return { line, area, envelope, x, y, yTicks, xTicks, plotted: values.length, domain, plot };
 }
 
 /** min / avg / max / last over the non-null probe values of a series. */

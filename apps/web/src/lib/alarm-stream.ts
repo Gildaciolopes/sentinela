@@ -60,6 +60,14 @@ export function applyCountEvent(state: CountState, event: AlarmStreamEvent): Cou
   };
 }
 
+/**
+ * Restarts the per-site deltas (the server-rendered numbers of a freshly loaded page already
+ * include earlier events). `seen` stays, so a repeated event is still not counted twice.
+ */
+export function resetDeltas(state: CountState): CountState {
+  return Object.keys(state.delta).length === 0 ? state : { seen: state.seen, delta: {} };
+}
+
 export type Toast = { id: string; alarm: AlarmWithAck };
 export const MAX_TOASTS = 3;
 export const TOAST_MS = 8000;

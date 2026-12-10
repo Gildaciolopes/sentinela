@@ -8,7 +8,12 @@ export const RANGES: Record<SeriesRange, { bucketSeconds: number; buckets: numbe
   '7d': { bucketSeconds: 3600, buckets: 168 },
 };
 
-/** A reading within this many degrees of the high limit counts as "near limit". */
+/**
+ * A reading within this many degrees of the high or the low limit counts as "near limit". The
+ * limits are the thresholds of the latest TEMP_HIGH / TEMP_LOW alarm of the device until remote
+ * configuration (feature 007) provides them; a device that never alarmed has none and is never
+ * "near".
+ */
 export const NEAR_LIMIT_C = 1.0;
 
 /** Rank of one open alarm code (see RiskRankSchema). */
@@ -56,15 +61,32 @@ export interface RiskInput {
   /** Latest probe-1 reading in °C, if any. */
   latestC: number | null;
   highLimitC: number | null;
+  lowLimitC?: number | null;
+}
+
+/**
+ * Degrees between the reading and the nearest known limit (negative when beyond it), or null when
+ * the reading or both limits are unknown.
+ */
+export function limitDistance(
+  latestC: number | null,
+  highLimitC: number | null,
+  lowLimitC: number | null = null,
+): number | null {
+  if (latestC === null) return null;
+  const gaps = [
+    ...(highLimitC === null ? [] : [highLimitC - latestC]),
+    ...(lowLimitC === null ? [] : [latestC - lowLimitC]),
+  ];
+  return gaps.length === 0 ? null : Math.min(...gaps);
 }
 
 export function deviceRisk(i: RiskInput): RiskRank {
   const worst = worstAlarm(i.openCodes);
   if (worst) return alarmRank(worst);
   if (!i.online) return 3;
-  if (i.latestC !== null && i.highLimitC !== null && i.highLimitC - i.latestC <= NEAR_LIMIT_C) {
-    return 4;
-  }
+  const gap = limitDistance(i.latestC, i.highLimitC, i.lowLimitC ?? null);
+  if (gap !== null && gap <= NEAR_LIMIT_C) return 4;
   return 5;
 }
 
@@ -83,6 +105,22 @@ export function byRiskThenName<T extends { risk: number; name: string; id: strin
     a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) ||
     a.id.localeCompare(b.id)
   );
+}
+
+/**
+ * Orders by risk; within the ranks that carry no alarm (3 and up) the device closest to a known
+ * limit comes first (unknown distance last), then name and id. Alarm ranks (0 to 2) order by name.
+ */
+export function byRiskThenDistance<
+  T extends { risk: number; name: string; id: string; distanceC: number | null },
+>(a: T, b: T): number {
+  if (a.risk !== b.risk) return a.risk - b.risk;
+  if (a.risk >= 3) {
+    const da = a.distanceC ?? Number.POSITIVE_INFINITY;
+    const db = b.distanceC ?? Number.POSITIVE_INFINITY;
+    if (da !== db) return da < db ? -1 : 1;
+  }
+  return byRiskThenName(a, b);
 }
 
 export interface Window {

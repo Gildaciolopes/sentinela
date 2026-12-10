@@ -141,15 +141,31 @@ describe('applyAlarmEvent', () => {
     });
   });
 
-  it('drops the device back to normal when its last alarm closes', () => {
+  it('when the last alarm closes the counts drop but the rank is left to the refetch', () => {
     const opened = applyAlarmEvent(base(), alarmEvent('opened', 'a', 'DOOR_OPEN'));
     const closed = applyAlarmEvent(opened, alarmEvent('closed', 'a', 'DOOR_OPEN', 'CLOSED'));
     expect(closed.sites[0]!.devices.find((d) => d.id === 'a')).toMatchObject({
-      risk: 5,
+      risk: 1,
       openAlarms: 0,
       worstAlarm: null,
     });
     expect(closed.sites[0]!.openAlarms).toBe(0);
+  });
+
+  it('a duplicate event (same alarm id and type) is applied once', () => {
+    const seen = new Set<string>();
+    const event = alarmEvent('opened', 'a', 'TEMP_HIGH');
+    const once = applyAlarmEvent(base(), event, seen);
+    const twice = applyAlarmEvent(once, event, seen);
+    expect(twice).toBe(once);
+    expect(twice.sites[0]!.devices[0]).toMatchObject({ openAlarms: 1 });
+    expect(twice.sites[0]!.openAlarms).toBe(1);
+    // A different type of the same alarm is a different event.
+    const closed = applyAlarmEvent(twice, alarmEvent('closed', 'a', 'TEMP_HIGH', 'CLOSED'), seen);
+    expect(closed.sites[0]!.openAlarms).toBe(0);
+    expect(applyAlarmEvent(closed, alarmEvent('closed', 'a', 'TEMP_HIGH', 'CLOSED'), seen)).toBe(
+      closed,
+    );
   });
 
   it('ignores acknowledgements and devices it does not know', () => {

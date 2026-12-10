@@ -63,3 +63,41 @@ export async function queryBuckets(client: RawClient, q: SeriesQuery): Promise<B
   if (q.deviceIds.length === 0 || q.probes.length === 0) return [];
   return client.$queryRaw<BucketRow[]>(seriesSql(q));
 }
+
+export interface LimitRow {
+  deviceId: string;
+  code: 'TEMP_HIGH' | 'TEMP_LOW';
+  threshold: number;
+}
+
+/**
+ * The latest threshold of each TEMP_HIGH / TEMP_LOW alarm on probe 1 per device, nothing else: one
+ * row per (device, code) however long the alarm history is. Carries an explicit tenant condition.
+ */
+export function limitsSql(q: { tenantId: string; deviceIds: readonly string[] }): Prisma.Sql {
+  return Prisma.sql`
+    SELECT DISTINCT ON (a."deviceId", a."code")
+           a."deviceId" AS "deviceId",
+           a."code"::text AS "code",
+           a."threshold"::float8 AS "threshold"
+    FROM "Alarm" a
+    WHERE a."tenantId" = ${q.tenantId}
+      AND a."deviceId" = ANY(${[...q.deviceIds]}::text[])
+      AND a."code"::text IN ('TEMP_HIGH', 'TEMP_LOW')
+      AND a."channel" = 0
+      AND a."threshold" IS NOT NULL
+    ORDER BY a."deviceId", a."code", a."openedAt" DESC, a."id" DESC`;
+}
+
+export async function queryLimits(
+  client: RawClient,
+  q: { tenantId: string; deviceIds: readonly string[] },
+): Promise<{ high: Map<string, number>; low: Map<string, number> }> {
+  const high = new Map<string, number>();
+  const low = new Map<string, number>();
+  if (q.deviceIds.length === 0) return { high, low };
+  for (const r of await client.$queryRaw<LimitRow[]>(limitsSql(q))) {
+    (r.code === 'TEMP_HIGH' ? high : low).set(r.deviceId, r.threshold);
+  }
+  return { high, low };
+}

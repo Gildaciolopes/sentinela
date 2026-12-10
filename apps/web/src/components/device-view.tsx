@@ -24,6 +24,7 @@ export const RANGES: SeriesRange[] = ['6h', '24h', '7d'];
 const DEVICE_REFRESH_MS = 10_000;
 const SERIES_REFRESH_MS = 60_000;
 const DEBOUNCE_MS = 500;
+const NOW_REFRESH_MS = 30_000;
 const CHART_HEIGHT = 240;
 
 type Site = { id: string; name: string; timezone: string } | null;
@@ -34,11 +35,14 @@ export function DeviceView({
   initialSeries,
   site,
   locale,
+  now: serverNow,
 }: {
   initialDevice: DeviceSummary;
   initialSeries: DeviceSeries | null;
   site: Site;
   locale: string;
+  /** Server clock (epoch ms): the first render uses it, so server and client markup agree. */
+  now: number;
 }) {
   const t = useTranslations('Device');
   const td = useTranslations('Devices');
@@ -49,7 +53,7 @@ export function DeviceView({
   const [probe, setProbe] = useState(0);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(initialSeries === null);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(serverNow);
   const rangeRef = useRef(range);
   const request = useRef(0);
 
@@ -79,6 +83,11 @@ export function DeviceView({
       setNow(Date.now());
     }
   }, [initialDevice.id]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), NOW_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, []);
 
   const timer = useRef<number | undefined>(undefined);
   useAlarmEvents((event) => {

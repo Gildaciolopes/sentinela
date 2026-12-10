@@ -24,7 +24,14 @@ describe.each([
     for (const k of ['tabActive', 'tabHistory', 'filterSite', 'filterCode', 'noMatch']) {
       expect(m.AlarmsPage, k).toHaveProperty(k);
     }
-    for (const k of ['chartSummary', 'history', 'historyNone', 'limitHigh', 'limitLow']) {
+    for (const k of [
+      'chartSummary',
+      'history',
+      'historyNone',
+      'historyLimited',
+      'limitHigh',
+      'limitLow',
+    ]) {
       expect(m.Device, k).toHaveProperty(k);
     }
     expect(m.Forbidden).toHaveProperty('device');

@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils';
 
 const REFRESH_MS = 15_000;
 const DEBOUNCE_MS = 500;
+const NOW_REFRESH_MS = 30_000;
 
 const CHIP: Record<RiskTone, string> = {
   alarm: 'border-state-alarm bg-state-alarm-surface text-state-alarm',
@@ -58,7 +59,16 @@ export function StateChip({
 }
 
 /** Live overview: sites and equipment by risk, reordered on alarm events and refreshed every 15 s. */
-export function OverviewBoard({ initial, locale }: { initial: Overview; locale: string }) {
+export function OverviewBoard({
+  initial,
+  locale,
+  now: serverNow,
+}: {
+  initial: Overview;
+  locale: string;
+  /** Server clock (epoch ms): the first render uses it, so server and client markup agree. */
+  now: number;
+}) {
   const t = useTranslations('Overview');
   const [overview, setOverview] = useState(() => orderOverview(initial));
   // The server data is the truth after a router refresh: adopt a new prop during render.
@@ -68,6 +78,13 @@ export function OverviewBoard({ initial, locale }: { initial: Overview; locale: 
     setOverview(orderOverview(initial));
   }
 
+  const [now, setNow] = useState(serverNow);
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), NOW_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const seenEvents = useRef(new Set<string>());
   const timer = useRef<number | undefined>(undefined);
   const refetch = useCallback(async () => {
     const result = await clientFetch('/overview');
@@ -76,7 +93,7 @@ export function OverviewBoard({ initial, locale }: { initial: Overview; locale: 
   }, []);
 
   useAlarmEvents((event) => {
-    setOverview((o) => applyAlarmEvent(o, event));
+    setOverview((o) => applyAlarmEvent(o, event, seenEvents.current));
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => void refetch(), DEBOUNCE_MS);
   });
@@ -145,7 +162,7 @@ export function OverviewBoard({ initial, locale }: { initial: Overview; locale: 
           ) : (
             <ul className="divide-y divide-border">
               {site.devices.map((d) => (
-                <DeviceRow key={d.id} device={d} locale={locale} />
+                <DeviceRow key={d.id} device={d} locale={locale} now={now} />
               ))}
             </ul>
           )}
@@ -155,7 +172,15 @@ export function OverviewBoard({ initial, locale }: { initial: Overview; locale: 
   );
 }
 
-function DeviceRow({ device: d, locale }: { device: OverviewDevice; locale: string }) {
+function DeviceRow({
+  device: d,
+  locale,
+  now,
+}: {
+  device: OverviewDevice;
+  locale: string;
+  now: number;
+}) {
   const t = useTranslations('Overview');
   const td = useTranslations('Devices');
   const ta = useTranslations('Alarms');
@@ -164,7 +189,6 @@ function DeviceRow({ device: d, locale }: { device: OverviewDevice; locale: stri
   const door = d.lastReading?.door ?? null;
   const stats = seriesStats(d.spark);
   const chartTone: ChartTone = tone;
-  const [now] = useState(() => Date.now());
 
   return (
     <li
@@ -224,6 +248,7 @@ function DeviceRow({ device: d, locale }: { device: OverviewDevice; locale: stri
         series={d.spark}
         height={36}
         tone={chartTone}
+        metric="max"
         locale={locale}
         summary={
           stats

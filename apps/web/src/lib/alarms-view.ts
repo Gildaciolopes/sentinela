@@ -28,7 +28,12 @@ export function filterAlarms(list: AlarmWithAck[], filter: Partial<AlarmFilter>)
   );
 }
 
-/** Alarms of one device out of a list (the API has no device filter). */
+/** True when a list fetched with `limit` came back full, so older rows may be missing. */
+export function hitLimit(list: AlarmWithAck[] | null, limit: number): boolean {
+  return list !== null && list.length >= limit;
+}
+
+/** Alarms of one device out of a list. */
 export function forDevice(list: AlarmWithAck[], deviceId: string): AlarmWithAck[] {
   return list.filter((a) => a.deviceId === deviceId);
 }

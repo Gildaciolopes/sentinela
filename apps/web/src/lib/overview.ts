@@ -9,6 +9,8 @@ import type {
 
 /** Pure helpers for the owner's home: risk order, state chips and live updates from the stream. */
 
+const MAX_SEEN = 1000;
+
 export type RiskTone = 'alarm' | 'warning' | 'muted' | 'ok';
 export type RiskKind = 'alarm' | 'alarmMinor' | 'offline' | 'near' | 'ok';
 
@@ -58,12 +60,24 @@ export function totalDevices(overview: Overview): number {
 
 /**
  * Applies one stream event right away so the home reorders before the next refetch corrects it.
- * opened: the device gains an alarm and takes the worse rank; closed: it loses one (rank drops to
- * offline/normal when none are left); acknowledged changes nothing here.
+ * opened: the device gains an alarm and takes the worse rank; closed: it loses one, and when none
+ * are left its rank is left to the next refetch (the quiet rank depends on limits and readings the
+ * client does not have); acknowledged changes nothing here. With `seen`, an event already applied
+ * (same alarm id and type, e.g. delivered twice after a reconnect) changes nothing.
  */
-export function applyAlarmEvent(overview: Overview, event: AlarmStreamEvent): Overview {
+export function applyAlarmEvent(
+  overview: Overview,
+  event: AlarmStreamEvent,
+  seen?: Set<string>,
+): Overview {
   if (event.type === 'acknowledged') return overview;
   const { alarm } = event;
+  if (seen) {
+    const key = `${event.type}:${alarm.id}`;
+    if (seen.has(key)) return overview;
+    seen.add(key);
+    if (seen.size > MAX_SEEN) seen.delete(seen.values().next().value as string);
+  }
   const opened = event.type === 'opened' && alarm.state === 'OPEN';
   let touched = false;
   const sites = overview.sites.map((site): OverviewSite => {
@@ -89,7 +103,7 @@ export function applyAlarmEvent(overview: Overview, event: AlarmStreamEvent): Ov
       return {
         ...d,
         openAlarms: left,
-        ...(left === 0 ? { risk: (d.online ? 5 : 3) as RiskRank, worstAlarm: null } : {}),
+        ...(left === 0 ? { worstAlarm: null } : {}),
       };
     });
     const next = { ...site, devices, openAlarms: Math.max(0, site.openAlarms + siteDelta) };

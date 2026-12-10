@@ -23,12 +23,13 @@ import {
   emptyCounts,
   parseStreamEvent,
   pushToast,
+  resetDeltas,
   shouldResync,
   toastFor,
   type CountState,
   type Toast,
 } from '@/lib/alarm-stream';
-import { Link, useRouter } from '@/i18n/navigation';
+import { Link, usePathname, useRouter } from '@/i18n/navigation';
 import { cn } from '@/lib/utils';
 
 const STREAM_URL = '/api/alarms/stream';
@@ -42,7 +43,6 @@ type Ctx = {
   counts: CountState;
   state: StreamState;
   hint: boolean;
-  resetCounts(): void;
 };
 const StreamContext = createContext<Ctx | null>(null);
 
@@ -61,16 +61,6 @@ export function useAlarmEvents(listener: Listener) {
 export function useLiveOpenCount(siteId: string, initial: number): number {
   const ctx = useContext(StreamContext);
   return Math.max(0, initial + (ctx?.counts.delta[siteId] ?? 0));
-}
-
-/**
- * Restarts the per-site live deltas when a server-rendered page that shows counts mounts: the
- * provider outlives page navigations, the server numbers already include earlier events.
- */
-export function ResetLiveCounts() {
-  const reset = useContext(StreamContext)?.resetCounts;
-  useEffect(() => reset?.(), [reset]);
-  return null;
 }
 
 /** The stream's connection state, shown once in the dashboard layout. */
@@ -219,10 +209,13 @@ export function AlarmStreamProvider({
       listeners.current.delete(l);
     };
   }, []);
-  const resetCounts = useCallback(() => setCounts(emptyCounts), []);
+  // The provider outlives page navigations and every server-rendered page already counts earlier
+  // events, so the live deltas restart on each route change.
+  const pathname = usePathname();
+  useEffect(() => setCounts(resetDeltas), [pathname]);
   const value = useMemo<Ctx>(
-    () => ({ subscribe, counts, state, hint, resetCounts }),
-    [subscribe, counts, state, hint, resetCounts],
+    () => ({ subscribe, counts, state, hint }),
+    [subscribe, counts, state, hint],
   );
 
   return (

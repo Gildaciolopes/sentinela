@@ -1,7 +1,6 @@
 import { DeviceListSchema, OverviewSchema, SiteListSchema } from '@sentinela/schemas';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
-import { ResetLiveCounts } from '@/components/alarm-stream';
 import { NewSite } from '@/components/new-site';
 import { OverviewBoard } from '@/components/overview-board';
 import { ForbiddenPanel, LoadError, TenantInactiveNotice } from '@/components/notices';
@@ -113,8 +112,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
   return (
     <div className="grid gap-6">
       <h1 className="sr-only">{to('title')}</h1>
-      <ResetLiveCounts />
-      {overview ? <OverviewBoard initial={overview} locale={locale} /> : null}
+      {overview ? <OverviewBoard initial={overview} locale={locale} now={Date.now()} /> : null}
       {sitesPanel}
     </div>
   );

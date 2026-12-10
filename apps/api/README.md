@@ -90,7 +90,7 @@ Design and data flow: `docs/architecture.md` (Device ingestion); wire protocol: 
 | Module     | Routes                                                                                                   |
 | ---------- | -------------------------------------------------------------------------------------------------------- |
 | `devices`  | `GET /api/devices?siteId=`, `GET/PATCH /api/devices/:id`, `POST /api/devices/claim`, `GET /api/devices/:id/readings?from=&to=&limit=` |
-| `alarms`   | `GET /api/alarms?state=open\|closed&siteId=&limit=`, `GET /api/alarms/:id` (with its events)            |
+| `alarms`   | `GET /api/alarms?state=open\|closed&siteId=&deviceId=&code=&limit=` (a `deviceId` is checked like any device: other tenant 404, out-of-scope 403), `GET /api/alarms/count?state=open` (`{ open }`, scoped), `GET /api/alarms/:id` (with its events) |
 | `devices`  | `POST /api/platform/devices` (PLATFORM: provisions a device, returns the MQTT password and claim code once) |
 | `sites`    | `GET /api/sites/:id` also lists the site's `devices`                                                     |
 
@@ -130,13 +130,13 @@ node dist/worker.js        # ingestion worker (docker: command of the worker ser
 
 | Route | Permission | Response |
 |---|---|---|
-| `GET /api/overview` | `site:read` | Sites in the actor's scope (ordered by risk, then name), each with its devices: the device summary plus `risk` (0 open TEMP_HIGH/TEMP_LOW/POWER_LOSS, 1 open DOOR_OPEN, 2 open PROBE_FAULT/DEVICE_SILENT, 3 offline, 4 within 1.0 C of the high limit, 5 normal), `worstAlarm`, `highLimitC` and a `spark` of the last 6 h of the first probe (72 buckets of 5 min, min/avg/max in C, null where there is no valid reading). |
+| `GET /api/overview` | `site:read` | Sites in the actor's scope (ordered by risk, then name), each with its devices: the device summary plus `risk` (0 open TEMP_HIGH/TEMP_LOW/POWER_LOSS, 1 open DOOR_OPEN, 2 open PROBE_FAULT/DEVICE_SILENT, 3 offline, 4 within 1.0 C of the high or the low limit, 5 normal; ranks 3 and up order by distance to the nearest known limit, then name. Limits are the thresholds of the device's latest TEMP_HIGH / TEMP_LOW alarm until remote configuration (feature 007) provides them), `worstAlarm`, `highLimitC` and a `spark` of the last 6 h of the first probe (72 buckets of 5 min, min/avg/max in C, null where there is no valid reading). |
 | `GET /api/devices/:id/series?range=6h\|24h\|7d` | `device:read` | One series per probe in use (`6h`: 5 min, `24h`: 15 min, `7d`: 1 h buckets, at most 200 points), `highLimitC`/`lowLimitC` and the alarm intervals overlapping the range (open ones end with `to: null`). Another tenant's device is 404, a device outside an ADMIN's sites is 403. |
 
 `highLimitC`/`lowLimitC` come from the threshold of the latest TEMP_HIGH/TEMP_LOW alarm of the first
 probe, so they are null until a device has raised one (remote configuration arrives later).
 Buckets are computed in SQL (`date_bin`, aligned to the Unix epoch) by one query for all devices.
-That statement is raw SQL, which the tenant safety net does not cover: it lives alone in
+The limits lookup (latest TEMP_HIGH / TEMP_LOW threshold per device, one row per device and code) is raw SQL too. Both statements are raw SQL, which the tenant safety net does not cover: they live alone in
 `src/devices/series.sql.ts`, always filters on `"tenantId"`, and a unit test checks the generated
 text. The `(deviceId, receivedAt)` index on `Reading` serves these range scans.
 

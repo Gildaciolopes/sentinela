@@ -293,6 +293,7 @@
     "limitLow": "low limit {value}",
     "history": "Alarm history",
     "historyNone": "No alarms recorded for this device.",
+    "historyLimited": "Showing the latest {count} alarms; older ones are not listed.",
     "alarmsError": "Could not load the alarms right now."
   },
   "AlarmsPage": {

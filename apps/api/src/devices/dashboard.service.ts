@@ -14,15 +14,17 @@ import { PrismaService } from '../db/prisma.service.js';
 import { PolicyService } from '../policy/policy.service.js';
 import {
   RANGES,
+  byRiskThenDistance,
   byRiskThenName,
   deviceRisk,
   fillSeries,
+  limitDistance,
   siteRisk,
   windowFor,
   worstAlarm,
 } from './dashboard-logic.js';
 import { SUMMARY_ARGS, toSummary } from './devices.service.js';
-import { queryBuckets, type BucketRow, type RawClient } from './series.sql.js';
+import { queryBuckets, queryLimits, type BucketRow, type RawClient } from './series.sql.js';
 
 const SPARK_RANGE: SeriesRange = '6h';
 /** Probe 1 on the label = slot 0 = alarm channel 0. */
@@ -37,30 +39,6 @@ export class DashboardService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PolicyService) private readonly policy: PolicyService,
   ) {}
-
-  /** Latest threshold of one alarm code on the main probe, per device. */
-  private async limits(
-    tenantId: string,
-    deviceIds: string[],
-    code: 'TEMP_HIGH' | 'TEMP_LOW',
-  ): Promise<Map<string, number>> {
-    if (deviceIds.length === 0) return new Map();
-    const rows = await this.prisma.client.alarm.findMany({
-      where: {
-        tenantId,
-        deviceId: { in: deviceIds },
-        code,
-        channel: MAIN_PROBE,
-        threshold: { not: null },
-      },
-      orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
-      distinct: ['deviceId'],
-      select: { deviceId: true, threshold: true },
-    });
-    const out = new Map<string, number>();
-    for (const r of rows) if (r.threshold !== null) out.set(r.deviceId, r.threshold);
-    return out;
-  }
 
   async overview(actor: Actor, now = new Date()): Promise<Overview> {
     const siteScope = this.policy.scopeSites(actor);
@@ -78,8 +56,11 @@ export class DashboardService {
     ]);
     const deviceIds = devices.map((d) => d.id);
     const w = windowFor(SPARK_RANGE, now);
-    const [highs, buckets] = await Promise.all([
-      this.limits(dataScope.tenantId, deviceIds, 'TEMP_HIGH'),
+    const [{ high: highs, low: lows }, buckets] = await Promise.all([
+      queryLimits(this.prisma.client as unknown as RawClient, {
+        tenantId: dataScope.tenantId,
+        deviceIds,
+      }),
       queryBuckets(this.prisma.client as unknown as RawClient, {
         tenantId: dataScope.tenantId,
         deviceIds,
@@ -100,28 +81,31 @@ export class DashboardService {
       bucketsByDevice.set(b.deviceId, [...(bucketsByDevice.get(b.deviceId) ?? []), b]);
     }
 
-    const bySite = new Map<string, OverviewDevice[]>();
+    const bySite = new Map<string, { device: OverviewDevice; distanceC: number | null }[]>();
     for (const d of devices) {
       const summary = toSummary(d);
       const codes = codesByDevice.get(d.id) ?? [];
       const highLimitC = highs.get(d.id) ?? null;
+      const lowLimitC = lows.get(d.id) ?? null;
+      const latestC = summary.lastReading?.tempsC[MAIN_PROBE] ?? null;
       const device: OverviewDevice = {
         ...summary,
-        risk: deviceRisk({
-          openCodes: codes,
-          online: d.online,
-          latestC: summary.lastReading?.tempsC[MAIN_PROBE] ?? null,
-          highLimitC,
-        }),
+        risk: deviceRisk({ openCodes: codes, online: d.online, latestC, highLimitC, lowLimitC }),
         worstAlarm: worstAlarm(codes),
         highLimitC,
         spark: fillSeries(w, bucketsByDevice.get(d.id) ?? []),
       };
-      bySite.set(d.siteId, [...(bySite.get(d.siteId) ?? []), device]);
+      bySite.set(d.siteId, [
+        ...(bySite.get(d.siteId) ?? []),
+        { device, distanceC: limitDistance(latestC, highLimitC, lowLimitC) },
+      ]);
     }
 
     const out: OverviewSite[] = sites.map((s) => {
-      const list = (bySite.get(s.id) ?? []).sort(byRiskThenName);
+      const list = (bySite.get(s.id) ?? [])
+        .map((e) => ({ ...e, risk: e.device.risk, name: e.device.name, id: e.device.id }))
+        .sort(byRiskThenDistance)
+        .map((e) => e.device);
       return {
         id: s.id,
         name: s.name,
@@ -152,7 +136,7 @@ export class DashboardService {
     const w = windowFor(range, now);
     const from = new Date(w.fromMs);
 
-    const [rows, highs, lows, alarms] = await Promise.all([
+    const [rows, { high: highs, low: lows }, alarms] = await Promise.all([
       queryBuckets(this.prisma.client as unknown as RawClient, {
         tenantId: device.tenantId,
         deviceIds: [device.id],
@@ -161,8 +145,10 @@ export class DashboardService {
         to: now,
         bucketSeconds: RANGES[range].bucketSeconds,
       }),
-      this.limits(device.tenantId, [device.id], 'TEMP_HIGH'),
-      this.limits(device.tenantId, [device.id], 'TEMP_LOW'),
+      queryLimits(this.prisma.client as unknown as RawClient, {
+        tenantId: device.tenantId,
+        deviceIds: [device.id],
+      }),
       this.prisma.client.alarm.findMany({
         where: {
           tenantId: device.tenantId,

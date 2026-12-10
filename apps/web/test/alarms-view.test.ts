@@ -6,6 +6,7 @@ import {
   applyEventToTabs,
   filterAlarms,
   forDevice,
+  hitLimit,
   sortAlarms,
   upsertAlarm,
 } from '@/lib/alarms-view';
@@ -76,5 +77,15 @@ describe('alarm list helpers', () => {
     expect(after.closed.map((a) => a.id)).toEqual(['a', 'z']);
     const opened: AlarmStreamEvent = { type: 'opened', alarm: alarm('n') };
     expect(applyEventToTabs(after, opened).open.map((a) => a.id)).toEqual(['n']);
+  });
+});
+
+describe('hitLimit', () => {
+  it('is true only when the list is as long as the limit it was fetched with', () => {
+    const list = [{ id: 'a' }, { id: 'b' }] as never[];
+    expect(hitLimit(list, 2)).toBe(true);
+    expect(hitLimit(list, 3)).toBe(false);
+    expect(hitLimit([], 200)).toBe(false);
+    expect(hitLimit(null, 200)).toBe(false);
   });
 });

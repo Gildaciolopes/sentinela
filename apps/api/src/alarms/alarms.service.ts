@@ -19,7 +19,11 @@ export class AlarmsService {
     @Inject(AlarmBus) private readonly bus: AlarmBus,
   ) {}
 
-  /** Newest first, within the actor's scope; `siteId` narrows it and is checked like any site. */
+  /**
+   * Newest first, within the actor's scope; `siteId` narrows it and is checked like any site;
+   * `deviceId` narrows it to one device checked like any device (404 other tenant, 403 outside an
+   * ADMIN's sites); `code` filters by alarm code.
+   */
   async list(actor: Actor, query: AlarmQuery): Promise<AlarmWithAck[]> {
     const scope = query.siteId
       ? {
@@ -27,13 +31,26 @@ export class AlarmsService {
           siteId: query.siteId,
         }
       : this.policy.scopeSiteData(actor);
+    if (query.deviceId) await this.policy.assertDeviceAccess(actor, query.deviceId);
     const rows = await this.prisma.client.alarm.findMany({
-      where: { ...scope, ...(query.state ? { state: query.state } : {}) },
+      where: {
+        ...scope,
+        ...(query.deviceId ? { deviceId: query.deviceId } : {}),
+        ...(query.code ? { code: query.code } : {}),
+        ...(query.state ? { state: query.state } : {}),
+      },
       orderBy: [{ openedAt: 'desc' }, { id: 'desc' }],
       take: query.limit,
       include: WITH_DEVICE,
     });
     return rows.map(toAlarm);
+  }
+
+  /** Open alarms within the actor's scope (the nav badge: no rows are loaded). */
+  async countOpen(actor: Actor): Promise<number> {
+    return this.prisma.client.alarm.count({
+      where: { ...this.policy.scopeSiteData(actor), state: 'OPEN' },
+    });
   }
 
   async get(actor: Actor, id: string): Promise<AlarmDetailWithAck> {

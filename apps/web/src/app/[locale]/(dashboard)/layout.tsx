@@ -1,4 +1,4 @@
-import { AlarmWithAckListSchema } from '@sentinela/schemas';
+import { AlarmCountSchema } from '@sentinela/schemas';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
@@ -31,9 +31,9 @@ export default async function DashboardLayout({
 
   let openAlarms = 0;
   if (live) {
-    const raw = await serverFetchRaw('/alarms?state=open&limit=500');
-    const parsed = raw.status === 200 ? AlarmWithAckListSchema.safeParse(raw.body) : null;
-    openAlarms = parsed?.success ? parsed.data.alarms.length : 0;
+    const raw = await serverFetchRaw('/alarms/count?state=open');
+    const parsed = raw.status === 200 ? AlarmCountSchema.safeParse(raw.body) : null;
+    openAlarms = parsed?.success ? parsed.data.open : 0;
   }
 
   const shell = (

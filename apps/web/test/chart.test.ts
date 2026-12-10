@@ -7,6 +7,55 @@ const pad = { top: 10, right: 10, bottom: 20, left: 40 };
 const base = { from: 0, to: 100, width: 140, height: 130, pad };
 const pts = (...v: (number | null)[]) => v.map((value, i) => ({ t: i * 10, v: value }));
 
+describe('envelope and domain with min / max', () => {
+  const env = (...p: [number, number | null, number | null, number | null][]) =>
+    p.map(([t, v, lo, hi]) => ({ t, v, lo, hi }));
+
+  it('the domain includes a max above the limit and a min below it', () => {
+    const g = buildChart({
+      ...base,
+      points: env([0, 4, 3.5, 12], [10, 4, 3, 4.5]),
+      include: [8],
+    });
+    expect(g.domain[1]).toBeGreaterThan(12);
+    expect(g.domain[0]).toBeLessThan(3);
+    expect(g.y(12)).toBeGreaterThanOrEqual(g.plot.top);
+  });
+
+  it('draws the envelope between min and max; a null breaks it into runs', () => {
+    const g = buildChart({
+      ...base,
+      points: env(
+        [0, 4, 3, 5],
+        [10, 4, 3, 5],
+        [20, null, null, null],
+        [30, 5, 4, 6],
+        [40, 5, 4, 6],
+      ),
+    });
+    expect(g.envelope.match(/M/g)).toHaveLength(2);
+    expect(g.envelope.match(/Z/g)).toHaveLength(2);
+    // The gap is not bridged: nothing is drawn at x(20).
+    expect(g.envelope).not.toContain(` ${g.x(20)} `);
+    // Top edge runs left to right at the max, the way back at the min.
+    expect(g.envelope).toMatch(
+      new RegExp(
+        `^M${g.x(0)} ${g.y(5)} L${g.x(10)} ${g.y(5)} L${g.x(10)} ${g.y(3)} L${g.x(0)} ${g.y(3)} Z`,
+      ),
+    );
+  });
+
+  it('has no envelope without min and max', () => {
+    expect(buildChart({ ...base, points: pts(2, 4) }).envelope).toBe('');
+  });
+
+  it('toChartPoints plots avg by default and max for a sparkline, keeping min and max', () => {
+    const series: SeriesPoint[] = [{ t: '1970-01-01T00:00:00.000Z', min: 3, avg: 4, max: 9 }];
+    expect(toChartPoints(series)[0]).toEqual({ t: 0, v: 4, lo: 3, hi: 9 });
+    expect(toChartPoints(series, 'max')[0]).toEqual({ t: 0, v: 9, lo: 3, hi: 9 });
+  });
+});
+
 describe('buildChart', () => {
   it('scales time across the plot and values bottom-up', () => {
     const g = buildChart({ ...base, points: pts(0, 10) });
