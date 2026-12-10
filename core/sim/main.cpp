@@ -39,13 +39,14 @@ struct Options {
   std::string device_id;
   std::string username;  // default: the device id
   std::string password;  // default: $SENTINELA_SIM_PASSWORD
+  long anomaly_learn = 0;  // 0 = the scenario / default (600 windows)
 };
 
 void usage(std::FILE* out) {
   std::fputs(
       "usage: sentinela-sim --scenario FILE [--broker mqtt://host:port] [--speed N] [--loop]\n"
       "                     [--epoch-start N] [--device-id ID] [--username U] [--password P]\n"
-      "                     [--headless]\n"
+      "                     [--headless] [--anomaly-learn L]\n"
       "  --scenario FILE    scenario to run (required)\n"
       "  --broker URL       MQTT broker (default mqtt://localhost:1883)\n"
       "  --speed N          simulated seconds per wall second (default 1)\n"
@@ -55,7 +56,11 @@ void usage(std::FILE* out) {
       "  --username U       MQTT user name (default: the device id)\n"
       "  --password P       MQTT password (default: $SENTINELA_SIM_PASSWORD; prefer the variable,\n"
       "                     a flag is visible in the process list)\n"
-      "  --headless         no MQTT: run as fast as possible and print the frames\n",
+      "  --headless         no MQTT: run as fast as possible and print the frames\n"
+      "  --anomaly-learn L  anomaly detector learning windows (default 600, about 10 min of\n"
+      "                     simulated signal; calibration takes L / 2 more); overrides the\n"
+      "                     scenario's 'anomaly learn=' line. Only scenarios with 'signal' lines\n"
+      "                     feed the detectors\n",
       out);
 }
 
@@ -99,6 +104,14 @@ bool parse_args(int argc, char** argv, Options& o, std::string& error) {
       }
       o.have_epoch = true;
       o.epoch_start = static_cast<std::uint32_t>(e);
+    } else if (a == "--anomaly-learn") {
+      if (!value(v)) return false;
+      char* end = nullptr;
+      o.anomaly_learn = std::strtol(v.c_str(), &end, 10);
+      if (v.empty() || *end != '\0' || o.anomaly_learn < 2 || o.anomaly_learn > 100000) {
+        error = "--anomaly-learn must be an integer in 2..100000";
+        return false;
+      }
     } else if (a == "--loop") {
       o.loop = true;
     } else if (a == "--headless") {
@@ -300,6 +313,12 @@ int main(int argc, char** argv) {
   }
   if (!o.device_id.empty()) {
     scenario.device_id = o.device_id;
+  }
+  if (o.anomaly_learn != 0) {
+    for (AnomalyConfig& a : scenario.config.anomaly) {
+      a.learn_windows = static_cast<std::uint32_t>(o.anomaly_learn);
+      a.calibration_windows = 0;
+    }
   }
 
   struct sigaction sa;

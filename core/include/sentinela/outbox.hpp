@@ -23,7 +23,9 @@ class Outbox {
   static constexpr std::size_t kCapacity = 32;
 
   struct Entry {
-    AlarmEvent event;
+    AlarmEvent event;             // valid when !is_anomaly
+    AnomalyEvent anomaly;         // valid when is_anomaly
+    bool is_anomaly = false;
     bool ever_sent = false;       // sent at least once (a later send is a retransmission)
     bool due_now = true;          // never sent since enqueue / reconnect
     std::uint8_t sends = 0;       // sends since enqueue / reconnect (saturating)
@@ -35,6 +37,9 @@ class Outbox {
 
   /// Queues an event. Returns true if the oldest event had to be dropped to make room.
   bool push(const AlarmEvent& event) noexcept;
+
+  /// Same, for an ANOMALY_EVENT (shares the queue, the schedule and the ACK).
+  bool push(const AnomalyEvent& event) noexcept;
 
   /// Removes the event; false (and counted) when it is not queued.
   bool ack(std::uint32_t boot_id, std::uint32_t event_id) noexcept;
@@ -72,6 +77,8 @@ class Outbox {
   const OutboxCounters& counters() const noexcept { return counters_; }
 
  private:
+  bool push_entry(const Entry& entry) noexcept;
+
   std::array<Entry, kCapacity> entries_{};
   std::size_t size_ = 0;
   OutboxCounters counters_{};

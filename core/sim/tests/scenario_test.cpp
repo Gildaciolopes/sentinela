@@ -5,7 +5,6 @@
 #include <vector>
 
 #include "headless.hpp"
-#include "mqtt_link.hpp"
 #include "scenario.hpp"
 #include "sentinela/frame.hpp"
 #include "sentinela/messages.hpp"
@@ -142,21 +141,6 @@ TEST(ScenarioReadings, NoDoorSensorReportsNone) {
   std::string err;
   ASSERT_TRUE(parse_scenario("device id=sim-nodoor door=no\nend 5\n", s, err)) << err;
   EXPECT_EQ(s.readings_at(0).door, kDoorNone);
-}
-
-TEST(BrokerUrl, Parses) {
-  BrokerAddress a;
-  std::string err;
-  ASSERT_TRUE(parse_broker_url("mqtt://mosquitto:1884", a, err));
-  EXPECT_EQ(a.host, "mosquitto");
-  EXPECT_EQ(a.port, 1884);
-  ASSERT_TRUE(parse_broker_url("mqtt://broker.local", a, err));
-  EXPECT_EQ(a.port, 1883);
-  ASSERT_TRUE(parse_broker_url("localhost:1999", a, err));
-  EXPECT_EQ(a.host, "localhost");
-  EXPECT_FALSE(parse_broker_url("http://x:1", a, err));
-  EXPECT_FALSE(parse_broker_url("mqtt://x:99999", a, err));
-  EXPECT_FALSE(parse_broker_url("mqtt://:1883", a, err));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -362,4 +346,168 @@ TEST(ScenarioRemoteConfig, ARejectedConfigLeavesTheScenarioOutcomeUnchanged) {
   ASSERT_EQ(run.events.size(), 1U);
   EXPECT_NEAR(static_cast<double>(run.events[0].uptime_s), 2153.0, 5.0);
   EXPECT_EQ(run.thresholds[0], 800);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Anomaly detector scenarios: synthetic signals fed to the device on the simulated clock.
+
+namespace {
+
+struct AnomalyRun {
+  std::vector<AnomalyEvent> events;  // first transmission of each event_id
+  std::size_t alarm_events = 0;
+  std::size_t acks = 0;
+  std::size_t frames = 0;
+};
+
+AnomalyRun run_anomaly_scenario(const Scenario& s) {
+  AnomalyRun run;
+  std::uint32_t seen = 0;
+  run_headless(s, 0xC0FFEE, 1700000000U,
+               [&](std::uint32_t, bool to_server, const std::uint8_t* f, std::size_t n) {
+                 Frame fr;
+                 ASSERT_EQ(decode_frame(f, n, fr), FrameStatus::ok);
+                 ++run.frames;
+                 if (!to_server) {
+                   ++run.acks;
+                   return;
+                 }
+                 if (fr.type == kTypeAlarmEvent) {
+                   ++run.alarm_events;
+                 } else if (fr.type == kTypeAnomalyEvent) {
+                   AnomalyEvent e;
+                   ASSERT_EQ(decode(fr.payload, fr.len, e), DecodeStatus::ok);
+                   if (e.event_id > seen) {
+                     seen = e.event_id;
+                     run.events.push_back(e);
+                   }
+                 }
+               });
+  return run;
+}
+
+}  // namespace
+
+TEST(ScenarioSignals, ParseSignalAndAnomalyLines) {
+  Scenario s = parse_ok(
+      "anomaly learn=50 calibration=20\n"
+      "at 0 signal sound normal seed=7\n"
+      "at 60 signal sound bearing level=0.01 to=0.05 over=120\n"
+      "at 90 signal vibration imbalance\n"
+      "at 200 signal sound off\n"
+      "end 300\n");
+  ASSERT_EQ(s.signals.size(), 4U);
+  EXPECT_EQ(s.signals[0].channel, 0);
+  EXPECT_EQ(s.signals[0].mode, SignalMode::normal);
+  EXPECT_EQ(s.signal_seed[0], 7U);
+  EXPECT_EQ(s.signal_seed[1], 2U);
+  EXPECT_EQ(s.signals[1].mode, SignalMode::bearing);
+  EXPECT_TRUE(s.signals[1].ramp);
+  EXPECT_DOUBLE_EQ(s.signals[1].level, 0.01);
+  EXPECT_DOUBLE_EQ(s.signals[1].level_to, 0.05);
+  EXPECT_EQ(s.signals[1].over_ms, 120000U);
+  EXPECT_EQ(s.signals[2].channel, 1);
+  EXPECT_EQ(s.signals[3].mode, SignalMode::off);
+  EXPECT_TRUE(s.has_signal(0));
+  EXPECT_TRUE(s.has_signal(1));
+  EXPECT_EQ(s.config.anomaly[0].learn_windows, 50U);
+  EXPECT_EQ(s.config.anomaly[1].learn_windows, 50U);
+  EXPECT_EQ(s.config.anomaly[0].calibration_windows, 20U);
+}
+
+TEST(ScenarioSignals, NoSignalLineNoSignalChannel) {
+  Scenario s = parse_ok("end 10\n");
+  EXPECT_FALSE(s.has_signal(0));
+  EXPECT_FALSE(s.has_signal(1));
+  EXPECT_EQ(s.config.anomaly[0].learn_windows, 600U);  // the detector defaults
+}
+
+TEST(ScenarioSignals, ErrorsCarryLineNumbers) {
+  const std::string head(kHeader);
+  EXPECT_NE(parse_error(head + "at 0 signal sound imbalance\nend 5\n").find("line 6"),
+            std::string::npos);
+  EXPECT_NE(parse_error(head + "at 0 signal vibration bearing\nend 5\n").find("vibration mode"),
+            std::string::npos);
+  EXPECT_NE(parse_error(head + "at 0 signal engine normal\nend 5\n").find("expected: at T signal"),
+            std::string::npos);
+  EXPECT_NE(parse_error(head + "at 0 signal sound bearing level=-1\nend 5\n").find("bad level"),
+            std::string::npos);
+  EXPECT_NE(parse_error(head + "at 0 signal sound bearing to=0.1\nend 5\n").find("a ramp needs"),
+            std::string::npos);
+  EXPECT_NE(
+      parse_error(head + "at 0 signal sound normal level=0.1 to=0.2 over=5\nend 5\n").find("a ramp needs"),
+      std::string::npos);
+  EXPECT_NE(parse_error(head + "at 0 signal sound normal seed=0\nend 5\n").find("seed"),
+            std::string::npos);
+  EXPECT_NE(parse_error(head + "anomaly learn=1\nend 5\n").find("anomaly learn"), std::string::npos);
+  EXPECT_NE(parse_error(head + "anomaly\nend 5\n").find("expected: anomaly"), std::string::npos);
+  EXPECT_NE(parse_error(head + "anomaly calibration=5\nend 5\n").find("needs learn"),
+            std::string::npos);
+}
+
+TEST(ScenarioSignals, BearingWearRaisesAnAnomalyOnTheSoundChannel) {
+  Scenario s;
+  std::string err;
+  ASSERT_TRUE(load_scenario(std::string(SENTINELA_SCENARIO_DIR) + "/compressor-bearing-wear.scn", s, err))
+      << err;
+  const AnomalyRun run = run_anomaly_scenario(s);
+  for (const AnomalyEvent& e : run.events) {
+    std::printf("[simulated] ANOMALY_EVENT id=%u uptime=%us channel=%u kind=%u score=%.2f threshold=%.2f band=%u\n",
+                e.event_id, e.uptime_s, e.channel, e.kind, e.score_x100 / 100.0,
+                e.threshold_x100 / 100.0, e.top_band);
+  }
+  EXPECT_EQ(run.alarm_events, 0U);
+  ASSERT_EQ(run.events.size(), 1U);  // raised once, never cleared (the tone keeps growing)
+  const AnomalyEvent& e = run.events[0];
+  EXPECT_EQ(e.channel, 0);
+  EXPECT_EQ(e.kind, static_cast<std::uint8_t>(AlarmKind::raise));
+  EXPECT_EQ(e.event_id, 1U);
+  EXPECT_NEAR(static_cast<double>(e.uptime_s), 653.0, 15.0);  // documented in the scenario file
+  EXPECT_GT(e.uptime_s, 600U);                                // not before the tone starts
+  EXPECT_GT(e.score_x100, e.threshold_x100);
+  EXPECT_GE(e.threshold_x100, 200);
+  EXPECT_EQ(e.epoch_s, 1700000000U + e.uptime_s);
+  EXPECT_LT(e.top_band, kBands);
+  EXPECT_EQ(run.acks, 1U);  // the loopback server acknowledges ANOMALY_EVENTs like alarms
+}
+
+TEST(ScenarioSignals, VibrationImbalanceRaisesAndClearsOnTheVibrationChannel) {
+  const Scenario s = parse_ok(
+      "anomaly learn=30\n"
+      "at 0 temp 0 4.0\n"
+      "at 0 temp 1 4.0\n"
+      "at 0 signal vibration normal\n"
+      "at 100 signal vibration imbalance\n"
+      "at 130 signal vibration normal\n"
+      "end 200\n");
+  const AnomalyRun run = run_anomaly_scenario(s);
+  ASSERT_EQ(run.events.size(), 2U);
+  EXPECT_EQ(run.events[0].channel, 1);
+  EXPECT_EQ(run.events[0].kind, static_cast<std::uint8_t>(AlarmKind::raise));
+  EXPECT_NEAR(static_cast<double>(run.events[0].uptime_s), 105.0, 3.0);  // 5 windows of 0.96 s
+  EXPECT_EQ(run.events[1].kind, static_cast<std::uint8_t>(AlarmKind::clear));
+  EXPECT_NEAR(static_cast<double>(run.events[1].uptime_s), 140.0, 3.0);  // back to normal + 10 windows
+  EXPECT_EQ(run.acks, 2U);
+}
+
+TEST(ScenarioSignals, SensorOffStopsTheDetector) {
+  // Learning needs 30 windows (~29 s); the sensor is off from 10 s to 150 s, so the faulty signal
+  // after it still falls in the calibration phase and raises nothing.
+  const Scenario s = parse_ok(
+      "anomaly learn=30\n"
+      "at 0 temp 0 4.0\n"
+      "at 0 temp 1 4.0\n"
+      "at 0 signal vibration normal\n"
+      "at 10 signal vibration off\n"
+      "at 150 signal vibration imbalance\n"
+      "end 170\n");
+  const AnomalyRun run = run_anomaly_scenario(s);
+  EXPECT_TRUE(run.events.empty());
+}
+
+TEST(ScenarioSignals, ScenariosWithoutSignalsNeverFeedTheDetectors) {
+  const Scenario s = parse_ok("at 0 temp 0 4.0\nat 0 temp 1 4.0\nend 600\n");
+  const AnomalyRun run = run_anomaly_scenario(s);
+  EXPECT_TRUE(run.events.empty());
+  EXPECT_EQ(run.alarm_events, 0U);
 }

@@ -137,6 +137,9 @@ class Parser {
     if (kw == "fault") {
       return single_seconds(t, "delay", s_.config.fault_delay_ms, msg);
     }
+    if (kw == "anomaly") {
+      return anomaly(t, msg);
+    }
     if (kw == "at") {
       return at(t, msg);
     }
@@ -281,15 +284,123 @@ class Parser {
     return true;
   }
 
+  bool anomaly(const std::vector<std::string>& t, std::string& msg) {
+    if (t.size() < 2) {
+      msg = "expected: anomaly learn=WINDOWS [calibration=WINDOWS]";
+      return false;
+    }
+    long learn = 0;
+    long calibration = 0;
+    bool have_learn = false;
+    for (std::size_t i = 1; i < t.size(); ++i) {
+      KeyValue kv = split_kv(t[i]);
+      if (kv.key == "learn") {
+        if (!parse_int(kv.value, learn) || learn < 2 || learn > 100000) {
+          msg = "anomaly learn must be 2..100000 windows";
+          return false;
+        }
+        have_learn = true;
+      } else if (kv.key == "calibration") {
+        if (!parse_int(kv.value, calibration) || calibration < 1 || calibration > 100000) {
+          msg = "anomaly calibration must be 1..100000 windows";
+          return false;
+        }
+      } else {
+        msg = "unknown anomaly key '" + kv.key + "'";
+        return false;
+      }
+    }
+    if (!have_learn) {
+      msg = "anomaly needs learn=WINDOWS";
+      return false;
+    }
+    for (AnomalyConfig& a : s_.config.anomaly) {
+      a.learn_windows = static_cast<std::uint32_t>(learn);
+      a.calibration_windows = static_cast<std::uint32_t>(calibration);
+    }
+    return true;
+  }
+
+  bool signal(const std::vector<std::string>& t, std::uint32_t start, std::string& msg) {
+    if (t.size() < 5 || (t[3] != "sound" && t[3] != "vibration")) {
+      msg = "expected: at T signal sound|vibration MODE [level=X] [to=Y over=SECONDS] [seed=N]";
+      return false;
+    }
+    SignalStep step;
+    step.start_ms = start;
+    step.channel = t[3] == "sound" ? 0 : 1;
+    const std::string& mode = t[4];
+    if (mode == "off") {
+      step.mode = SignalMode::off;
+    } else if (mode == "normal") {
+      step.mode = SignalMode::normal;
+    } else if (step.channel == 0 && mode == "bearing") {
+      step.mode = SignalMode::bearing;
+    } else if (step.channel == 0 && mode == "noise") {
+      step.mode = SignalMode::noise;
+    } else if (step.channel == 1 && mode == "imbalance") {
+      step.mode = SignalMode::imbalance;
+    } else {
+      msg = step.channel == 0 ? "sound mode must be normal, bearing, noise or off"
+                              : "vibration mode must be normal, imbalance or off";
+      return false;
+    }
+    bool have_to = false;
+    for (std::size_t i = 5; i < t.size(); ++i) {
+      KeyValue kv = split_kv(t[i]);
+      double v = 0;
+      if (kv.key == "level") {
+        if (!parse_double(kv.value, v) || v <= 0 || v > 1000) {
+          msg = "bad level '" + kv.value + "'";
+          return false;
+        }
+        step.level = v;
+      } else if (kv.key == "to") {
+        if (!parse_double(kv.value, v) || v <= 0 || v > 1000) {
+          msg = "bad 'to' level '" + kv.value + "'";
+          return false;
+        }
+        step.level_to = v;
+        have_to = true;
+      } else if (kv.key == "over") {
+        if (!parse_seconds(kv.value, step.over_ms) || step.over_ms == 0) {
+          msg = "bad 'over' time '" + kv.value + "'";
+          return false;
+        }
+      } else if (kv.key == "seed") {
+        long seed = 0;
+        if (!parse_int(kv.value, seed) || seed < 1 || seed > 2147483647L) {
+          msg = "seed must be 1..2147483647";
+          return false;
+        }
+        s_.signal_seed[step.channel] = static_cast<std::uint32_t>(seed);
+      } else {
+        msg = "unknown signal key '" + kv.key + "'";
+        return false;
+      }
+    }
+    step.ramp = have_to || step.over_ms != 0;
+    if (step.ramp && (!have_to || step.over_ms == 0 || step.level == 0.0 ||
+                      step.mode == SignalMode::off || step.mode == SignalMode::normal)) {
+      msg = "a ramp needs a fault mode, level=, to= and over=";
+      return false;
+    }
+    s_.signals.push_back(step);
+    return true;
+  }
+
   bool at(const std::vector<std::string>& t, std::string& msg) {
     if (t.size() < 4) {
-      msg = "expected: at T temp N X|none, at T door open|closed, at T power mains|battery";
+      msg = "expected: at T temp N X|none, at T door open|closed, at T power mains|battery, at T signal ...";
       return false;
     }
     std::uint32_t start = 0;
     if (!parse_seconds(t[1], start)) {
       msg = "bad time '" + t[1] + "'";
       return false;
+    }
+    if (t[2] == "signal") {
+      return signal(t, start, msg);
     }
     if (t[2] == "temp") {
       if (t.size() != 5) {
@@ -330,7 +441,7 @@ class Parser {
       s_.powers.push_back({start, t[3] == "battery"});
       return true;
     }
-    msg = "unknown input '" + t[2] + "' (temp, door or power)";
+    msg = "unknown input '" + t[2] + "' (temp, door, power or signal)";
     return false;
   }
 
@@ -436,6 +547,15 @@ bool load_scenario(const std::string& path, Scenario& out, std::string& error) {
     return false;
   }
   return true;
+}
+
+bool Scenario::has_signal(std::uint8_t channel) const {
+  for (const SignalStep& s : signals) {
+    if (s.channel == channel) {
+      return true;
+    }
+  }
+  return false;
 }
 
 Readings Scenario::readings_at(std::uint32_t t_ms) const {

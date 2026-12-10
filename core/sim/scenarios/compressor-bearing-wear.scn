@@ -1,0 +1,18 @@
+# A compressor bearing wears out: the sound detector learns the healthy machine, then a 3.2 kHz
+# bearing tone appears and grows.
+# Samples are generated at 16 kHz (synthetic, seeded) and fed to the on-device anomaly detector.
+# The detector learns 120 windows (about 123 s) and calibrates for 60 more (about 61 s), so it
+# is armed from t = 184 s; the default is 600 + 300 windows (about 15 min), see --anomaly-learn.
+# Expected: no event while the machine is healthy or the tone is below the noise floor;
+# ANOMALY_EVENT raise on channel 0 (sound) at about t = 653 s, when the tone has grown to about
+# 0.001 of full scale (see core/README.md).
+device id=sim-compressor-01 probes=1 door=no telemetry=60
+temp 0 high=8.0 low=off hyst=1.0 raise=900 clear=60
+power delay=30
+fault delay=120
+anomaly learn=120
+at 0 temp 0 4.0
+at 0 power mains
+at 0 signal sound normal seed=42
+at 600 signal sound bearing level=0.0001 to=0.01 over=600
+end 900

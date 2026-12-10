@@ -27,6 +27,9 @@ add_library(sentinela_core STATIC
   src/door_alarm.cpp
   src/power_alarm.cpp
   src/outbox.cpp
+  src/fft.cpp
+  src/bands.cpp
+  src/anomaly_detector.cpp
   src/device.cpp
   src/format.cpp
   src/c_api.cpp
@@ -62,8 +65,10 @@ if(SENTINELA_BUILD_TESTS)
     tests/config_test.cpp
     tests/fault_link_test.cpp
     tests/c_api_test.cpp
+    tests/anomaly_test.cpp
+    tests/anomaly_device_test.cpp
   )
-  target_include_directories(sentinela_core_tests PRIVATE tests)
+  target_include_directories(sentinela_core_tests PRIVATE tests sim)
   target_compile_definitions(sentinela_core_tests PRIVATE
     SENTINELA_VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors/frames.txt")
   target_compile_options(sentinela_core_tests PRIVATE
@@ -72,6 +77,21 @@ if(SENTINELA_BUILD_TESTS)
   target_link_libraries(sentinela_core_tests PRIVATE sentinela_core GTest::gtest_main)
   include(GoogleTest)
   gtest_discover_tests(sentinela_core_tests)
+
+  # Host CLI: scores WAV files with the same detector code (standard library, heap allowed).
+  add_library(sentinela_anomaly_cli STATIC tools/anomaly_cli.cpp tools/wav.cpp)
+  target_include_directories(sentinela_anomaly_cli PUBLIC tools)
+  target_link_libraries(sentinela_anomaly_cli PUBLIC sentinela_core)
+  target_compile_options(sentinela_anomaly_cli PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic -Werror>
+  )
+  add_executable(sentinela-anomaly tools/sentinela_anomaly.cpp)
+  target_link_libraries(sentinela-anomaly PRIVATE sentinela_anomaly_cli)
+  target_compile_options(sentinela-anomaly PRIVATE
+    $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wpedantic -Werror>
+  )
+  target_sources(sentinela_core_tests PRIVATE tests/anomaly_cli_test.cpp)
+  target_link_libraries(sentinela_core_tests PRIVATE sentinela_anomaly_cli)
 
   add_executable(sentinela_c_api_c_test tests/c_api_c_test.c)
   target_link_libraries(sentinela_c_api_c_test PRIVATE sentinela_core)
@@ -82,9 +102,11 @@ if(SENTINELA_BUILD_TESTS)
   add_test(NAME sentinela_c_api_c_test COMMAND sentinela_c_api_c_test)
 endif()
 
-# The host simulator (core/sim) needs libmosquitto; it is not part of the portable core.
+# The host simulator (core/sim) is not part of the portable core. Its scenario parser, signal
+# generator and headless runner need no MQTT: they (and their tests) are built whenever the tests
+# are on. The `sentinela-sim` binary and the MQTT link need libmosquitto.
+set(_sentinela_mosquitto_found OFF)
 if(SENTINELA_BUILD_SIM)
-  set(_sentinela_mosquitto_found OFF)
   find_package(PkgConfig QUIET)
   if(PkgConfig_FOUND)
     pkg_check_modules(SENTINELA_MOSQ QUIET IMPORTED_TARGET libmosquitto)
@@ -113,12 +135,15 @@ if(SENTINELA_BUILD_SIM)
     endif()
     message(STATUS "libmosquitto found: building the simulator (sentinela-sim)")
     find_package(Threads REQUIRED)
-    add_subdirectory(sim)
   elseif(SENTINELA_BUILD_SIM STREQUAL "AUTO")
-    message(STATUS "libmosquitto not found: skipping the simulator (install libmosquitto-dev, or libmosquitto with brew)")
+    message(STATUS "libmosquitto not found: skipping sentinela-sim (install libmosquitto-dev, or libmosquitto with brew)")
   else()
     message(FATAL_ERROR "SENTINELA_BUILD_SIM=ON but libmosquitto was not found")
   endif()
 else()
-  message(STATUS "Simulator disabled (SENTINELA_BUILD_SIM=OFF)")
+  message(STATUS "Simulator binary disabled (SENTINELA_BUILD_SIM=OFF)")
+endif()
+
+if(_sentinela_mosquitto_found OR SENTINELA_BUILD_TESTS)
+  add_subdirectory(sim)
 endif()

@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "sentinela/alarm.hpp"
+#include "sentinela/anomaly_detector.hpp"
 #include "sentinela/door_alarm.hpp"
 #include "sentinela/messages.hpp"
 #include "sentinela/outbox.hpp"
@@ -37,16 +38,25 @@ struct DeviceConfig {
   std::uint32_t telemetry_interval_ms = 60U * kMsPerSecond;
   std::uint32_t boot_id = 1;  // random per boot on a real device, never 0
   std::uint32_t config_version = 0;
+  /// Anomaly detectors: channel 0 sound, channel 1 vibration. A disabled channel ignores samples.
+  bool anomaly_enabled[2] = {true, true};
+  AnomalyConfig anomaly[2] = {AnomalyConfig::sound(), AnomalyConfig::vibration()};
 };
+
+/// Anomaly detector channels.
+inline constexpr std::uint8_t kAnomalyChannelSound = 0;
+inline constexpr std::uint8_t kAnomalyChannelVibration = 1;
+inline constexpr std::size_t kAnomalyChannels = 2;
 
 struct DeviceStats {
   std::uint32_t frames_sent = 0;
   std::uint32_t hello_sent = 0;
   std::uint32_t telemetry_sent = 0;
-  std::uint32_t event_sends = 0;       // ALARM_EVENT frames written, retransmissions included
+  std::uint32_t event_sends = 0;       // ALARM_EVENT and ANOMALY_EVENT frames written, retransmissions included
   std::uint32_t retransmissions = 0;   // event sends of an event already sent before
   std::uint32_t write_failures = 0;    // Transport::write returned false
-  std::uint32_t events_raised = 0;     // events created (one per alarm transition)
+  std::uint32_t events_raised = 0;     // events created (one per alarm or anomaly transition)
+  std::uint32_t anomaly_events = 0;    // of which ANOMALY_EVENTs
   std::uint32_t acks_applied = 0;      // ACKs that removed a queued event
   std::uint32_t unknown_acks = 0;      // ACKs for events not queued
   std::uint32_t outbox_overflows = 0;
@@ -75,6 +85,19 @@ class Device {
   /// Link is down: nothing is sent until on_connect(); alarms keep running.
   void on_disconnect() noexcept;
   void on_readings(const Readings& readings, std::uint32_t now_ms) noexcept;
+  /// Audio (channel 0, +-32768 full scale) or accelerometer magnitude (channel 1) samples, in
+  /// order and without gaps, for the anomaly detector of that channel. `now_ms` is the time of
+  /// the last sample of the chunk. Transitions become ANOMALY_EVENTs in the same outbox as the
+  /// alarms. Unknown or disabled channels are ignored.
+  void on_samples(std::uint8_t channel, const std::int16_t* samples, std::size_t count,
+                  std::uint32_t now_ms) noexcept;
+  /// Same with float samples (full scale +-1.0).
+  void on_samples(std::uint8_t channel, const float* samples, std::size_t count,
+                  std::uint32_t now_ms) noexcept;
+  /// The detector of a channel (nullptr when the channel is out of range), for diagnostics.
+  const AnomalyDetector* anomaly_detector(std::uint8_t channel) const noexcept {
+    return channel < kAnomalyChannels ? &anomaly_[channel] : nullptr;
+  }
   /// Timers, telemetry and event retries.
   void poll(std::uint32_t now_ms) noexcept;
   /// Inbound bytes from the server (ACK and CONFIG frames).
@@ -97,6 +120,10 @@ class Device {
 
  private:
   void emit(const MaybeTransition& transition, std::uint32_t now_ms) noexcept;
+  void emit_anomaly(std::uint8_t channel, const AnomalyTransition& tr, std::uint32_t now_ms) noexcept;
+  template <class T>
+  void feed_anomaly(std::uint8_t channel, const T* samples, std::size_t count,
+                    std::uint32_t now_ms) noexcept;
   void flush(std::uint32_t now_ms) noexcept;
   void send_hello() noexcept;
   void send_telemetry(std::uint32_t now_ms) noexcept;
@@ -115,6 +142,7 @@ class Device {
   std::array<ProbeHealth, kMaxProbes> health_;
   DoorAlarm door_;
   PowerAlarm power_;
+  std::array<AnomalyDetector, kAnomalyChannels> anomaly_;
   Outbox outbox_;
   Parser parser_;
   DeviceStats stats_;

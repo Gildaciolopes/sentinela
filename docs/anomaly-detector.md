@@ -57,3 +57,25 @@ then every test clip gets a clip score (the maximum window score) and a label fr
 own threshold. The report gives, per machine type and ID, the ROC AUC of the clip score and the
 precision and recall at the device threshold, plus the same on synthetic faults (bearing tone,
 broadband noise rise, imbalance at the rotation frequency) generated with fixed seeds in CI.
+
+## Implementation notes
+
+Details the sections above leave open, as implemented in `core/` (see
+[core/README.md](../core/README.md)):
+
+- Samples are full scale ±1.0 (`int16` input is divided by 32768), the Hann window is the periodic
+  one (`0.5 (1 − cos(2πi / N))`), and band energies are the weighted sums of the power spectrum
+  `|X[k]|²` of the windowed frame, with unnormalised triangular filters. Mel edges follow
+  `2595 · log10(1 + f / 700)`; the 34 edges are evenly spaced on the chosen scale.
+- The baseline variance is the population variance (`M2 / n`), floored at `1e-4` before the square
+  root. The calibration threshold uses the population standard deviation of the calibration scores.
+- Calibration length is `L / 2` by default and can be set separately. A window with a non-finite
+  band value is dropped and not counted.
+- The raise and clear events carry the score and `top_band` of the window that completed the run;
+  `score_x100` and `threshold_x100` are rounded and saturate at 65535.
+- Samples must arrive contiguously. A gap (sensor off) is not detected: the partial frame simply
+  continues with the next sample.
+- Offline scoring (`sentinela-anomaly`) cuts each WAV file into windows separately and scores each
+  window against the frozen baseline; its `anomaly_windows` counts windows over the threshold
+  without the `R`/`C` hysteresis. When the learning files give fewer than `L + L / 2` windows, all
+  of them learn and the last third also calibrates.

@@ -28,7 +28,8 @@ void run_headless(const Scenario& scenario, std::uint32_t boot_id, std::uint32_t
                 [&](std::uint32_t t_ms, const std::uint8_t* frame, std::size_t len) {
                   log(t_ms, true, frame, len);
                   Frame f;
-                  if (decode_frame(frame, len, f) == FrameStatus::ok && f.type == kTypeAlarmEvent) {
+                  if (decode_frame(frame, len, f) == FrameStatus::ok && (f.type == kTypeAlarmEvent || f.type == kTypeAnomalyEvent)) {
+                    // Both events are 24 bytes with boot_id and event_id first: one decode serves.
                     AlarmEvent e;
                     if (decode(f.payload, f.len, e) == DecodeStatus::ok) {
                       Ack ack;

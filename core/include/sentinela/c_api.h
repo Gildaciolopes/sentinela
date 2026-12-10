@@ -90,6 +90,16 @@ sentinela_status sentinela_device_on_connect(sentinela_device* dev, uint32_t now
 sentinela_status sentinela_device_on_disconnect(sentinela_device* dev);
 sentinela_status sentinela_device_on_readings(sentinela_device* dev, const sentinela_readings* r,
                                               uint32_t now_ms);
+/* Anomaly detector input. channel 0 = sound (16 kHz mono, int16 full scale), channel 1 =
+ * vibration (1.6 kHz accelerometer magnitude minus gravity, int16 full scale). Samples must be
+ * contiguous; `now_ms` is the time of the last sample of the chunk. Detector transitions are
+ * queued as ANOMALY_EVENT frames next to the alarms. channel > 1 -> SENTINELA_ERR_INVALID. */
+sentinela_status sentinela_device_on_samples(sentinela_device* dev, uint8_t channel,
+                                             const int16_t* samples, size_t count, uint32_t now_ms);
+/* Same with float samples (full scale +-1.0). */
+sentinela_status sentinela_device_on_samples_f32(sentinela_device* dev, uint8_t channel,
+                                                 const float* samples, size_t count,
+                                                 uint32_t now_ms);
 sentinela_status sentinela_device_poll(sentinela_device* dev, uint32_t now_ms);
 sentinela_status sentinela_device_on_bytes(sentinela_device* dev, const uint8_t* data, size_t len,
                                            uint32_t now_ms);

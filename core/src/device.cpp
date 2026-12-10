@@ -65,6 +65,13 @@ Device::Device(const DeviceConfig& cfg, Transport& transport) noexcept
     hc.fault_delay_ms = cfg_.fault_delay_ms;
     health_[i] = ProbeHealth(static_cast<std::uint8_t>(i), hc);
   }
+  for (std::size_t i = 0; i < kAnomalyChannels; ++i) {
+    if (!anomaly_[i].init(cfg_.anomaly[i])) {
+      config_ok_ = false;
+      cfg_.anomaly[i] = i == 0 ? AnomalyConfig::sound() : AnomalyConfig::vibration();
+      anomaly_[i].init(cfg_.anomaly[i]);
+    }
+  }
   sync_stats();
 }
 
@@ -170,14 +177,66 @@ void Device::emit(const MaybeTransition& transition, std::uint32_t now_ms) noexc
   ++stats_.events_raised;
 }
 
+namespace {
+std::uint16_t x100(float v) noexcept {
+  if (!(v > 0.0F)) {
+    return 0;
+  }
+  const float scaled = v * 100.0F + 0.5F;
+  return scaled >= 65535.0F ? static_cast<std::uint16_t>(65535U) : static_cast<std::uint16_t>(scaled);
+}
+}  // namespace
+
+void Device::emit_anomaly(std::uint8_t channel, const AnomalyTransition& tr,
+                          std::uint32_t now_ms) noexcept {
+  AnomalyEvent ev;
+  ev.boot_id = cfg_.boot_id;
+  ev.event_id = next_event_id_++;
+  ev.epoch_s = epoch_at(now_ms);
+  ev.uptime_s = now_ms / kMsPerSecond;
+  ev.channel = channel;
+  ev.kind = static_cast<std::uint8_t>(tr.kind);
+  ev.score_x100 = x100(tr.score);
+  ev.threshold_x100 = x100(tr.threshold);
+  ev.top_band = tr.top_band;
+  outbox_.push(ev);
+  ++stats_.events_raised;
+  ++stats_.anomaly_events;
+}
+
+template <class T>
+void Device::feed_anomaly(std::uint8_t channel, const T* samples, std::size_t count,
+                          std::uint32_t now_ms) noexcept {
+  if (channel >= kAnomalyChannels || !cfg_.anomaly_enabled[channel] || samples == nullptr) {
+    return;
+  }
+  anomaly_[channel].push(samples, count, [this, channel, now_ms](const AnomalyTransition& tr) noexcept {
+    emit_anomaly(channel, tr, now_ms);
+  });
+  flush(now_ms);
+  sync_stats();
+}
+
+void Device::on_samples(std::uint8_t channel, const std::int16_t* samples, std::size_t count,
+                        std::uint32_t now_ms) noexcept {
+  feed_anomaly(channel, samples, count, now_ms);
+}
+
+void Device::on_samples(std::uint8_t channel, const float* samples, std::size_t count,
+                        std::uint32_t now_ms) noexcept {
+  feed_anomaly(channel, samples, count, now_ms);
+}
+
 void Device::flush(std::uint32_t now_ms) noexcept {
   if (!connected_) {
     return;
   }
   outbox_.send_due(now_ms, [this](const Outbox::Entry& entry) noexcept {
     std::array<std::uint8_t, kAlarmEventSize> payload{};
-    const std::size_t n = encode(entry.event, payload.data(), payload.size());
-    if (!send_payload(kTypeAlarmEvent, payload.data(), n)) {
+    const std::size_t n = entry.is_anomaly ? encode(entry.anomaly, payload.data(), payload.size())
+                                           : encode(entry.event, payload.data(), payload.size());
+    static_assert(kAlarmEventSize == kAnomalyEventSize, "events share one payload buffer");
+    if (!send_payload(entry.is_anomaly ? kTypeAnomalyEvent : kTypeAlarmEvent, payload.data(), n)) {
       return false;
     }
     ++stats_.event_sends;

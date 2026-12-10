@@ -96,6 +96,42 @@ void expect_alarm(const char* name, std::uint8_t seq, const AlarmEvent& want) {
   expect_reencodes(b, kTypeAlarmEvent, seq, want);
 }
 
+void expect_anomaly(const char* name, std::uint8_t seq, const AnomalyEvent& want) {
+  const Bytes& b = vec(name);
+  Frame f;
+  const AnomalyEvent got = decode_vec<AnomalyEvent>(b, f);
+  EXPECT_EQ(f.type, kTypeAnomalyEvent) << name;
+  EXPECT_EQ(f.seq, seq) << name;
+  EXPECT_EQ(f.len, 24) << name;
+  EXPECT_EQ(got.boot_id, want.boot_id) << name;
+  EXPECT_EQ(got.event_id, want.event_id) << name;
+  EXPECT_EQ(got.epoch_s, want.epoch_s) << name;
+  EXPECT_EQ(got.uptime_s, want.uptime_s) << name;
+  EXPECT_EQ(got.channel, want.channel) << name;
+  EXPECT_EQ(got.kind, want.kind) << name;
+  EXPECT_EQ(got.score_x100, want.score_x100) << name;
+  EXPECT_EQ(got.threshold_x100, want.threshold_x100) << name;
+  EXPECT_EQ(got.top_band, want.top_band) << name;
+  EXPECT_EQ(got.reserved, 0) << name;
+  expect_reencodes(b, kTypeAnomalyEvent, seq, want);
+}
+
+AnomalyEvent anomaly_ev(std::uint32_t id, std::uint32_t epoch, std::uint32_t up, std::uint8_t ch,
+                        std::uint8_t kind, std::uint16_t score, std::uint16_t thr,
+                        std::uint8_t band) {
+  AnomalyEvent e;
+  e.boot_id = kBoot;
+  e.event_id = id;
+  e.epoch_s = epoch;
+  e.uptime_s = up;
+  e.channel = ch;
+  e.kind = kind;
+  e.score_x100 = score;
+  e.threshold_x100 = thr;
+  e.top_band = band;
+  return e;
+}
+
 AlarmEvent ev(std::uint32_t id, std::uint32_t epoch, std::uint32_t up, std::uint8_t code,
               std::uint8_t ch, std::uint8_t kind, std::int16_t value, std::int16_t thr) {
   AlarmEvent e;
@@ -113,7 +149,7 @@ AlarmEvent ev(std::uint32_t id, std::uint32_t epoch, std::uint32_t up, std::uint
 
 }  // namespace
 
-TEST(Vectors, FileHasAllNames) { EXPECT_EQ(vectors().size(), 22U); }
+TEST(Vectors, FileHasAllNames) { EXPECT_EQ(vectors().size(), 25U); }
 
 TEST(Vectors, Hello) {
   const Bytes& b = vec("hello");
@@ -206,6 +242,16 @@ TEST(Vectors, AlarmDoorOpenRaise) {
 }
 TEST(Vectors, AlarmPowerLossClear) {
   expect_alarm("alarm_power_loss_clear", 8, ev(6, 1765365000, 4200, 5, 0, 2, 0, 0));
+}
+
+TEST(Vectors, AnomalySoundRaise) {
+  // score 7.42, threshold 4.00, band 11, at epoch 1765370000 / uptime 5400 s (frame_tool.py)
+  expect_anomaly("anomaly_sound_raise", 30, anomaly_ev(7, 1765370000U, 5400, 0, 1, 742, 400, 11));
+}
+
+TEST(Vectors, AnomalyVibrationClear) {
+  // clock not synced (epoch 0), no dominant band (255)
+  expect_anomaly("anomaly_vibration_clear", 31, anomaly_ev(8, 0, 9000, 1, 2, 180, 400, 255));
 }
 
 TEST(Vectors, Ack) {
@@ -366,6 +412,17 @@ TEST(VectorsReject, BadLengthConfig) {
   EXPECT_EQ(f.len, 55);
   ConfigMessage c;
   EXPECT_EQ(decode(f.payload, f.len, c), DecodeStatus::bad_length);
+  EXPECT_EQ(check_payload_length(f), DecodeStatus::bad_length);
+}
+
+TEST(VectorsReject, BadLengthAnomaly) {
+  const Bytes& b = vec("reject_bad_length_anomaly");
+  const Frame f = frame_of(b);
+  EXPECT_EQ(f.type, kTypeAnomalyEvent);
+  EXPECT_EQ(f.seq, 32);
+  EXPECT_EQ(f.len, 23);
+  AnomalyEvent e;
+  EXPECT_EQ(decode(f.payload, f.len, e), DecodeStatus::bad_length);
   EXPECT_EQ(check_payload_length(f), DecodeStatus::bad_length);
 }
 

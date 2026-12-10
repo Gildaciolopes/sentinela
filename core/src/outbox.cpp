@@ -19,6 +19,19 @@ std::uint32_t Outbox::retry_delay_ms(std::uint8_t sends) noexcept {
 }
 
 bool Outbox::push(const AlarmEvent& event) noexcept {
+  Entry e;
+  e.event = event;
+  return push_entry(e);
+}
+
+bool Outbox::push(const AnomalyEvent& event) noexcept {
+  Entry e;
+  e.anomaly = event;
+  e.is_anomaly = true;
+  return push_entry(e);
+}
+
+bool Outbox::push_entry(const Entry& e) noexcept {
   bool dropped = false;
   if (size_ == kCapacity) {
     for (std::size_t i = 1; i < size_; ++i) {
@@ -28,15 +41,16 @@ bool Outbox::push(const AlarmEvent& event) noexcept {
     ++counters_.overflows;
     dropped = true;
   }
-  Entry e;
-  e.event = event;
   entries_[size_++] = e;
   return dropped;
 }
 
 bool Outbox::ack(std::uint32_t boot_id, std::uint32_t event_id) noexcept {
   for (std::size_t i = 0; i < size_; ++i) {
-    if (entries_[i].event.boot_id == boot_id && entries_[i].event.event_id == event_id) {
+    const Entry& q = entries_[i];
+    const std::uint32_t qb = q.is_anomaly ? q.anomaly.boot_id : q.event.boot_id;
+    const std::uint32_t qe = q.is_anomaly ? q.anomaly.event_id : q.event.event_id;
+    if (qb == boot_id && qe == event_id) {
       for (std::size_t j = i + 1; j < size_; ++j) {
         entries_[j - 1] = entries_[j];
       }

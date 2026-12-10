@@ -197,6 +197,34 @@ sentinela_status sentinela_device_on_readings(sentinela_device* dev, const senti
   return SENTINELA_OK;
 }
 
+sentinela_status sentinela_device_on_samples(sentinela_device* dev, uint8_t channel,
+                                             const int16_t* samples, size_t count,
+                                             uint32_t now_ms) {
+  SENTINELA_REQUIRE_DEVICE(dev);
+  if (samples == nullptr && count > 0) {
+    return SENTINELA_ERR_NULL;
+  }
+  if (channel >= sentinela::kAnomalyChannels) {
+    return SENTINELA_ERR_INVALID;
+  }
+  dev->holder->device.on_samples(channel, samples, count, now_ms);
+  return SENTINELA_OK;
+}
+
+sentinela_status sentinela_device_on_samples_f32(sentinela_device* dev, uint8_t channel,
+                                                 const float* samples, size_t count,
+                                                 uint32_t now_ms) {
+  SENTINELA_REQUIRE_DEVICE(dev);
+  if (samples == nullptr && count > 0) {
+    return SENTINELA_ERR_NULL;
+  }
+  if (channel >= sentinela::kAnomalyChannels) {
+    return SENTINELA_ERR_INVALID;
+  }
+  dev->holder->device.on_samples(channel, samples, count, now_ms);
+  return SENTINELA_OK;
+}
+
 sentinela_status sentinela_device_poll(sentinela_device* dev, uint32_t now_ms) {
   SENTINELA_REQUIRE_DEVICE(dev);
   dev->holder->device.poll(now_ms);
