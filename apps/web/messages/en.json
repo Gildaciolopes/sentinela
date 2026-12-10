@@ -340,7 +340,11 @@
     "loadError": "Could not load the limits right now.",
     "saveInvalid": "Some values are not valid for this device. Check the fields and try again.",
     "saveForbidden": "You are not allowed to change the limits of this device.",
-    "saveConflict": "The limits changed meanwhile. Reload the page and try again.",
+    "saveConflict": "Someone else changed the limits meanwhile. Reload the page and try again.",
+    "warning": {
+      "delay": "A delay this long (over 2 hours) means the alarm only fires very late. Check it is intended.",
+      "limit": "This limit is far above the current reading, so it will almost never fire."
+    },
     "saveError": "Could not save the limits. Try again.",
     "error": {
       "number": "Enter a number.",

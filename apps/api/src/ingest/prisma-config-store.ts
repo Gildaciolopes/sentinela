@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../db/prisma.service.js';
 import type { ConfigSendStore, DesiredConfig } from './config-sender.js';
+import { toNumber } from '../devices/config-logic.js';
 import { DeviceDirectory } from './device-directory.js';
 import type { IngestDevice } from './types.js';
 
@@ -30,22 +31,37 @@ export class PrismaConfigStore implements ConfigSendStore {
         lastResult: true,
         lastResultVersion: true,
         lastSentAt: true,
-        device: { select: { online: true, provisioned: { select: { probeCount: true } } } },
+        sendAttempts: true,
+        device: {
+          select: {
+            online: true,
+            configVersion: true,
+            provisioned: { select: { probeCount: true } },
+          },
+        },
       },
     });
     if (!row) return null;
     const { device: d, ...rest } = row;
-    return { ...rest, online: d.online, probeCount: d.provisioned.probeCount };
+    return {
+      ...rest,
+      version: toNumber(rest.version),
+      appliedVersion: rest.appliedVersion === null ? null : toNumber(rest.appliedVersion),
+      lastResultVersion: rest.lastResultVersion === null ? null : toNumber(rest.lastResultVersion),
+      deviceConfigVersion: toNumber(d.configVersion),
+      online: d.online,
+      probeCount: d.provisioned.probeCount,
+    };
   }
 
   async markSent(device: IngestDevice, version: number, at: Date): Promise<void> {
     await this.prisma.client.deviceConfig.updateMany({
-      where: { tenantId: device.tenantId, deviceId: device.id, version },
-      data: { lastSentAt: at },
+      where: { tenantId: device.tenantId, deviceId: device.id, version: BigInt(version) },
+      data: { lastSentAt: at, sendAttempts: { increment: 1 } },
     });
   }
 
-  findDue(cutoff: Date, limit: number): Promise<IngestDevice[]> {
-    return this.directory.findConfigDue(cutoff, limit);
+  findDue(now: Date, limit: number): Promise<IngestDevice[]> {
+    return this.directory.findConfigDue(now, limit);
   }
 }

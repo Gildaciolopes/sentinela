@@ -10,7 +10,17 @@ import { conflict, notFound, validation } from '../common/api-error.js';
 import { PrismaService } from '../db/prisma.service.js';
 import { PolicyService } from '../policy/policy.service.js';
 import { BullConfigJobs, type ConfigJobs } from './config-jobs.js';
-import { nextConfigVersion, toConfigView } from './config-logic.js';
+import {
+  MAX_CONFIG_VERSION,
+  nextConfigVersion,
+  toConfigRow,
+  toConfigView,
+  toNumber,
+} from './config-logic.js';
+
+/** Prisma's unique-constraint violation: a concurrent first save created the row first. */
+const isUniqueViolation = (e: unknown): boolean =>
+  typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 'P2002';
 
 const ROW_ARGS = { include: { updatedBy: { select: { name: true } } } } as const;
 
@@ -36,7 +46,7 @@ export class DeviceConfigService {
 
   async get(actor: Actor, id: string): Promise<DeviceConfigView> {
     const device = await this.load(actor, id);
-    return this.view(device.tenantId, device.id, device.provisioned);
+    return this.view(device.tenantId, device.id, device.configVersion, device.provisioned);
   }
 
   async update(actor: Actor, id: string, input: UpdateDeviceConfig): Promise<DeviceConfigView> {
@@ -47,53 +57,87 @@ export class DeviceConfigService {
     }
     // Probes the body leaves out keep the factory defaults, so what is stored is what is sent.
     const defaults = defaultDeviceConfig(probeCount);
+    const { expectedVersion, ...rest } = input;
     const values = {
-      ...input,
+      ...rest,
       probes: [...input.probes, ...defaults.probes.slice(input.probes.length)],
     };
     const { tenantId } = device;
 
-    await this.prisma.client.$transaction(async (tx) => {
-      const current = await tx.deviceConfig.findFirst({
-        where: { tenantId, deviceId: device.id },
-        select: { id: true, version: true },
+    try {
+      await this.prisma.client.$transaction(async (tx) => {
+        const current = await tx.deviceConfig.findFirst({
+          where: { tenantId, deviceId: device.id },
+          select: { id: true, version: true },
+        });
+        const currentVersion = current ? toNumber(current.version) : 0;
+        // The form saw another version than the one stored: someone else saved in between.
+        if (expectedVersion !== undefined && expectedVersion !== currentVersion) {
+          throw conflict('The configuration changed meanwhile; reload and retry');
+        }
+        const next = nextConfigVersion(
+          current ? currentVersion : null,
+          toNumber(device.configVersion),
+        );
+        if (next > MAX_CONFIG_VERSION) throw conflict('version space exhausted');
+        // A new version restarts the delivery: nothing sent for it yet, no answer, backoff reset.
+        const change = {
+          version: BigInt(next),
+          values,
+          updatedById: actor.userId,
+          updatedAt: new Date(),
+          lastSentAt: null,
+          sendAttempts: 0,
+        };
+        if (current) {
+          // Optimistic: two concurrent saves must not share a version number.
+          const { count } = await tx.deviceConfig.updateMany({
+            where: { id: current.id, tenantId, version: current.version },
+            data: change,
+          });
+          if (count === 0) throw conflict('The configuration changed meanwhile; reload and retry');
+        } else {
+          await tx.deviceConfig.create({
+            data: { tenantId, deviceId: device.id, ...change },
+          });
+        }
+        await writeAudit(
+          tx,
+          auditAs(actor, {
+            action: 'device.config.update',
+            entityType: 'Device',
+            entityId: device.id,
+            data: { version: next, probes: values.probes.length },
+          }),
+        );
       });
-      const next = nextConfigVersion(current?.version ?? null, device.configVersion);
-      if (current) {
-        // Optimistic: two concurrent saves must not share a version number.
-        const { count } = await tx.deviceConfig.updateMany({
-          where: { id: current.id, tenantId, version: current.version },
-          data: { version: next, values, updatedById: actor.userId, updatedAt: new Date() },
-        });
-        if (count === 0) throw conflict('The configuration changed meanwhile; reload and retry');
-      } else {
-        await tx.deviceConfig.create({
-          data: { tenantId, deviceId: device.id, version: next, values, updatedById: actor.userId },
-        });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw conflict('The configuration changed meanwhile; reload and retry');
       }
-      await writeAudit(
-        tx,
-        auditAs(actor, {
-          action: 'device.config.update',
-          entityType: 'Device',
-          entityId: device.id,
-          data: { version: next, probes: values.probes.length },
-        }),
-      );
-    });
+      throw error;
+    }
     await this.jobs.enqueue(device.deviceId);
-    return this.view(tenantId, device.id, { ...device.provisioned, probeCount });
+    return this.view(tenantId, device.id, device.configVersion, {
+      ...device.provisioned,
+      probeCount,
+    });
   }
 
   private async view(
     tenantId: string,
     deviceId: string,
+    deviceConfigVersion: bigint | number,
     hardware: { probeCount: number; hasDoor: boolean },
   ) {
     const row = await this.prisma.client.deviceConfig.findFirst({
       where: { tenantId, deviceId },
       ...ROW_ARGS,
     });
-    return toConfigView(row, hardware.probeCount, hardware.hasDoor);
+    return toConfigView(
+      row ? toConfigRow(row, deviceConfigVersion) : null,
+      hardware.probeCount,
+      hardware.hasDoor,
+    );
   }
 }

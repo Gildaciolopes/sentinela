@@ -5,6 +5,7 @@ import {
   type ConfigSendStore,
   type DesiredConfig,
 } from '../src/ingest/config-sender.js';
+import { configState, type ConfigRow } from '../src/devices/config-logic.js';
 import { IngestHandler } from '../src/ingest/ingest-handler.js';
 import type { IngestDevice } from '../src/ingest/types.js';
 import { configResultFrame, DEVICE, FakeStore, helloFrame } from './ingest-fakes.js';
@@ -21,6 +22,15 @@ const values = {
   telemetryIntervalS: 60,
 };
 
+/** A DesiredConfig as the row the state rule reads (the fields the rule needs are the same). */
+const toRow = (d: DesiredConfig): ConfigRow => ({
+  ...d,
+  updatedAt: NOW,
+  appliedAt: d.appliedVersion === null ? null : NOW,
+  appliedValues: null,
+  lastResultAt: null,
+});
+
 class FakeConfigStore implements ConfigSendStore {
   desired: DesiredConfig | null = {
     version: 4,
@@ -29,12 +39,14 @@ class FakeConfigStore implements ConfigSendStore {
     lastResult: null,
     lastResultVersion: null,
     lastSentAt: null,
+    sendAttempts: 0,
+    deviceConfigVersion: 0,
     probeCount: 2,
     online: true,
   };
   due: IngestDevice[] = [DEVICE];
   marked: { version: number; at: Date }[] = [];
-  dueCutoffs: Date[] = [];
+  dueNows: Date[] = [];
 
   findDevice(deviceId: string) {
     return Promise.resolve(deviceId === DEVICE.deviceId ? DEVICE : null);
@@ -44,11 +56,17 @@ class FakeConfigStore implements ConfigSendStore {
   }
   markSent(_d: IngestDevice, version: number, at: Date) {
     this.marked.push({ version, at });
-    if (this.desired) this.desired = { ...this.desired, lastSentAt: at };
+    if (this.desired) {
+      this.desired = {
+        ...this.desired,
+        lastSentAt: at,
+        sendAttempts: this.desired.sendAttempts + 1,
+      };
+    }
     return Promise.resolve();
   }
-  findDue(cutoff: Date) {
-    this.dueCutoffs.push(cutoff);
+  findDue(now: Date) {
+    this.dueNows.push(now);
     return Promise.resolve(this.due);
   }
 }
@@ -119,14 +137,53 @@ describe('ConfigSender.sweep (retry cadence)', () => {
   it('resends only after 30 s, until an answer arrives', async () => {
     const { store, published, sender } = setup();
     expect(await sender.sweep(NOW)).toBe(1); // never sent
-    expect(store.dueCutoffs[0]).toEqual(new Date(NOW.getTime() - 30_000));
+    expect(store.dueNows[0]).toEqual(NOW);
     expect(await sender.sweep(new Date(NOW.getTime() + 10_000))).toBe(0); // 10 s later
     expect(await sender.sweep(new Date(NOW.getTime() + 30_000))).toBe(1); // 30 s later
     expect(published).toHaveLength(2);
     // The device answers: the desired version is applied, nothing more is sent.
-    store.desired = { ...store.desired!, appliedVersion: 4 };
-    expect(await sender.sweep(new Date(NOW.getTime() + 90_000))).toBe(0);
+    store.desired = { ...store.desired!, appliedVersion: 4, deviceConfigVersion: 4 };
+    expect(await sender.sweep(new Date(NOW.getTime() + 300_000))).toBe(0);
     expect(published).toHaveLength(2);
+  });
+
+  it('backs off for a device that never answers: 30 s, 60 s, 120 s ... up to 10 min', async () => {
+    const { published, sender } = setup();
+    let t = NOW.getTime();
+    const gaps: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      // find the next moment (30 s steps) at which the sweep sends again
+      const before = published.length;
+      let waited = 0;
+      while (published.length === before) {
+        await sender.sweep(new Date(t + waited));
+        if (published.length === before) waited += 30_000;
+      }
+      t += waited;
+      gaps.push(waited);
+    }
+    expect(gaps).toEqual([0, 30_000, 60_000, 120_000, 240_000, 480_000, 600_000, 600_000]);
+  });
+
+  it('a device whose HELLO reports 0 after an applied config is sent the config again', async () => {
+    const { store, published, sender } = setup();
+    // Applied v4, and the device was online and confirmed it ...
+    store.desired = { ...store.desired!, appliedVersion: 4, deviceConfigVersion: 4 };
+    const stateOf = () => configState({ ...toRow(store.desired!), updatedAt: NOW });
+    expect(stateOf()).toBe('applied');
+    // ... then it rebooted: HELLO reports 0 (the ingest store keeps Device.configVersion).
+    store.desired = { ...store.desired, deviceConfigVersion: 0, online: false };
+    expect(stateOf()).toBe('pending');
+    // The send triggered by the HELLO finds the device offline and is skipped ...
+    expect(await sender.trigger(DEVICE.deviceId, NOW)).toBe(false);
+    // ... the sweep sends it as soon as the device is online.
+    store.desired = { ...store.desired, online: true };
+    expect(await sender.sweep(NOW)).toBe(1);
+    expect(decodePublished(published[0]!.frame).configVersion).toBe(4);
+    // The device answers `applied`, which also restores Device.configVersion.
+    store.desired = { ...store.desired, deviceConfigVersion: 4 };
+    expect(stateOf()).toBe('applied');
+    expect(await sender.sweep(new Date(NOW.getTime() + 600_000))).toBe(0);
   });
 
   it('stops after a rejection for the desired version', async () => {
@@ -183,7 +240,7 @@ describe('HELLO and CONFIG_RESULT through the ingest handler', () => {
 
   it('queues a send when the device rebooted to factory defaults (version 0)', async () => {
     const { configStore, queued, handler } = handlerSetup();
-    configStore.desired = { ...configStore.desired!, appliedVersion: 4 };
+    configStore.desired = { ...configStore.desired!, appliedVersion: 4, deviceConfigVersion: 4 };
     await handler.handleUp(DEVICE.deviceId, helloFrame(0x1234, 0));
     expect(queued).toEqual([DEVICE.deviceId]);
   });
@@ -200,6 +257,8 @@ describe('HELLO and CONFIG_RESULT through the ingest handler', () => {
       lastResult: 'REJECTED',
       lastResultVersion: 4,
       lastSentAt: null,
+      sendAttempts: 0,
+      deviceConfigVersion: 3,
       probeCount: 2,
       online: true,
     };
@@ -215,6 +274,7 @@ describe('HELLO and CONFIG_RESULT through the ingest handler', () => {
       { warn: () => undefined },
       {
         onHello: () => Promise.reject(new Error('redis down')),
+        onRebased: () => Promise.resolve(),
       },
     );
     await handler.handleUp(DEVICE.deviceId, helloFrame(0x1234, 1));
@@ -230,6 +290,17 @@ describe('HELLO and CONFIG_RESULT through the ingest handler', () => {
     const { ingest, handler } = handlerSetup();
     await handler.handleUp(DEVICE.deviceId, configResultFrame(4, byte));
     expect(ingest.configResults).toEqual([{ version: 4, result: name }]);
+  });
+
+  it('a STALE answer that rebased the version queues an immediate send; others queue nothing', async () => {
+    const { ingest, queued, handler } = handlerSetup();
+    await handler.handleUp(DEVICE.deviceId, configResultFrame(4, 2));
+    expect(queued).toEqual([]);
+    ingest.rebased = true;
+    await handler.handleUp(DEVICE.deviceId, configResultFrame(4, 0));
+    expect(queued).toEqual([]);
+    await handler.handleUp(DEVICE.deviceId, configResultFrame(4, 2));
+    expect(queued).toEqual([DEVICE.deviceId]);
   });
 
   it('ignores a CONFIG_RESULT of an unknown device and counts a bad one', async () => {

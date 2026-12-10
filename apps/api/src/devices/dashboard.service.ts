@@ -23,7 +23,7 @@ import {
   windowFor,
   worstAlarm,
 } from './dashboard-logic.js';
-import { limitsFromConfig, type ConfigLimits } from './config-logic.js';
+import { limitsFromConfig, toNumber, type ConfigLimits } from './config-logic.js';
 import { SUMMARY_ARGS, toSummary } from './devices.service.js';
 import { queryBuckets, queryLimits, type BucketRow, type RawClient } from './series.sql.js';
 
@@ -42,8 +42,10 @@ export class DashboardService {
   ) {}
 
   /**
-   * Probe 1 limits per device: the configuration the device runs (else the desired one) wins;
-   * devices never configured fall back to the thresholds of their latest TEMP_HIGH / TEMP_LOW alarm.
+   * Probe 1 limits per device: the applied configuration wins while the device still reports
+   * that version; everything else (never configured, desired values still pending or rejected,
+   * a reboot that lost the configuration) falls back to the thresholds of its latest TEMP_HIGH /
+   * TEMP_LOW alarm. Desired values are never used: the device does not run them.
    */
   private async limits(
     tenantId: string,
@@ -55,11 +57,20 @@ export class DashboardService {
         ? Promise.resolve([])
         : this.prisma.client.deviceConfig.findMany({
             where: { tenantId, deviceId: { in: [...deviceIds] } },
-            select: { deviceId: true, values: true, appliedValues: true },
+            select: {
+              deviceId: true,
+              appliedVersion: true,
+              appliedValues: true,
+              device: { select: { configVersion: true } },
+            },
           }),
     ]);
     for (const row of configs) {
-      const limits: ConfigLimits | null = limitsFromConfig(row);
+      const limits: ConfigLimits | null = limitsFromConfig({
+        appliedValues: row.appliedValues,
+        appliedVersion: row.appliedVersion === null ? null : toNumber(row.appliedVersion),
+        deviceConfigVersion: toNumber(row.device.configVersion),
+      });
       if (!limits) continue;
       high.set(row.deviceId, limits.highC);
       if (limits.lowC === null) low.delete(row.deviceId);

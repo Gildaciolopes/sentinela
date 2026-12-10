@@ -149,3 +149,26 @@ export function firstErrorKey(
   order.push('door', 'power');
   return order.find((k) => errors[k]) ?? null;
 }
+
+/** A raise delay above this is probably a mistake (the alarm would come hours late). */
+export const LONG_RAISE_DELAY_S = 2 * 3600;
+/** A high limit this far above what the probe reads now will hardly ever fire. */
+export const FAR_LIMIT_MARGIN_C = 15;
+
+export type ProbeWarning = 'delay' | 'limit';
+
+/**
+ * Non-blocking hints for one probe of the form: a raise delay over 2 h, or a high limit more than
+ * 15 C above the probe's latest reading. Unparseable fields give no hint (the validation errors
+ * already say what is wrong).
+ */
+export function probeWarnings(probe: ProbeForm, latestC: number | null): ProbeWarning[] {
+  const warnings: ProbeWarning[] = [];
+  const raise = parseNumber(probe.raise);
+  if (!Number.isNaN(raise) && raise > LONG_RAISE_DELAY_S) warnings.push('delay');
+  const high = parseNumber(probe.high);
+  if (!Number.isNaN(high) && latestC !== null && high - latestC > FAR_LIMIT_MARGIN_C) {
+    warnings.push('limit');
+  }
+  return warnings;
+}

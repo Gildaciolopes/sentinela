@@ -44,17 +44,18 @@ interface Row {
   id: string;
   tenantId: string;
   deviceId: string;
-  version: number;
+  version: number | bigint;
   values: unknown;
   updatedById: string | null;
   updatedAt: Date;
-  appliedVersion: number | null;
+  appliedVersion: number | bigint | null;
   appliedAt: Date | null;
   appliedValues: unknown;
   lastResultVersion: number | null;
   lastResult: 'APPLIED' | 'REJECTED' | 'STALE' | null;
   lastResultAt: Date | null;
   lastSentAt: Date | null;
+  sendAttempts: number;
   updatedBy: { name: string } | null;
 }
 
@@ -75,6 +76,7 @@ function setup(configVersion = 0) {
   const rows: Row[] = [];
   const audits: unknown[] = [];
   const queued: string[] = [];
+  const hooks: { createError: unknown } = { createError: null };
   const client = {
     device: {
       findFirst: (args: { where: { id: string; tenantId: string } }) => {
@@ -95,7 +97,7 @@ function setup(configVersion = 0) {
         );
       },
       updateMany: (args: {
-        where: { id: string; tenantId: string; version: number };
+        where: { id: string; tenantId: string; version: number | bigint };
         data: Partial<Row>;
       }) => {
         checkTenantScope('DeviceConfig', 'updateMany', args);
@@ -110,6 +112,7 @@ function setup(configVersion = 0) {
       },
       create: (args: { data: Partial<Row> & { tenantId: string; deviceId: string } }) => {
         checkTenantScope('DeviceConfig', 'create', args);
+        if (hooks.createError) return Promise.reject(hooks.createError as Error);
         rows.push({
           id: `c${rows.length + 1}`,
           updatedAt: new Date(),
@@ -120,6 +123,7 @@ function setup(configVersion = 0) {
           lastResult: null,
           lastResultAt: null,
           lastSentAt: null,
+          sendAttempts: 0,
           updatedById: null,
           updatedBy: { name: 'Owner' },
           version: 0,
@@ -144,7 +148,7 @@ function setup(configVersion = 0) {
       return Promise.resolve();
     },
   });
-  return { service, rows, audits, queued };
+  return { service, rows, audits, queued, hooks, devices };
 }
 
 describe('GET config', () => {
@@ -202,14 +206,77 @@ describe('PUT config', () => {
   });
 
   it('keeps the applied answer while a newer version is pending', async () => {
-    const { service, rows } = setup();
+    const { service, rows, devices } = setup();
     const input = UpdateDeviceConfigSchema.parse(body);
     await service.update(owner, 'd-centro', input);
     Object.assign(rows[0]!, { appliedVersion: 1, appliedAt: new Date(), appliedValues: body });
+    devices[0]!.configVersion = 1; // the device reports the version it applied
     expect((await service.get(owner, 'd-centro')).state).toBe('applied');
+    devices[0]!.configVersion = 0; // a reboot lost it: pending again
+    expect((await service.get(owner, 'd-centro')).state).toBe('pending');
+    devices[0]!.configVersion = 1;
     const view = await service.update(owner, 'd-centro', input);
     expect(view.state).toBe('pending');
     expect(view.applied?.version).toBe(1);
+  });
+
+  it('a new version restarts delivery: nothing sent yet, backoff reset', async () => {
+    const { service, rows } = setup();
+    const input = UpdateDeviceConfigSchema.parse(body);
+    await service.update(owner, 'd-centro', input);
+    Object.assign(rows[0]!, { lastSentAt: new Date(), sendAttempts: 6 });
+    await service.update(owner, 'd-centro', input);
+    expect(rows[0]).toMatchObject({ lastSentAt: null, sendAttempts: 0 });
+  });
+
+  it('expectedVersion: a stale form is refused with 409, the current one is accepted', async () => {
+    const { service, rows, queued } = setup();
+    // No row yet: the form was loaded at version 0.
+    const first = await service.update(
+      owner,
+      'd-centro',
+      UpdateDeviceConfigSchema.parse({ ...body, expectedVersion: 0 }),
+    );
+    expect(first.desired.version).toBe(1);
+    // Someone else saved meanwhile (version 1 -> 2): a form still holding 1 is stale.
+    await service.update(owner, 'd-centro', UpdateDeviceConfigSchema.parse(body));
+    const stale = UpdateDeviceConfigSchema.parse({ ...body, expectedVersion: 1 });
+    expect(await status(service.update(owner, 'd-centro', stale))).toBe(409);
+    expect(rows[0]!.version).toBe(2n);
+    expect(queued).toHaveLength(2);
+    const fresh = UpdateDeviceConfigSchema.parse({ ...body, expectedVersion: 2 });
+    expect((await service.update(owner, 'd-centro', fresh)).desired.version).toBe(3);
+  });
+
+  it('expectedVersion is not stored with the values', async () => {
+    const { service, rows } = setup();
+    await service.update(
+      owner,
+      'd-centro',
+      UpdateDeviceConfigSchema.parse({ ...body, expectedVersion: 0 }),
+    );
+    expect(rows[0]!.values).not.toHaveProperty('expectedVersion');
+  });
+
+  it('a concurrent first save (unique violation on create) is a 409', async () => {
+    const { service, hooks, queued } = setup();
+    hooks.createError = Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+    expect(
+      await status(service.update(owner, 'd-centro', UpdateDeviceConfigSchema.parse(body))),
+    ).toBe(409);
+    expect(queued).toEqual([]);
+  });
+
+  it('refuses to go beyond the u32 of the wire with 409', async () => {
+    const { service, queued } = setup(0xffff_ffff);
+    expect(
+      await status(service.update(owner, 'd-centro', UpdateDeviceConfigSchema.parse(body))),
+    ).toBe(409);
+    expect(queued).toEqual([]);
+    // One below the cap still works, and yields exactly the cap.
+    const ok = setup(0xffff_fffe);
+    const view = await ok.service.update(owner, 'd-centro', UpdateDeviceConfigSchema.parse(body));
+    expect(view.desired.version).toBe(0xffff_ffff);
   });
 
   it('rejects more probes than the device has with 422', async () => {

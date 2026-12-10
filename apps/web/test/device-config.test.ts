@@ -5,6 +5,7 @@ import {
   firstErrorKey,
   isDirty,
   parseNumber,
+  probeWarnings,
   toForm,
   type Desired,
 } from '../src/lib/device-config';
@@ -91,5 +92,26 @@ describe('toForm / buildConfig', () => {
     expect(isDirty(form, desired)).toBe(false);
     form.door = '400';
     expect(isDirty(form, desired)).toBe(true);
+  });
+});
+
+describe('probeWarnings', () => {
+  const probe = toForm(desired).probes[0]!; // high 5, raise 600
+  it('none for sensible values', () => {
+    expect(probeWarnings(probe, 4)).toEqual([]);
+    expect(probeWarnings(probe, null)).toEqual([]);
+  });
+  it('a raise delay over 2 h', () => {
+    expect(probeWarnings({ ...probe, raise: '7200' }, null)).toEqual([]);
+    expect(probeWarnings({ ...probe, raise: '7201' }, null)).toEqual(['delay']);
+  });
+  it('a high limit more than 15 C above the latest reading', () => {
+    expect(probeWarnings({ ...probe, high: '20' }, 5)).toEqual([]); // exactly 15 above
+    expect(probeWarnings({ ...probe, high: '20,5' }, 5)).toEqual(['limit']);
+    expect(probeWarnings({ ...probe, high: '40' }, null)).toEqual([]); // no reading, no hint
+  });
+  it('both, and no hint for fields that are not numbers yet', () => {
+    expect(probeWarnings({ ...probe, high: '60', raise: '9000' }, 4)).toEqual(['delay', 'limit']);
+    expect(probeWarnings({ ...probe, high: 'x', raise: '' }, 4)).toEqual([]);
   });
 });

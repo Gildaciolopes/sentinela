@@ -130,12 +130,13 @@ node dist/worker.js        # ingestion worker (docker: command of the worker ser
 
 | Route | Permission | Response |
 |---|---|---|
-| `GET /api/overview` | `site:read` | Sites in the actor's scope (ordered by risk, then name), each with its devices: the device summary plus `risk` (0 open TEMP_HIGH/TEMP_LOW/POWER_LOSS, 1 open DOOR_OPEN, 2 open PROBE_FAULT/DEVICE_SILENT, 3 offline, 4 within 1.0 C of the high or the low limit, 5 normal; ranks 3 and up order by distance to the nearest known limit, then name. Limits are the probe 1 limits of the device's configuration (applied, else desired) and, for a device never configured, the thresholds of its latest TEMP_HIGH / TEMP_LOW alarm), `worstAlarm`, `highLimitC` and a `spark` of the last 6 h of the first probe (72 buckets of 5 min, min/avg/max in C, null where there is no valid reading). |
+| `GET /api/overview` | `site:read` | Sites in the actor's scope (ordered by risk, then name), each with its devices: the device summary plus `risk` (0 open TEMP_HIGH/TEMP_LOW/POWER_LOSS, 1 open DOOR_OPEN, 2 open PROBE_FAULT/DEVICE_SILENT, 3 offline, 4 within 1.0 C of the high or the low limit, 5 normal; ranks 3 and up order by distance to the nearest known limit, then name. Limits are the probe 1 limits of the applied configuration while the device still reports that version and, otherwise, the thresholds of its latest TEMP_HIGH / TEMP_LOW alarm), `worstAlarm`, `highLimitC` and a `spark` of the last 6 h of the first probe (72 buckets of 5 min, min/avg/max in C, null where there is no valid reading). |
 | `GET /api/devices/:id/series?range=6h\|24h\|7d` | `device:read` | One series per probe in use (`6h`: 5 min, `24h`: 15 min, `7d`: 1 h buckets, at most 200 points), `highLimitC`/`lowLimitC` and the alarm intervals overlapping the range (open ones end with `to: null`). Another tenant's device is 404, a device outside an ADMIN's sites is 403. |
 
-`highLimitC`/`lowLimitC` come from the first probe's configured limits (applied, else desired; a
-configuration without a low limit gives `lowLimitC: null`). A device never configured falls back to
-the threshold of its latest TEMP_HIGH/TEMP_LOW alarm, so they are null until it has raised one.
+`highLimitC`/`lowLimitC` come from the first probe's applied limits, while the device still reports
+that applied version (a configuration without a low limit gives `lowLimitC: null`); desired values
+that are pending or rejected are never used. Otherwise they fall back to the threshold of its latest
+TEMP_HIGH/TEMP_LOW alarm, so they are null until it has raised one.
 Buckets are computed in SQL (`date_bin`, aligned to the Unix epoch) by one query for all devices.
 The limits lookup (latest TEMP_HIGH / TEMP_LOW threshold per device, one row per device and code) is raw SQL too. Both statements are raw SQL, which the tenant safety net does not cover: they live alone in
 `src/devices/series.sql.ts`, always filters on `"tenantId"`, and a unit test checks the generated
@@ -150,17 +151,22 @@ Flow and rules: `docs/architecture.md` (Remote threshold configuration); wire fo
 | Route | Permission | Response |
 |---|---|---|
 | `GET /api/devices/:id/config` | `device:read` | `{ desired, applied, lastResult, state, hasDoor }`: `desired` is the full configuration (per probe `highC`, `lowC` or null, `hysteresisC`, `raiseDelayS`, `clearDelayS`; `doorMaxOpenS`, `powerLossDelayS`, `faultDelayS`, `telemetryIntervalS`) with `version`, `updatedAt`, `updatedBy`; `state` is `none` (never configured: version 0 and the factory defaults), `pending`, `applied` or `rejected`. |
-| `PUT /api/devices/:id/config` | `threshold:configure` | Same view, `pending`. The body is the full configuration, validated with the ranges of `docs/protocol.md` (`validateDeviceConfig` in `packages/schemas`): 422 for a value out of range, a low limit that is not below `high - 2 x hysteresis`, or more probes than the device has. Probes left out keep the defaults. The version becomes `max(desired, version the device reported) + 1`, the change is audited (`device.config.update`) and a `device-config` job is queued. |
+| `PUT /api/devices/:id/config` | `threshold:configure` | Same view, `pending`. The body is the full configuration, validated with the ranges of `docs/protocol.md` (`validateDeviceConfig` in `packages/schemas`): 422 for a value out of range, a low limit that is not below `high - 2 x hysteresis`, or more probes than the device has. Probes left out keep the defaults. The version becomes `max(desired, version the device reported) + 1` (409 "version space exhausted" beyond 4294967295), the change is audited (`device.config.update`) and a `device-config` job is queued. Optional `expectedVersion` (the desired version the form was loaded with): 409 when it is not the current one; a concurrent first save is 409 too. |
 
 Another tenant's device is 404, a device outside an ADMIN's sites is 403 (both routes).
 
 The worker consumes the `device-config` queue: a `send` job publishes `CONFIG` to the device's
-`down` topic (QoS 1) and records `lastSentAt`; a repeatable `sweep` job every 30 s resends to online
-devices that have not answered for their desired version (last sent over 30 s ago). `HELLO` with a
-`config_version` other than the desired one queues a send; `CONFIG_RESULT` is stored (an `applied`
-for the desired version becomes `appliedVersion`, with the values the device now runs).
-`/api/overview` and `/api/devices/:id/series` take probe 1 limits from the applied configuration
-(else the desired one) before the alarm thresholds.
+`down` topic (QoS 1) and records `lastSentAt` and the send count; a repeatable `sweep` job every
+30 s resends to online devices that do not run their desired version: no confirmation yet, or the
+last `HELLO` reports another version (a reboot lost it), except a version the device rejected.
+Backoff between sends of a device that never answers: 30 s, 60 s, 120 s ... up to 10 min, reset by
+any `CONFIG_RESULT` and by a new `PUT`. `HELLO` with a `config_version` other than the desired one
+queues a send; `CONFIG_RESULT` is stored (an `applied` for the desired version becomes
+`appliedVersion`, with the values the device now runs). A `stale` for the desired version raises
+it above the version the device runs, keeps the values, audits `device.config.rebase` (system) and
+sends again. Config versions are `BIGINT` columns (the wire is u32), converted to numbers at the
+store boundary. `/api/overview` and `/api/devices/:id/series` take probe 1 limits from the applied
+configuration while the device still reports that version, else from the alarm thresholds.
 
 ## Alerts
 

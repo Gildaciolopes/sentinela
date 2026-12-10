@@ -110,10 +110,11 @@ export class FakeStore implements IngestStore {
     return Promise.resolve(this.alarmResult);
   }
   configResults: { version: number; result: ConfigResult }[] = [];
-  recordConfigResult(_d: IngestDevice, version: number, result: ConfigResult): Promise<void> {
+  rebased = false;
+  recordConfigResult(_d: IngestDevice, version: number, result: ConfigResult): Promise<boolean> {
     this.calls.push('config_result');
     this.configResults.push({ version, result });
-    return Promise.resolve();
+    return Promise.resolve(this.rebased && result === 'stale');
   }
   setOnline(_d: IngestDevice, online: boolean): Promise<void> {
     this.calls.push('online');

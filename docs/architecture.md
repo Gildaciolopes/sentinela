@@ -250,15 +250,30 @@ worker: stores the answer; applied for the desired version -> appliedVersion + a
   `packages/schemas`) and `version`, who changed it, the applied version and values, the last
   result and the last send. `Device.configVersion` keeps the version the device reported in its
   last `HELLO` (or confirmed), so a new version is always above what the device runs.
+- Versions are `u32` on the wire, so `Device.configVersion` and the `DeviceConfig` version columns
+  are `BIGINT`; the server never goes above 4294967295 (a `PUT` beyond it is `409`, "version space
+  exhausted").
 - State shown in the dashboard: `none` (never configured, factory defaults), `pending` (desired
-  version not answered yet), `applied`, `rejected` (the device refused the desired version).
-- Delivery: a `send` job right after the change; a repeatable sweep every 30 s resends to online
-  devices that have not answered for their desired version and were last sent to over 30 s ago; a
-  `HELLO` whose `config_version` differs from the desired one (a device that was offline, or
-  rebooted to its factory defaults) queues a send. A version the device rejected is not resent.
-- Overview, charts and near-limit risk use the limits the device runs (else the desired ones) for
-  probe 1, and fall back to the thresholds of its latest TEMP_HIGH / TEMP_LOW alarm when it was
-  never configured.
+  version not confirmed, or the device reports another version than the applied one in its `HELLO`,
+  e.g. after a reboot that lost it), `applied` (confirmed and still reported), `rejected` (the
+  device refused the desired version).
+- Delivery: a `send` job right after the change; a repeatable sweep every 30 s resends to every
+  online device that does not run its desired version: not confirmed, or `Device.configVersion`
+  (from `HELLO`) differs from the desired one, unless the device rejected that very version. A
+  `HELLO` with another `config_version` also queues a send (skipped while the device is offline,
+  the sweep then recovers it). Backoff for a device that never answers: 30 s, 60 s, 120 s ...
+  capped at 10 min between sends, reset by any `CONFIG_RESULT` or a new `PUT`.
+- `stale` for the desired version means the device already runs a newer version than the server
+  knew: the server raises the desired version to `max(desired, version the device reported) + 1`
+  with the same values, audits it as a system action (`device.config.rebase`) and sends it at once,
+  so the dashboard never stays pending for that reason.
+- Overview, charts and near-limit risk use probe 1 limits from the applied configuration, but only
+  while the device still reports that applied version; desired values that are pending or rejected
+  are never used. Otherwise (never configured, or the configuration was lost) they fall back to the
+  thresholds of its latest TEMP_HIGH / TEMP_LOW alarm.
+- `PUT` takes an optional `expectedVersion` (the desired version the form was loaded with); when it
+  differs from the current one the save is `409` (someone else saved meanwhile), as is the second of
+  two concurrent first saves.
 - Every change is audited (`device.config.update`); every route is tenant-scoped (other tenant
   404, site outside an ADMIN's scope 403).
 

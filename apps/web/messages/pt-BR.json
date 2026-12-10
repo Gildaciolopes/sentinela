@@ -340,7 +340,11 @@
     "loadError": "Não foi possível carregar os limites agora.",
     "saveInvalid": "Alguns valores não são válidos para este dispositivo. Confira os campos e tente de novo.",
     "saveForbidden": "Você não tem permissão para alterar os limites deste dispositivo.",
-    "saveConflict": "Os limites mudaram enquanto você editava. Recarregue a página e tente de novo.",
+    "saveConflict": "Outra pessoa alterou os limites enquanto você editava. Recarregue a página e tente de novo.",
+    "warning": {
+      "delay": "Um atraso tão longo (mais de 2 horas) faz o alarme disparar muito tarde. Confira se é isso mesmo.",
+      "limit": "Este limite está muito acima da leitura atual, então quase nunca vai disparar."
+    },
     "saveError": "Não foi possível salvar os limites. Tente de novo.",
     "error": {
       "number": "Informe um número.",

@@ -52,6 +52,8 @@ export const emptyCounters = (): IngestCounters => ({
 export interface ConfigHooks {
   /** A device said HELLO; resend the desired configuration if the device runs another version. */
   onHello(device: IngestDevice, reportedVersion: number): Promise<void>;
+  /** A STALE answer made the server raise the desired version; send it now. */
+  onRebased(device: IngestDevice): Promise<void>;
 }
 
 /** Sends one server frame to a device's `down` topic (QoS 1). */
@@ -187,8 +189,9 @@ export class IngestHandler {
       this.counters.stored++;
       await this.afterHello(device, m.configVersion);
     } else if (m.type === 'config_result') {
-      await this.store.recordConfigResult(device, m.configVersion, m.result, now);
+      const rebased = await this.store.recordConfigResult(device, m.configVersion, m.result, now);
       this.counters.stored++;
+      if (rebased) await this.afterRebase(device);
     } else if (m.type === 'telemetry') {
       const result = await this.store.recordTelemetry(device, telemetryData(m), now);
       if (result === 'duplicate-lower-counter') {
@@ -210,6 +213,19 @@ export class IngestHandler {
       this.counters.errors++;
       this.log.warn(
         `config check after HELLO of ${device.deviceId} failed: ${error instanceof Error ? error.message : 'error'}`,
+      );
+    }
+  }
+
+  private async afterRebase(device: IngestDevice): Promise<void> {
+    if (!this.config) return;
+    try {
+      await this.config.onRebased(device);
+    } catch (error) {
+      // The 30 s sweep sends the rebased version anyway.
+      this.counters.errors++;
+      this.log.warn(
+        `config resend after a stale answer of ${device.deviceId} failed: ${error instanceof Error ? error.message : 'error'}`,
       );
     }
   }

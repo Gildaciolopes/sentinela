@@ -254,7 +254,12 @@ interface Fake {
   devices: ReturnType<typeof mkDevice>[];
   alarms: { deviceId: string; code: string; channel?: number; state?: string }[];
   limits: Record<string, number>;
-  configs?: { deviceId: string; values: unknown; appliedValues: unknown }[];
+  configs?: {
+    deviceId: string;
+    appliedVersion: number | null;
+    appliedValues: unknown;
+    device: { configVersion: number };
+  }[];
   buckets: BucketRow[];
   rawCalls: { text: string; values: unknown[] }[];
   limitCalls: { text: string; values: unknown[] }[];
@@ -480,7 +485,7 @@ describe('GET /devices/:id/series', () => {
     expect(fake.rawCalls[0]!.text).toMatch(/r\."tenantId" = \$\d+/);
   });
 
-  it('configured limits win over alarm thresholds: applied values first, else desired', async () => {
+  it('applied limits win over alarm thresholds while the device runs that version', async () => {
     const fake = newFake();
     const cfg = (highC: number, lowC: number | null) => ({
       probes: [{ highC, lowC, hysteresisC: 1, raiseDelayS: 60, clearDelayS: 60 }],
@@ -490,14 +495,16 @@ describe('GET /devices/:id/series', () => {
       telemetryIntervalS: 60,
     });
     fake.configs = [
-      { deviceId: 'd-ok', values: cfg(3, null), appliedValues: cfg(6, -10) },
-      { deviceId: 'd-alarm', values: cfg(7, -5), appliedValues: null },
+      {
+        deviceId: 'd-ok',
+        appliedVersion: 2,
+        appliedValues: cfg(6, -10),
+        device: { configVersion: 2 },
+      },
     ];
     const svc = build(fake);
     const applied = await svc.series(owner, 'd-ok', '6h', T0);
     expect([applied.highLimitC, applied.lowLimitC]).toEqual([6, -10]);
-    const desired = await svc.series(owner, 'd-alarm', '6h', T0);
-    expect([desired.highLimitC, desired.lowLimitC]).toEqual([7, -5]);
     const overview = await svc.overview(owner, T0);
     const ok = overview.sites[0]!.devices.find((d) => d.id === 'd-ok')!;
     expect(ok.highLimitC).toBe(6);
@@ -508,18 +515,46 @@ describe('GET /devices/:id/series', () => {
     fake.configs = [
       {
         deviceId: 'd-ok',
-        values: {
+        appliedVersion: 1,
+        appliedValues: {
           probes: [{ highC: 5, lowC: null, hysteresisC: 1, raiseDelayS: 60, clearDelayS: 60 }],
           doorMaxOpenS: 300,
           powerLossDelayS: 30,
           faultDelayS: 120,
           telemetryIntervalS: 60,
         },
-        appliedValues: null,
+        device: { configVersion: 1 },
       },
     ];
     const res = await build(fake).series(owner, 'd-ok', '6h', T0);
     expect([res.highLimitC, res.lowLimitC]).toEqual([5, null]);
+  });
+
+  it('pending, rejected or lost configurations never set limits: alarm thresholds stay', async () => {
+    const fake = newFake();
+    const applied = {
+      probes: [{ highC: 6, lowC: -10, hysteresisC: 1, raiseDelayS: 60, clearDelayS: 60 }],
+      doorMaxOpenS: 300,
+      powerLossDelayS: 30,
+      faultDelayS: 120,
+      telemetryIntervalS: 60,
+    };
+    // d-ok: the device reports another version than the applied one (rebooted, lost it);
+    // d-alarm: nothing applied yet (the desired values, pending or rejected, are not even read).
+    fake.configs = [
+      { deviceId: 'd-ok', appliedVersion: 2, appliedValues: applied, device: { configVersion: 0 } },
+      {
+        deviceId: 'd-alarm',
+        appliedVersion: null,
+        appliedValues: null,
+        device: { configVersion: 0 },
+      },
+    ];
+    const svc = build(fake);
+    const lost = await svc.series(owner, 'd-ok', '6h', T0);
+    expect([lost.highLimitC, lost.lowLimitC]).toEqual([4.5, -2]); // the alarm thresholds
+    const none = await svc.series(owner, 'd-alarm', '6h', T0);
+    expect([none.highLimitC, none.lowLimitC]).toEqual([null, null]);
   });
 
   it('limits are null when unknown; 7d has 168 points', async () => {

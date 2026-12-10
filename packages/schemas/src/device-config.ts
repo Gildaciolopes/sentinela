@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ConfigResultSchema, DeviceConfigBaseSchema, DeviceConfigSchema } from './protocol.js';
+import { ConfigResultSchema, DeviceConfigBaseSchema, validateDeviceConfig } from './protocol.js';
 
 /** Remote threshold configuration as served by the API (see docs/architecture.md). */
 
@@ -29,5 +29,19 @@ export const DeviceConfigViewSchema = z.object({
 export type DeviceConfigView = z.infer<typeof DeviceConfigViewSchema>;
 
 /** PUT body: the full configuration, validated with the protocol ranges. */
-export const UpdateDeviceConfigSchema = DeviceConfigSchema;
+export const UpdateDeviceConfigSchema = DeviceConfigBaseSchema.extend({
+  /**
+   * The desired version the form was loaded with. When present and not the current one, the save
+   * is refused with 409 (someone else saved meanwhile).
+   */
+  expectedVersion: version.optional(),
+}).superRefine((body, ctx) => {
+  for (const issue of validateDeviceConfig(body)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: issue.path.split('.').map((s) => (/^\d+$/.test(s) ? Number(s) : s)),
+      message: issue.message,
+    });
+  }
+});
 export type UpdateDeviceConfig = z.infer<typeof UpdateDeviceConfigSchema>;

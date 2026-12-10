@@ -16,6 +16,7 @@ import { formatDateTime } from '@/lib/devices';
 import {
   buildConfig,
   firstErrorKey,
+  probeWarnings,
   toForm,
   type ConfigForm,
   type FieldError,
@@ -38,15 +39,21 @@ export function ConfigPanel({
   initial,
   canEdit,
   timeZone,
+  latestTempsC = [],
 }: {
   deviceId: string;
   initial: DeviceConfigView | null;
   canEdit: boolean;
   timeZone: string;
+  /** Latest reading per probe slot, for the "limit hardly ever fires" hint. */
+  latestTempsC?: readonly (number | null)[];
 }) {
   const t = useTranslations('Config');
   const [view, setView] = useState(initial);
   const [form, setForm] = useState<ConfigForm | null>(initial ? toForm(initial.desired) : null);
+  // The version the form was loaded with: sent as expectedVersion so a save over someone else's
+  // newer one is refused (the polled `view` may already be newer than the form).
+  const [loadedVersion, setLoadedVersion] = useState(initial?.desired.version ?? 0);
   const [errors, setErrors] = useState<Record<string, FieldError>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -64,6 +71,7 @@ export function ConfigPanel({
       if (parsed?.success) {
         setView(parsed.data);
         setForm(toForm(parsed.data.desired));
+        setLoadedVersion(parsed.data.desired.version);
         setLoadFailed(false);
       }
     });
@@ -115,13 +123,14 @@ export function ConfigPanel({
     setSaving(true);
     const result = await clientFetch(`/devices/${deviceId}/config`, {
       method: 'PUT',
-      body: built.config,
+      body: { ...built.config, expectedVersion: loadedVersion },
     });
     setSaving(false);
     const parsed = result.ok ? DeviceConfigViewSchema.safeParse(result.data) : null;
     if (parsed?.success) {
       setView(parsed.data);
       setForm(toForm(parsed.data.desired));
+      setLoadedVersion(parsed.data.desired.version);
       return;
     }
     setFormError(
@@ -231,6 +240,15 @@ export function ConfigPanel({
                   onChange={(v) => setProbe(i, { clear: v })}
                 />
               </div>
+              {probeWarnings(p, latestTempsC[i] ?? null).map((w) => (
+                <p
+                  key={w}
+                  data-testid={`config-warning-${w}-${i}`}
+                  className="text-xs text-state-warning"
+                >
+                  {t(`warning.${w}`)}
+                </p>
+              ))}
             </fieldset>
           ))}
           <fieldset className="grid gap-3 border-0 p-0">

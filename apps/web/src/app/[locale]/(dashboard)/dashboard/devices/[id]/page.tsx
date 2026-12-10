@@ -82,6 +82,7 @@ export default async function DevicePage({
         initial={configParsed?.success ? configParsed.data : null}
         canEdit={me.permissions.includes('threshold:configure')}
         timeZone={site?.timezone ?? 'UTC'}
+        latestTempsC={device.lastReading?.tempsC ?? []}
       />
       {canReadAlarms ? (
         <DeviceAlarms

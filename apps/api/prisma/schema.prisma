@@ -275,7 +275,7 @@ model Device {
   /// u32 from HELLO; BigInt because it exceeds a Postgres int4.
   bootId        BigInt?
   /// config_version the device reported in its last HELLO (0 = factory defaults).
-  configVersion Int       @default(0)
+  configVersion BigInt    @default(0)
   createdAt     DateTime  @default(now())
 
   provisioned ProvisionedDevice @relation(fields: [provisionedId], references: [id], onDelete: Restrict)
@@ -473,20 +473,22 @@ model DeviceConfig {
   id                String            @id @default(cuid())
   tenantId          String
   deviceId          String            @unique
-  version           Int
+  version           BigInt
   values            Json
   updatedById       String?
   updatedAt         DateTime          @default(now())
   /// The version the device confirmed, with the values it runs (kept while a newer one is pending).
-  appliedVersion    Int?
+  appliedVersion    BigInt?
   appliedAt         DateTime?
   appliedValues     Json?
-  lastResultVersion Int?
+  lastResultVersion BigInt?
   lastResult        ConfigResultKind?
   lastResultAt      DateTime?
   lastSentAt        DateTime?
+  /// Sends of the desired version since the last answer or change; drives the resend backoff.
+  sendAttempts      Int               @default(0)
 
-  device    Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
+  device   Device @relation(fields: [tenantId, deviceId], references: [tenantId, id], onDelete: Cascade)
   updatedBy User?  @relation(fields: [updatedById], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, deviceId])

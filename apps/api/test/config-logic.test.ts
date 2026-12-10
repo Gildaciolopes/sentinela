@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CONFIG_RESEND_AFTER_MS,
+  configResendDelayMs,
   configState,
   limitsFromConfig,
   nextConfigVersion,
@@ -30,6 +31,8 @@ const row = (over: Partial<ConfigRow> = {}): ConfigRow => ({
   lastResult: null,
   lastResultAt: null,
   lastSentAt: null,
+  sendAttempts: 0,
+  deviceConfigVersion: 0,
   ...over,
 });
 
@@ -39,8 +42,17 @@ describe('configState', () => {
     expect(configState(row())).toBe('pending');
   });
   it('applied only for the desired version; a newer desired version is pending again', () => {
-    expect(configState(row({ appliedVersion: 3, appliedAt: T }))).toBe('applied');
-    expect(configState(row({ appliedVersion: 2, appliedAt: T }))).toBe('pending');
+    expect(configState(row({ appliedVersion: 3, appliedAt: T, deviceConfigVersion: 3 }))).toBe(
+      'applied',
+    );
+    expect(configState(row({ appliedVersion: 2, appliedAt: T, deviceConfigVersion: 2 }))).toBe(
+      'pending',
+    );
+  });
+  it('pending again when the device reports another version than the applied one (reboot)', () => {
+    expect(configState(row({ appliedVersion: 3, appliedAt: T, deviceConfigVersion: 0 }))).toBe(
+      'pending',
+    );
   });
   it('rejected only when the refused version is the desired one', () => {
     expect(configState(row({ lastResult: 'REJECTED', lastResultVersion: 3 }))).toBe('rejected');
@@ -64,6 +76,7 @@ describe('toConfigView', () => {
       row({
         appliedVersion: 2,
         appliedAt: T,
+        deviceConfigVersion: 2,
         lastResult: 'REJECTED',
         lastResultVersion: 3,
         lastResultAt: T,
@@ -91,40 +104,92 @@ describe('nextConfigVersion', () => {
 });
 
 describe('limitsFromConfig', () => {
-  it('prefers the applied values, else the desired ones', () => {
-    const applied = { ...values, probes: [{ ...values.probes[0]!, highC: 6, lowC: null }] };
-    expect(limitsFromConfig({ values, appliedValues: applied })).toEqual({
-      highC: 6,
-      lowC: null,
-    });
-    expect(limitsFromConfig({ values, appliedValues: null })).toEqual({ highC: 5, lowC: -2 });
+  const applied = { ...values, probes: [{ ...values.probes[0]!, highC: 6, lowC: null }] };
+  it('uses the applied values while the device runs the applied version', () => {
+    expect(
+      limitsFromConfig({ appliedValues: applied, appliedVersion: 2, deviceConfigVersion: 2 }),
+    ).toEqual({ highC: 6, lowC: null });
+  });
+  it('none when the device runs another version, or nothing was applied (never desired values)', () => {
+    expect(
+      limitsFromConfig({ appliedValues: applied, appliedVersion: 2, deviceConfigVersion: 3 }),
+    ).toBeNull();
+    expect(
+      limitsFromConfig({ appliedValues: applied, appliedVersion: 2, deviceConfigVersion: 0 }),
+    ).toBeNull();
+    expect(
+      limitsFromConfig({ appliedValues: null, appliedVersion: null, deviceConfigVersion: 0 }),
+    ).toBeNull();
     expect(limitsFromConfig(null)).toBeNull();
-    expect(limitsFromConfig({ values: 'garbage', appliedValues: null })).toBeNull();
+    expect(
+      limitsFromConfig({ appliedValues: 'garbage', appliedVersion: 2, deviceConfigVersion: 2 }),
+    ).toBeNull();
+  });
+});
+
+describe('configResendDelayMs', () => {
+  it('30 s, 60 s, 120 s ... capped at 10 min', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 50].map(configResendDelayMs)).toEqual([
+      30_000, 30_000, 60_000, 120_000, 240_000, 480_000, 600_000, 600_000,
+    ]);
   });
 });
 
 describe('shouldSendConfig', () => {
   const sentAgo = (ms: number) => new Date(T.getTime() - ms);
-  const base = { version: 3, appliedVersion: null, lastResultVersion: null, lastSentAt: null };
+  const base = {
+    version: 3,
+    appliedVersion: null,
+    lastResult: null,
+    lastResultVersion: null,
+    lastSentAt: null,
+    sendAttempts: 0,
+    deviceConfigVersion: 0,
+  } satisfies Parameters<typeof shouldSendConfig>[0];
   it('sends to an online device that was never sent to', () => {
     expect(shouldSendConfig(base, true, T)).toBe(true);
   });
   it('never to an offline device', () => {
     expect(shouldSendConfig(base, false, T)).toBe(false);
   });
-  it('waits 30 s between sends', () => {
-    const recent = { ...base, lastSentAt: sentAgo(CONFIG_RESEND_AFTER_MS - 1) };
+  it('waits 30 s after the first send', () => {
+    const recent = { ...base, sendAttempts: 1, lastSentAt: sentAgo(CONFIG_RESEND_AFTER_MS - 1) };
     expect(shouldSendConfig(recent, true, T)).toBe(false);
     expect(
-      shouldSendConfig({ ...base, lastSentAt: sentAgo(CONFIG_RESEND_AFTER_MS) }, true, T),
+      shouldSendConfig(
+        { ...base, sendAttempts: 1, lastSentAt: sentAgo(CONFIG_RESEND_AFTER_MS) },
+        true,
+        T,
+      ),
     ).toBe(true);
   });
-  it('stops once the device answered for this version, whatever the answer', () => {
-    expect(shouldSendConfig({ ...base, appliedVersion: 3 }, true, T)).toBe(false);
-    expect(shouldSendConfig({ ...base, lastResultVersion: 3 }, true, T)).toBe(false);
-    expect(shouldSendConfig({ ...base, appliedVersion: 2, lastResultVersion: 2 }, true, T)).toBe(
+  it('backs off for a device that never answers, up to 10 min', () => {
+    const at = (attempts: number, ms: number) =>
+      shouldSendConfig({ ...base, sendAttempts: attempts, lastSentAt: sentAgo(ms) }, true, T);
+    expect(at(2, 59_999)).toBe(false);
+    expect(at(2, 60_000)).toBe(true);
+    expect(at(3, 119_999)).toBe(false);
+    expect(at(3, 120_000)).toBe(true);
+    expect(at(40, 599_999)).toBe(false);
+    expect(at(40, 600_000)).toBe(true);
+  });
+  it('stops once the device runs this version', () => {
+    expect(shouldSendConfig({ ...base, appliedVersion: 3, deviceConfigVersion: 3 }, true, T)).toBe(
+      false,
+    );
+  });
+  it('resends when the HELLO reports another version than the applied one (reboot)', () => {
+    expect(shouldSendConfig({ ...base, appliedVersion: 3, deviceConfigVersion: 0 }, true, T)).toBe(
       true,
     );
+  });
+  it('stops after a rejection of this version, not of an older one', () => {
+    expect(
+      shouldSendConfig({ ...base, lastResult: 'REJECTED', lastResultVersion: 3 }, true, T),
+    ).toBe(false);
+    expect(
+      shouldSendConfig({ ...base, lastResult: 'REJECTED', lastResultVersion: 2 }, true, T),
+    ).toBe(true);
   });
   it('never sends version 0', () => {
     expect(shouldSendConfig({ ...base, version: 0 }, true, T)).toBe(false);
