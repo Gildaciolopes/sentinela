@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-10",
+  "machine": "pump",
+  "dataset": {
+    "name": "DCASE 2020 Challenge Task 2 Development Dataset",
+    "doi": "10.5281/zenodo.3678171",
+    "record": "https://zenodo.org/records/3678171",
+    "file": "dev_data_pump.zip",
+    "size_bytes": 1031279015,
+    "md5": "90e7091ef722b7238a7f1009365779cd",
+    "sha256": "30b3f0a5e70d4c110d84254f6eb696434c6dd875d8ad4b824a5e742246f9b964",
+    "license": "CC BY-NC-SA 4.0"
+  },
+  "core_commit": "7e73425f0fcabc64e2735ccbaf0a3676509c01ad",
+  "detector": {
+    "channel": "sound",
+    "sample_rate_hz": 16000,
+    "learn_windows": 600,
+    "calibration_windows": 300,
+    "learn_clips": 100
+  },
+  "per_id": {
+    "id_00": {
+      "normal_clips": 100,
+      "anomaly_clips": 143,
+      "learn_clips": 100,
+      "learned_windows": 600,
+      "calibration_windows": 300,
+      "metrics": {
+        "auc": 0.777062937062937,
+        "precision": 0.7142857142857143,
+        "recall": 0.03496503496503497,
+        "f1": 0.06666666666666667,
+        "tp": 5,
+        "fp": 2,
+        "tn": 98,
+        "fn": 138,
+        "threshold": 2.7348
+      }
+    },
+    "id_02": {
+      "normal_clips": 100,
+      "anomaly_clips": 111,
+      "learn_clips": 100,
+      "learned_windows": 600,
+      "calibration_windows": 300,
+      "metrics": {
+        "auc": 0.6509009009009009,
+        "precision": 0.9032258064516129,
+        "recall": 0.25225225225225223,
+        "f1": 0.39436619718309857,
+        "tp": 28,
+        "fp": 3,
+        "tn": 97,
+        "fn": 83,
+        "threshold": 2.5784
+      }
+    },
+    "id_04": {
+      "normal_clips": 100,
+      "anomaly_clips": 100,
+      "learn_clips": 100,
+      "learned_windows": 600,
+      "calibration_windows": 300,
+      "metrics": {
+        "auc": 0.8126,
+        "precision": 0.8333333333333334,
+        "recall": 0.05,
+        "f1": 0.09433962264150944,
+        "tp": 5,
+        "fp": 1,
+        "tn": 99,
+        "fn": 95,
+        "threshold": 2.7797
+      }
+    },
+    "id_06": {
+      "normal_clips": 100,
+      "anomaly_clips": 102,
+      "learn_clips": 100,
+      "learned_windows": 600,
+      "calibration_windows": 300,
+      "metrics": {
+        "auc": 0.593578431372549,
+        "precision": 1.0,
+        "recall": 0.00980392156862745,
+        "f1": 0.01941747572815534,
+        "tp": 1,
+        "fp": 0,
+        "tn": 100,
+        "fn": 101,
+        "threshold": 2.7269
+      }
+    }
+  },
+  "macro": {
+    "auc": 0.7085355673340967,
+    "precision": 0.8627112135176651,
+    "recall": 0.08675530219647866,
+    "f1": 0.1436974905548575
+  }
+}

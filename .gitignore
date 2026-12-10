@@ -15,6 +15,9 @@ DerivedData/
 .gradle/
 local.properties
 
+# ML datasets (downloaded on demand)
+ml/.data/
+
 # environment and secrets
 .env
 .env.*
