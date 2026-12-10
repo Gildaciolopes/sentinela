@@ -1,0 +1,70 @@
+# Sentinela
+
+![status](https://img.shields.io/badge/status-planning-lightgrey)
+[![license](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+
+Open-source monitoring for refrigeration in small businesses: cold-chain alerts (temperature,
+door, power loss) from day one, and compressor health from vibration and sound, with readable
+diagnoses written by a language model.
+
+- **Device:** ESP32-S3 with temperature probes, a door sensor, and an accelerometer and
+  microphone on the compressor. It learns what "normal" sounds and feels like for each machine and
+  detects drift on the chip; raw audio never leaves the device.
+- **Platform:** self-hosted. MQTT (Mosquitto), NestJS API and workers (BullMQ, Redis), PostgreSQL
+  (Prisma), and a Next.js dashboard. The whole stack runs with one `docker compose up`.
+- **AI:** Claude runs in a backend worker, once per event (never per reading), to explain
+  anomalies and write maintenance reports. Alarms never depend on it.
+
+> **Status: planning.** Nothing below works yet. The checklist is the source of truth: an item is
+> ticked only when it has tests and CI is green. Hardware results are claimed only after they run
+> on hardware, with the date and devices written down.
+
+## Roadmap
+
+**Phase 1: platform, no hardware needed**
+- [ ] C++ core: telemetry protocol, alarm state machines (temperature with hysteresis, door, power),
+      injected clock, host tests with fault injection
+- [ ] Device simulator publishing over MQTT (the core running on the host)
+- [ ] API: organizations, sites, devices, readings, alarms; device claim
+- [ ] Alerts: deduplicated e-mail (SMTP; Mailpit in development) and dashboard
+- [ ] Dashboard (Next.js, Tailwind CSS, shadcn/ui)
+- [ ] Temperature log PDF for inspections
+- [ ] Docker Compose stack + Makefile, CI with end-to-end tests
+
+**Phase 2: compressor health**
+- [ ] Anomaly detector in the core (per-machine baseline), evaluated in CI on public machine-sound
+      recordings and synthetic faults, with published precision/recall
+
+**Phase 3: AI diagnosis**
+- [ ] Diagnosis per anomaly event, weekly report, questions about a machine (Claude, in a worker)
+
+**Phase 4: hardware**
+- [ ] ESP32-S3 firmware (Wi-Fi + BLE provisioning), bench tests, pilots
+
+**Later, only with paying customers:** WhatsApp alerts, production hardware and certification,
+hosted offering, native iOS (Swift) and Android (Kotlin) apps.
+
+## Repository layout
+
+```
+apps/web/          Next.js dashboard and website
+apps/api/          NestJS API and BullMQ workers (alerts, AI, reports)
+apps/ios/          native iOS app (later)
+apps/android/      native Android app (later)
+core/              portable C++17: protocol, state machines, anomaly detector
+firmware/          ESP32-S3 (PlatformIO)
+packages/schemas/  shared TypeScript types and MQTT message schemas
+ml/                Python: detector evaluation and training
+infra/             Docker Compose, Mosquitto, PostgreSQL, Redis, Mailpit
+docs/              architecture, feasibility
+```
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Feasibility study: costs, risks, what can be proven without hardware](docs/feasibility.md)
+
+## License
+
+[AGPL-3.0](LICENSE) © Gildácio Lopes. Anyone may use, study and modify the code; running a
+modified version as a network service requires publishing those changes under the same license.

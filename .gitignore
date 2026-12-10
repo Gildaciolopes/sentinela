@@ -1,0 +1,28 @@
+# dependencies and builds
+node_modules/
+.next/
+dist/
+build/
+coverage/
+.turbo/
+.pio/
+__pycache__/
+*.pyc
+.venv/
+*.xcodeproj/
+DerivedData/
+.gradle/
+local.properties
+
+# environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.mobileprovision
+Local.xcconfig
+
+# OS
+.DS_Store
