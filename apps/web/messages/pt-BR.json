@@ -1,0 +1,50 @@
+{
+  "Meta": {
+    "title": "Sentinela",
+    "description": "Monitoramento de refrigeração: alertas de cadeia fria e saúde do compressor."
+  },
+  "Site": {
+    "name": "Sentinela",
+    "tagline": "Vigia a sua câmara fria quando ninguém está olhando.",
+    "skipToContent": "Ir para o conteúdo"
+  },
+  "Theme": {
+    "toggle": "Alternar tema",
+    "switchToLight": "Mudar para o tema claro",
+    "switchToDark": "Mudar para o tema escuro"
+  },
+  "Locale": {
+    "label": "Idioma",
+    "pt-BR": "Português (Brasil)",
+    "en": "English"
+  },
+  "Status": {
+    "title": "Status do sistema",
+    "overall": "Geral",
+    "services": "Serviços",
+    "latency": "Latência",
+    "version": "Versão da API",
+    "state": {
+      "ok": "OK",
+      "degraded": "Degradado",
+      "loading": "Verificando",
+      "unreachable": "Sem API"
+    },
+    "stateLong": {
+      "ok": "Todos os serviços estão no ar.",
+      "degraded": "Um ou mais serviços estão fora do ar.",
+      "loading": "Consultando a API.",
+      "unreachable": "API inacessível. Tentando de novo a cada 5 segundos."
+    },
+    "service": {
+      "postgres": "Banco de dados",
+      "redis": "Fila e cache",
+      "mqtt": "Broker MQTT"
+    },
+    "serviceState": {
+      "up": "No ar",
+      "down": "Fora do ar",
+      "unknown": "Desconhecido"
+    }
+  }
+}

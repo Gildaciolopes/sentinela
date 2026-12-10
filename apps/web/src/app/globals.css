@@ -1,0 +1,144 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Semantic tokens (docs/brand.md). Every colour is an OKLCH value defined for both themes;
+ * test/tokens.test.ts parses this file and checks WCAG AA contrast and that both themes define
+ * the same set. shadcn/ui variable names are the tokens; FluidUI's --fluid-* map onto them below.
+ * Keep the two blocks to `--name: value;` lines only (the test reads them).
+ */
+:root {
+  /* Frost white base, graphite ink. */
+  --background: oklch(0.985 0.004 235);
+  --foreground: oklch(0.2 0.012 250);
+  --card: oklch(0.998 0.002 235);
+  --card-foreground: oklch(0.2 0.012 250);
+  --muted: oklch(0.953 0.006 235);
+  --muted-foreground: oklch(0.46 0.016 250);
+  --border: oklch(0.87 0.008 240);
+  --input: oklch(0.87 0.008 240);
+  --ring: oklch(0.52 0.1 220);
+  --primary: oklch(0.24 0.012 250);
+  --primary-foreground: oklch(0.985 0.004 235);
+  --accent: oklch(0.92 0.04 215);
+  --accent-foreground: oklch(0.3 0.06 230);
+  /* State colours carry meaning: ok = ice cyan, warning = amber, alarm = red. */
+  --state-ok: oklch(0.46 0.09 220);
+  --state-ok-foreground: oklch(0.99 0.003 220);
+  --state-ok-surface: oklch(0.95 0.03 210);
+  --state-warning: oklch(0.5 0.12 65);
+  --state-warning-foreground: oklch(0.99 0.005 85);
+  --state-warning-surface: oklch(0.96 0.05 90);
+  --state-alarm: oklch(0.5 0.19 27);
+  --state-alarm-foreground: oklch(0.99 0.004 25);
+  --state-alarm-surface: oklch(0.955 0.03 25);
+  --radius: 0.25rem;
+}
+
+.dark {
+  --background: oklch(0.19 0.008 250);
+  --foreground: oklch(0.95 0.005 235);
+  --card: oklch(0.23 0.009 250);
+  --card-foreground: oklch(0.95 0.005 235);
+  --muted: oklch(0.27 0.01 250);
+  --muted-foreground: oklch(0.73 0.012 240);
+  --border: oklch(0.36 0.01 250);
+  --input: oklch(0.36 0.01 250);
+  --ring: oklch(0.78 0.11 210);
+  --primary: oklch(0.94 0.008 235);
+  --primary-foreground: oklch(0.2 0.012 250);
+  --accent: oklch(0.32 0.04 215);
+  --accent-foreground: oklch(0.9 0.05 210);
+  --state-ok: oklch(0.82 0.11 210);
+  --state-ok-foreground: oklch(0.2 0.02 230);
+  --state-ok-surface: oklch(0.29 0.04 215);
+  --state-warning: oklch(0.82 0.15 80);
+  --state-warning-foreground: oklch(0.2 0.03 80);
+  --state-warning-surface: oklch(0.3 0.05 80);
+  --state-alarm: oklch(0.73 0.17 25);
+  --state-alarm-foreground: oklch(0.18 0.02 25);
+  --state-alarm-surface: oklch(0.29 0.06 25);
+  --radius: 0.25rem;
+}
+
+/* FluidUI variables follow the same tokens, so its springs and widgets respect the theme. */
+:root {
+  --fluid-accent: var(--primary);
+  --fluid-on-accent: var(--primary-foreground);
+  --fluid-surface: var(--card);
+  --fluid-surface-2: var(--muted);
+  --fluid-text: var(--foreground);
+  --fluid-text-2: var(--muted-foreground);
+  --fluid-border: var(--border);
+  --fluid-focus: var(--ring);
+  --fluid-radius: var(--radius);
+  --fluid-font: var(--font-sans);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-state-ok: var(--state-ok);
+  --color-state-ok-foreground: var(--state-ok-foreground);
+  --color-state-ok-surface: var(--state-ok-surface);
+  --color-state-warning: var(--state-warning);
+  --color-state-warning-foreground: var(--state-warning-foreground);
+  --color-state-warning-surface: var(--state-warning-surface);
+  --color-state-alarm: var(--state-alarm);
+  --color-state-alarm-foreground: var(--state-alarm-foreground);
+  --color-state-alarm-surface: var(--state-alarm-surface);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+}
+
+/* The font variables are set on <html> by next/font (see src/lib/fonts.ts). */
+@theme {
+  --font-sans:
+    var(--font-plex-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --font-dot: var(--font-doto), var(--font-plex-mono), ui-monospace, monospace;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  :focus-visible {
+    @apply outline-ring outline-2 outline-offset-2;
+  }
+}
+
+/* Motion rule: no transitions or animations when the visitor asks for reduced motion.
+   FluidUI springs jump to their target under the same media query. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

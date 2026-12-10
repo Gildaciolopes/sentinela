@@ -1,0 +1,50 @@
+{
+  "Meta": {
+    "title": "Sentinela",
+    "description": "Refrigeration monitoring: cold-chain alerts and compressor health."
+  },
+  "Site": {
+    "name": "Sentinela",
+    "tagline": "Keeps watch over your cold room when nobody is looking.",
+    "skipToContent": "Skip to content"
+  },
+  "Theme": {
+    "toggle": "Toggle theme",
+    "switchToLight": "Switch to the light theme",
+    "switchToDark": "Switch to the dark theme"
+  },
+  "Locale": {
+    "label": "Language",
+    "pt-BR": "Português (Brasil)",
+    "en": "English"
+  },
+  "Status": {
+    "title": "System status",
+    "overall": "Overall",
+    "services": "Services",
+    "latency": "Latency",
+    "version": "API version",
+    "state": {
+      "ok": "OK",
+      "degraded": "Degraded",
+      "loading": "Checking",
+      "unreachable": "No API"
+    },
+    "stateLong": {
+      "ok": "All services are up.",
+      "degraded": "One or more services are down.",
+      "loading": "Querying the API.",
+      "unreachable": "API unreachable. Retrying every 5 seconds."
+    },
+    "service": {
+      "postgres": "Database",
+      "redis": "Queue and cache",
+      "mqtt": "MQTT broker"
+    },
+    "serviceState": {
+      "up": "Up",
+      "down": "Down",
+      "unknown": "Unknown"
+    }
+  }
+}

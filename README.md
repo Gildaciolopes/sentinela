@@ -1,6 +1,6 @@
 # Sentinela
 
-![status](https://img.shields.io/badge/status-planning-lightgrey)
+![status](https://img.shields.io/badge/status-early%20development-yellow)
 [![license](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 Open-source monitoring for refrigeration in small businesses: cold-chain alerts (temperature,
@@ -15,7 +15,7 @@ diagnoses written by a language model.
 - **AI:** Claude runs in a backend worker, once per event (never per reading), to explain
   anomalies and write maintenance reports. Alarms never depend on it.
 
-> **Status: planning.** Nothing below works yet. The checklist is the source of truth: an item is
+> **Status: early development.** Only ticked items work, all of it without hardware. The checklist is the source of truth: an item is
 > ticked only when it has tests and CI is green. Hardware results are claimed only after they run
 > on hardware, with the date and devices written down.
 
@@ -34,7 +34,8 @@ diagnoses written by a language model.
 - [ ] Temperature log PDF for inspections
 - [ ] Public website (pt-BR first, English): landing page, loss calculator, waitlist and contact,
       stored in the platform's own database
-- [ ] Docker Compose stack + Makefile, CI with end-to-end tests
+- [x] Monorepo foundation: Docker Compose stack, Makefile, CI with service health and Playwright tests
+- [ ] End-to-end alarm test in CI (simulator → Mosquitto → API → Mailpit → dashboard)
 
 **Phase 2: compressor health**
 - [ ] Anomaly detector in the core (per-machine baseline), evaluated in CI on public machine-sound
@@ -55,6 +56,32 @@ diagnoses written by a language model.
 **Later, only with paying customers:** WhatsApp alerts and a WhatsApp bot for employees, production hardware and certification,
 hosted offering, native iOS (Swift) and Android (Kotlin) apps.
 
+## Development
+
+Requirements: Docker with Compose v2, Node 24 (see `.nvmrc`) and pnpm (`corepack enable`).
+
+```bash
+cp .env.example .env   # local development defaults only
+make install           # workspace dependencies
+make up                # build and start the stack, wait until healthy
+```
+
+| Service | URL |
+|---|---|
+| Web app (status page) | http://localhost:3000 (pt-BR), http://localhost:3000/en |
+| API status | http://localhost:4000/health |
+| Mailpit (test inbox) | http://localhost:8025 |
+| PostgreSQL, Redis, Mosquitto | ports 5432, 6379, 1883 |
+
+```bash
+make lint typecheck test   # static checks and unit tests of every package
+make e2e-install           # once: Playwright browser
+make e2e                   # stack checks and browser tests against the running stack
+make down                  # stop (make clean also deletes the database volume)
+```
+
+CI runs the same targets on every pull request.
+
 ## Repository layout
 
 ```
@@ -67,6 +94,7 @@ firmware/          ESP32-S3 (PlatformIO)
 packages/schemas/  shared TypeScript types and MQTT message schemas
 ml/                Python: detector evaluation and training
 infra/             Docker Compose, Mosquitto, PostgreSQL, Redis, Mailpit
+e2e/               Playwright: stack checks and browser tests
 docs/              architecture, feasibility, visual identity
 ```
 

@@ -1,0 +1,17 @@
+# Allow-list: images only need the workspace manifests, the apps and the shared packages.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps/api
+!apps/web
+!packages
+
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/*.tsbuildinfo
+**/.env
+**/.env.*
