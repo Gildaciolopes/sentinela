@@ -22,9 +22,10 @@ diagnoses written by a language model.
 ## Roadmap
 
 **Phase 1: platform, no hardware needed**
-- [ ] C++ core: telemetry protocol, alarm state machines (temperature with hysteresis, door, power),
+- [x] C++ core: telemetry protocol, alarm state machines (temperature with hysteresis, door, power),
       injected clock, host tests with fault injection
-- [ ] Device simulator publishing over MQTT (the core running on the host)
+- [x] Device simulator publishing over MQTT (the core running on the host), scenario results
+      simulated
 - [ ] Multi-tenant accounts: tenants with several sites, one owner per tenant, admins scoped to
       assigned sites, employees as contacts without login (alerts and one-click acknowledgement),
       shared permission matrix, isolation proven by API and Playwright tests
