@@ -152,8 +152,13 @@ Fault-injection results (deterministic, asserted in `core/tests/`) are listed in
 | `sentinela/v1/d/{device_id}/down` | server → device | 1 | one frame |
 | `sentinela/v1/d/{device_id}/status` | device → server | 1, retained | text `online` / `offline` (last will) |
 
-`device_id` matches `[a-z0-9-]{3,32}`. Per-device credentials and ACLs limited to the device's own
-topics arrive with device ingestion; until then the development broker accepts anonymous clients.
+`device_id` matches `[a-z0-9-]{3,32}`. The broker refuses anonymous clients. Each device has its
+own account: the user name is the `device_id` (also the MQTT client id) and the password is issued
+once when the device is provisioned. A device may publish only to its own `up` and `status` topics
+and subscribe only to its own `down` topic (ACL patterns with `%u`, the user name). It cannot read
+other devices' traffic, wildcards included. The server side uses separate accounts: the ingest
+worker reads every `up` and `status` and writes every `down`, and a read-only observer account is
+for tests. The broker setup is described in [infra/README.md](../infra/README.md).
 
 ## Change log
 

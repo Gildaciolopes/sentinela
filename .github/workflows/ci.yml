@@ -68,6 +68,10 @@ jobs:
       - run: cp .env.example .env
       - name: Start the stack
         run: make up
+        env:
+          # Short silence limit so the DEVICE_SILENT test finishes quickly.
+          DEVICE_SILENT_AFTER_S: '15'
+          DEVICE_SILENT_CHECK_S: '5'
       - name: Seed development tenants
         run: make seed
       - run: make sim-build

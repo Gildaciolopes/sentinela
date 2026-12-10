@@ -72,7 +72,10 @@ On the host, install libmosquitto (`apt install libmosquitto-dev`, `brew install
 `make core-host` builds `build/core/sim/sentinela-sim` as well; without it the simulator is
 skipped with a status message.
 
-Run against the Compose stack (`make up` starts Mosquitto):
+Run against the Compose stack (`make up` starts Mosquitto). The broker requires credentials: the
+simulator logs in with the device id as user name and the password from `SENTINELA_SIM_PASSWORD`
+(Compose passes the development seed password, `SEED_DEVICE_PASSWORD`, so the seeded devices
+`sim-door-01`, `sim-normal-01`, `sim-power-01` and `sim-warming-01` work out of the box).
 
 ```bash
 docker compose -f infra/compose.yaml --profile sim up simulator       # normal.scn, x60, looping
@@ -83,8 +86,13 @@ docker run --rm sentinela-sim:dev --scenario /scenarios/door-left-open.scn --hea
 
 ```
 sentinela-sim --scenario FILE [--broker mqtt://host:port] [--speed N] [--loop]
-              [--epoch-start N] [--device-id ID] [--headless]
+              [--epoch-start N] [--device-id ID] [--username U] [--password P] [--headless]
 ```
+
+`--username` defaults to the device id (the broker's ACLs tie a device to its own topics, so the
+user name must equal the id). `--password` defaults to `$SENTINELA_SIM_PASSWORD`; prefer the
+variable, because a flag is visible in the process list. The password is never printed. If the
+broker answers "not authorized" the simulator exits 1 with a message instead of retrying.
 
 Simulated time is the start time plus wall time times `--speed`; readings are sampled every 5
 simulated seconds. Each frame sent or received prints one line, e.g.

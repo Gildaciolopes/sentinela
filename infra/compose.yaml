@@ -29,12 +29,29 @@ services:
 
   mosquitto:
     image: eclipse-mosquitto:2
+    # bootstrap.sh initialises the dynamic security store, starts mosquitto and keeps the roles
+    # and service accounts in line with this environment (see infra/README.md).
+    entrypoint: ['/mosquitto/bootstrap.sh']
+    environment:
+      MQTT_ADMIN_USERNAME: ${MQTT_ADMIN_USERNAME:-sentinela-admin}
+      MQTT_ADMIN_PASSWORD: ${MQTT_ADMIN_PASSWORD:-sentinela-dev-mqtt-admin}
+      MQTT_INGEST_USERNAME: ${MQTT_INGEST_USERNAME:-sentinela-ingest}
+      MQTT_INGEST_PASSWORD: ${MQTT_INGEST_PASSWORD:-sentinela-dev-mqtt-ingest}
+      MQTT_HEALTH_USERNAME: ${MQTT_HEALTH_USERNAME:-sentinela-health}
+      MQTT_HEALTH_PASSWORD: ${MQTT_HEALTH_PASSWORD:-sentinela-dev-mqtt-health}
+      MQTT_OBSERVER_USERNAME: ${MQTT_OBSERVER_USERNAME:-sentinela-observer}
+      MQTT_OBSERVER_PASSWORD: ${MQTT_OBSERVER_PASSWORD:-sentinela-dev-mqtt-observer}
     ports:
       - '127.0.0.1:${MQTT_PORT:-1883}:1883'
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/bootstrap.sh:/mosquitto/bootstrap.sh:ro
+      - mosquitto-data:/mosquitto/data
     healthcheck:
-      test: ['CMD', 'mosquitto_sub', '-t', '$$SYS/broker/version', '-C', '1', '-W', '3']
+      # Authenticated publish with the health account: healthy only once bootstrap has finished.
+      test:
+        - CMD-SHELL
+        - mosquitto_pub -h 127.0.0.1 -u "$$MQTT_HEALTH_USERNAME" -P "$$MQTT_HEALTH_PASSWORD" -q 1 -t sentinela/health/ping -m ok
       interval: 3s
       timeout: 5s
       retries: 20
@@ -62,6 +79,12 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-sentinela}:${POSTGRES_PASSWORD:-sentinela-dev}@postgres:5432/${POSTGRES_DB:-sentinela}
       REDIS_URL: redis://redis:6379
       MQTT_URL: mqtt://mosquitto:1883
+      MQTT_HEALTH_USERNAME: ${MQTT_HEALTH_USERNAME:-sentinela-health}
+      MQTT_HEALTH_PASSWORD: ${MQTT_HEALTH_PASSWORD:-sentinela-dev-mqtt-health}
+      # Creates and disables device accounts through $CONTROL/dynamic-security.
+      MQTT_ADMIN_USERNAME: ${MQTT_ADMIN_USERNAME:-sentinela-admin}
+      MQTT_ADMIN_PASSWORD: ${MQTT_ADMIN_PASSWORD:-sentinela-dev-mqtt-admin}
+      SEED_DEVICE_PASSWORD: ${SEED_DEVICE_PASSWORD:-sentinela-dev-device}
       # The dev stack is not production: the seed (make seed) refuses NODE_ENV=production.
       NODE_ENV: development
       # Public origin of the web app, which proxies /api to this service.
@@ -94,6 +117,32 @@ services:
       interval: 3s
       timeout: 3s
       retries: 30
+
+  # Ingestion worker: same image as the API, different command. Consumes device frames from MQTT.
+  worker:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    command: ['node', 'dist/worker.js']
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sentinela}:${POSTGRES_PASSWORD:-sentinela-dev}@postgres:5432/${POSTGRES_DB:-sentinela}
+      REDIS_URL: redis://redis:6379
+      MQTT_URL: mqtt://mosquitto:1883
+      MQTT_INGEST_USERNAME: ${MQTT_INGEST_USERNAME:-sentinela-ingest}
+      MQTT_INGEST_PASSWORD: ${MQTT_INGEST_PASSWORD:-sentinela-dev-mqtt-ingest}
+      DEVICE_SILENT_AFTER_S: ${DEVICE_SILENT_AFTER_S:-600}
+      DEVICE_SILENT_CHECK_S: ${DEVICE_SILENT_CHECK_S:-30}
+      NODE_ENV: development
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+      # The API container applies the database migrations.
+      api:
+        condition: service_healthy
 
   web:
     build:
@@ -129,9 +178,12 @@ services:
       - --speed
       - '60'
       - --loop
+    environment:
+      SENTINELA_SIM_PASSWORD: ${SEED_DEVICE_PASSWORD:-sentinela-dev-device}
     depends_on:
       mosquitto:
         condition: service_healthy
 
 volumes:
   postgres-data:
+  mosquitto-data:

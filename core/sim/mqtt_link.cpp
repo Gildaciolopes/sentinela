@@ -55,6 +55,11 @@ MqttLink::MqttLink(std::string device_id, const BrokerAddress& broker, Callbacks
 
 MqttLink::~MqttLink() { shutdown(0); }
 
+void MqttLink::set_credentials(std::string username, std::string password) {
+  username_ = std::move(username);
+  password_ = std::move(password);
+}
+
 bool MqttLink::start(std::string& error) {
   mosquitto_lib_init();
   mosq_ = mosquitto_new(("sentinela-sim-" + device_id_).c_str(), true, this);
@@ -67,6 +72,14 @@ bool MqttLink::start(std::string& error) {
                          kOffline, 1, true) != MOSQ_ERR_SUCCESS) {
     error = "mosquitto_will_set failed";
     return false;
+  }
+  if (!username_.empty()) {
+    if (mosquitto_username_pw_set(mosq_, username_.c_str(),
+                                  password_.empty() ? nullptr : password_.c_str()) !=
+        MOSQ_ERR_SUCCESS) {
+      error = "mosquitto_username_pw_set failed";
+      return false;
+    }
   }
   mosquitto_reconnect_delay_set(mosq_, 1, 10, false);
   mosquitto_connect_callback_set(mosq_, &MqttLink::handle_connect);
@@ -127,7 +140,11 @@ bool MqttLink::write(const std::uint8_t* frame, std::size_t len) noexcept {
 void MqttLink::handle_connect(struct mosquitto* m, void* self, int rc) {
   auto* link = static_cast<MqttLink*>(self);
   if (rc != 0) {
-    return;  // refused; libmosquitto retries
+    // CONNACK 4 = bad user name or password, 5 = not authorized: retrying will not help.
+    if (rc == 4 || rc == 5) {
+      link->auth_failed_.store(true);
+    }
+    return;  // refused; libmosquitto retries otherwise
   }
   link->connected_.store(true);
   mosquitto_subscribe(m, nullptr, link->down_topic_.c_str(), 1);
