@@ -349,8 +349,10 @@ test.describe('waitlist and contact forms', () => {
   test('waitlist: pending, e-mailed link, confirm button, then confirmed', async ({ page }) => {
     const token = fresh();
     const email = `lead-${token}@visitor.example`;
-    await page.goto('/#waitlist');
+    await page.goto('/');
+    // The 3D hero only loads while visible: settle it first, then scroll to the form.
     await heroSettled(page);
+    await page.locator('#waitlist').scrollIntoViewIfNeeded();
 
     // Client validation first: nothing is sent while the form is incomplete.
     await page.getByTestId('waitlist-submit').click();
