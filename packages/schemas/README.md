@@ -1,3 +1,13 @@
 # packages/schemas
 
-Shared TypeScript types and validation for API payloads and MQTT messages. Not started.
+Shared zod schemas and TypeScript types for every payload that crosses a process boundary (REST,
+MQTT, queue jobs). Both sides validate at runtime.
+
+| Module | Contents |
+|---|---|
+| `health` | `SystemStatusSchema` (API `GET /health`), `WebStatusSchema` (web `/api/status`), `deriveOverall()` |
+
+```bash
+pnpm --filter @sentinela/schemas build   # emits dist/ used by the apps
+pnpm --filter @sentinela/schemas test
+```
