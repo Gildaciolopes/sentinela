@@ -29,7 +29,8 @@ diagnoses written by a language model.
 - [x] Multi-tenant accounts: tenants with several sites, owners, admins scoped to assigned sites,
       employees as contacts without login, invitations by e-mail, shared permission matrix,
       isolation proven by API and Playwright tests
-- [ ] API: sites, devices, readings, alarms; device claim
+- [x] API: sites, devices, readings, alarms; device claim; per-device broker credentials and ingest
+      worker; silent-device alarm
 - [ ] Alerts: deduplicated e-mail (SMTP; Mailpit in development) and dashboard, one-click
       acknowledgement links for employees
 - [ ] Dashboard (Next.js, Tailwind CSS, shadcn/ui)
