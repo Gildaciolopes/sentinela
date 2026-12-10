@@ -55,10 +55,11 @@ diagnoses written by a language model.
       be run.
 
 **Billing (built and tested against the gateway sandbox; live only with customers)**
-- [ ] One subscription per tenant priced by device count (volume tiers) with a per-site breakdown,
+- [x] One subscription per tenant priced by device count (volume tiers) with a per-site breakdown,
       checkout configurator with live price and a help assistant, device pool the owner can
       reallocate between sites, payment-provider adapter (Asaas first: Pix, boleto, card),
-      idempotent webhooks
+      idempotent webhooks. Tested in CI with a local fake provider; not yet exercised against the
+      Asaas sandbox; no real money
 
 **Phase 4: hardware**
 - [ ] ESP32-S3 firmware (Wi-Fi + BLE provisioning), bench tests, pilots
