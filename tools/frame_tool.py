@@ -17,6 +17,7 @@ NO_READING = -32768
 
 HELLO, TELEMETRY, ALARM_EVENT, ACK = 0x01, 0x02, 0x03, 0x80
 CONFIG_RESULT, CONFIG = 0x05, 0x81
+ANOMALY_EVENT = 0x04
 
 
 def crc16_ccitt_false(data: bytes) -> int:
@@ -47,6 +48,12 @@ def telemetry(counter, uptime_s, epoch_s, probe_count, door, power, active_alarm
 def alarm(boot_id, event_id, epoch_s, uptime_s, code, channel, kind, value, threshold) -> bytes:
     return struct.pack("<IIIIBBBBhh", boot_id, event_id, epoch_s, uptime_s, code, channel, kind, 0,
                        value, threshold)
+
+
+def anomaly(boot_id, event_id, epoch_s, uptime_s, channel, kind, score_x100, threshold_x100,
+            top_band) -> bytes:
+    return struct.pack("<IIIIBBHHBB", boot_id, event_id, epoch_s, uptime_s, channel, kind,
+                       score_x100, threshold_x100, top_band, 0)
 
 
 def ack(boot_id, event_id) -> bytes:
@@ -90,12 +97,18 @@ def vectors():
         boot, 5, 1765361000, 300, 4, 0, 1, 5, 5))
     yield "alarm_power_loss_clear", build(ALARM_EVENT, 8, alarm(
         boot, 6, 1765365000, 4200, 5, 0, 2, 0, 0))
+    yield "anomaly_sound_raise", build(ANOMALY_EVENT, 30, anomaly(
+        boot, 7, 1765370000, 5400, 0, 1, 742, 400, 11))
+    yield "anomaly_vibration_clear", build(ANOMALY_EVENT, 31, anomaly(
+        boot, 8, 0, 9000, 1, 2, 180, 400, 255))
     yield "ack", build(ACK, 9, ack(boot, 5))
     yield "config_two_probes", build(CONFIG, 20, config(
         7, [probe_block(500, None, 100, 600, 60), probe_block(-1500, -2500, 200, 900, 120)],
         door_s=180, power_s=45, fault_s=90, telemetry_s=30))
     yield "config_result_applied", build(CONFIG_RESULT, 21, config_result(7, 0))
     yield "config_result_rejected", build(CONFIG_RESULT, 22, config_result(8, 1))
+    yield "reject_bad_length_anomaly", build(ANOMALY_EVENT, 32, anomaly(
+        boot, 9, 0, 1, 0, 1, 1, 1, 0)[:23])
     yield "reject_bad_length_config", build(CONFIG, 23, config(7, [probe_block(500)])[:55])
     yield "unknown_type_valid_crc", build(0x42, 10, b"\x01\x02")
     yield "empty_payload_unknown_type", build(0x7F, 11, b"")
