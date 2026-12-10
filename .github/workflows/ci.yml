@@ -67,6 +67,7 @@ jobs:
       - run: cp .env.example .env
       - name: Start the stack
         run: make up
+      - run: make sim-build
       - run: make e2e-install
       - name: Playwright
         run: pnpm e2e

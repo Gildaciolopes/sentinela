@@ -99,5 +99,24 @@ services:
       timeout: 3s
       retries: 30
 
+  # Simulated device (profile "sim"): `docker compose --profile sim up simulator`, or
+  # `docker compose run --rm simulator --scenario /scenarios/door-left-open.scn --broker ...`.
+  simulator:
+    profiles: ['sim']
+    build:
+      context: ..
+      dockerfile: core/sim/Dockerfile
+    command:
+      - --scenario
+      - /scenarios/normal.scn
+      - --broker
+      - mqtt://mosquitto:1883
+      - --speed
+      - '60'
+      - --loop
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+
 volumes:
   postgres-data:
