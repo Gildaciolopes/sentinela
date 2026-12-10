@@ -168,6 +168,26 @@ sends again. Config versions are `BIGINT` columns (the wire is u32), converted t
 store boundary. `/api/overview` and `/api/devices/:id/series` take probe 1 limits from the applied
 configuration while the device still reports that version, else from the alarm thresholds.
 
+## Temperature report (PDF)
+
+Design and rules: `docs/architecture.md` (Temperature report). Code in `src/reports/`.
+
+| Route | Permission | Response |
+|---|---|---|
+| `GET /api/reports/temperature.pdf?siteId=&from=&to=&locale=` | `report:read` | `application/pdf`, `Content-Disposition: attachment; filename="sentinela-<site-slug>-<from>-<to>.pdf"`, `Cache-Control: no-store`. `from`/`to` are `YYYY-MM-DD` in the site's time zone, both included, at most 31 days; `locale` is `pt-BR` (default) or `en`. Another tenant's or unknown site is 404, a site outside an ADMIN's assignments 403, a bad range or date 422. Audited as `report.temperature`. |
+
+- `aggregate.ts` (daily figures, minutes outside, readings at 08:00 / 16:00, gaps), `time.ts` (local
+  days and DST), `build.ts` (report data), `render.ts` (pdfkit, A4), `strings.ts` / `format.ts`
+  (pt-BR and en), `reports.sql.ts` (the raw SQL, tenant condition tested), `reports.service.ts`.
+- Fonts: IBM Plex Sans and Mono (SIL OFL) in `assets/fonts/` with their licence; the Dockerfile
+  copies the folder into the image. pdfkit reads WOFF, so no conversion step exists.
+- Reference test: `test/fixtures/temperature-report.pdf` (uncompressed, byte for byte) and its
+  text `temperature-report.txt` / `.en.txt` (extracted with `unpdf`, a dev dependency) are
+  compared in `test/reports-render.test.ts`. After an intentional change to the layout or the
+  strings, regenerate them with `pnpm --filter @sentinela/api report:golden` and review the diff.
+- A very long period of a device that sends every few seconds reads a few hundred thousand rows
+  into memory; the 31-day cap and the 5 s minimum telemetry interval bound it.
+
 ## Alerts
 
 Design and data flow: `docs/architecture.md` (Alerts). Code in `src/alerts/` (pipeline) and

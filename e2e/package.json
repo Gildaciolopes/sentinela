@@ -15,6 +15,7 @@
     "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.2",
     "mqtt": "^5.17.0",
-    "nodemailer": "^10.6.5"
+    "nodemailer": "^10.6.5",
+    "unpdf": "^3.0.0"
   }
 }

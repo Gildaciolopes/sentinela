@@ -12,7 +12,8 @@
     "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
     "test": "prisma generate && vitest run",
     "migrate:dev": "prisma migrate dev",
-    "seed": "node dist/seed.js"
+    "seed": "node dist/seed.js",
+    "report:golden": "tsx scripts/report-golden.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",
@@ -26,6 +27,7 @@
     "ioredis": "^6.1.1",
     "mqtt": "^5.17.0",
     "nodemailer": "^10.6.5",
+    "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
     "prisma": "7.10.1",
     "reflect-metadata": "^0.2.2",
@@ -38,11 +40,13 @@
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.4",
     "@types/nodemailer": "^8.0.2",
+    "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
     "supertest": "^7.3.2",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
+    "unpdf": "^3.0.0",
     "unplugin-swc": "^2.0.0",
     "vitest": "^5.1.2"
   }

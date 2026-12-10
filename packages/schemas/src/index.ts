@@ -6,3 +6,4 @@ export * from './devices.js';
 export * from './alerts.js';
 export * from './dashboard.js';
 export * from './device-config.js';
+export * from './reports.js';

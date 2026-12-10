@@ -1,0 +1,68 @@
+# page 1
+SENTINELA · TEMPERATURE LOG
+Padaria Centro
+Company
+Padaria Fresh Ltda
+Site
+Padaria Centro
+Period
+01 Mar 2026 to 03 Mar 2026 (3 days)
+Time zone
+America/Sao_Paulo
+Generated at
+04 Mar 2026 12:30
+Equipment
+2
+Câmara fria 1 · Probe 1 Serial no. sntl-0001-demo
+Limits: max 8.0 °C · min 0.0 °C · configuration applied on the device
+Date Min (°C) Max (°C) Avg (°C) 08:00 (°C) 16:00 (°C) Min outside
+01 Mar 2026 Sun 3.3 3.7 3.5 3.6 3.4 0
+02 Mar 2026 Mon 3.3 9.4 3.8 3.5 3.4 70
+03 Mar 2026 Tue 3.3 3.7 3.5 3.5 3.3 0
+Readings at 08:00 and 16:00: the nearest one, at most 30 min away. Values outside the limits in bold.
+Câmara fria 1 · Probe 2 Serial no. sntl-0001-demo
+Limits: max -15.0 °C · min no limit · latest alarm thresholds
+Date Min (°C) Max (°C) Avg (°C) 08:00 (°C) 16:00 (°C) Min outside
+01 Mar 2026 Sun -18.3 -17.7 -18.0 -17.9 -18.1 0
+02 Mar 2026 Mon -18.3 -12.0 -17.7 -18.0 -18.2 70
+03 Mar 2026 Tue -18.3 -17.7 -18.0 -18.0 -18.2 0
+Readings at 08:00 and 16:00: the nearest one, at most 30 min away. Values outside the limits in bold.
+Balcão expositor · Probe 1 Serial no. sntl-0002-demo
+Limits: limits not configured
+Date Min (°C) Max (°C) Avg (°C) 08:00 (°C) 16:00 (°C) Min outside
+01 Mar 2026 Sun 4.5 5.1 4.8 5.0 4.9 —
+02 Mar 2026 Mon 4.5 5.1 4.8 4.6 5.1 —
+03 Mar 2026 Tue 4.5 5.1 4.8 4.8 4.7 —
+No limits configured: minutes outside the limits are not computed. Readings at 08:00 and 16:00: the nearest one, at most 30 min away. Values outside the limits in
+bold.
+Alarms in the period 3
+Opened Closed Equipment Alarm Peak / limit
+(°C)
+Acknowledgement
+02 Mar 2026 13:15 02 Mar 2026 14:20 Câmara fria 1 High
+temperature ·
+Probe 1
+9.4 / 8.0 Maria Souza at 02 Mar 2026
+13:40 (e-mail link)
+03 Mar 2026 02:20 03 Mar 2026 03:21 Balcão expositor Device silent — not acknowledged
+03 Mar 2026 09:05 ongoing Câmara fria 1 Door open — Carlos Lima at 03 Mar 2026
+09:30
+Sentinela · Padaria Centro · 01 Mar 2026 to 03 Mar 2026 Page 1 of 2
+
+# page 2
+Communication gaps 1
+Intervals of 15 min or more without telemetry from the device.
+Equipment From To Duration
+Balcão expositor 03 Mar 2026 01:56 03 Mar 2026 03:21 1 h 25 min
+Summary
+Equipment Days within limits Days outside Days without
+readings
+Min outside (total)
+Câmara fria 1 · Probe 1 2 / 3 1 0 70
+Câmara fria 1 · Probe 2 2 / 3 1 0 70
+Balcão expositor · Probe 1 — — 0 —
+Total outside the limits: 140 min. Alarms: 3 (1 not acknowledged). Communication gaps: 1 (1 h 25 min).
+Responsible person
+Responsible person (name) Signature
+Date
+Sentinela · Padaria Centro · 01 Mar 2026 to 03 Mar 2026 Page 2 of 2

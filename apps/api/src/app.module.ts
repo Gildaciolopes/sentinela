@@ -11,6 +11,7 @@ import { MeModule } from './me/me.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { PolicyModule } from './policy/policy.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 import { SitesModule } from './sites/sites.module.js';
 import { UsersModule } from './users/users.module.js';
 
@@ -37,6 +38,7 @@ class ConfigModule {}
     PlatformModule,
     DevicesModule,
     AlarmsModule,
+    ReportsModule,
   ],
 })
 export class AppModule {}
