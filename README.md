@@ -25,9 +25,9 @@ diagnoses written by a language model.
 - [ ] C++ core: telemetry protocol, alarm state machines (temperature with hysteresis, door, power),
       injected clock, host tests with fault injection
 - [ ] Device simulator publishing over MQTT (the core running on the host)
-- [ ] Multi-tenant accounts: tenants with several sites, one owner per tenant, admins and
-      employees scoped to assigned sites, shared permission matrix, isolation proven by API and
-      Playwright tests
+- [ ] Multi-tenant accounts: tenants with several sites, one owner per tenant, admins scoped to
+      assigned sites, employees as contacts without login (alerts and one-click acknowledgement),
+      shared permission matrix, isolation proven by API and Playwright tests
 - [ ] API: sites, devices, readings, alarms; device claim
 - [ ] Alerts: deduplicated e-mail (SMTP; Mailpit in development) and dashboard
 - [ ] Dashboard (Next.js, Tailwind CSS, shadcn/ui)
@@ -52,7 +52,7 @@ diagnoses written by a language model.
 **Phase 4: hardware**
 - [ ] ESP32-S3 firmware (Wi-Fi + BLE provisioning), bench tests, pilots
 
-**Later, only with paying customers:** WhatsApp alerts, production hardware and certification,
+**Later, only with paying customers:** WhatsApp alerts and a WhatsApp bot for employees, production hardware and certification,
 hosted offering, native iOS (Swift) and Android (Kotlin) apps.
 
 ## Repository layout

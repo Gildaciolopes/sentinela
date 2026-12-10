@@ -62,21 +62,27 @@ to a site, so every reading, alarm and report has a tenant.
 Tenant (company; status ACTIVE | SUSPENDED | CANCELED)
  ├── Subscription (status NONE | PENDING | ACTIVE | OVERDUE | CANCELED)
  └── Site (unit) ──< Device ──< Machine / probes
-User (one tenant, one role) ──< SiteAssignment >── Site
+User (dashboard login; one tenant, one role) ──< SiteAssignment >── Site
+Employee (contact, no login) ──< EmployeeSite >── Site
 ```
 
-| Role | Scope | Can |
-|---|---|---|
-| `OWNER` | whole tenant | everything in the tenant: sites, users and roles, subscription and device allocation, settings |
-| `ADMIN` | assigned sites | devices, thresholds, alarm rules, employees of those sites, reports |
-| `EMPLOYEE` | assigned sites | see live data, acknowledge alarms, receive alerts, download reports |
-| `PLATFORM` | all tenants (no tenant) | internal operations only (support, tenant status), audited |
+| Role | Login | Scope | Can |
+|---|---|---|---|
+| `OWNER` | yes | whole tenant | everything in the tenant: sites, users and roles, employees, subscription and device allocation, settings |
+| `ADMIN` | yes | assigned sites | devices, thresholds, alarm rules, employees of those sites, reports |
+| `PLATFORM` | yes | all tenants (no tenant) | internal operations only (support, tenant status), audited |
 
-One owner login manages the whole company; admins and employees see only the sites they are
-assigned to. Roles map to **permissions** (for example `alarm:ack`, `device:configure`,
+One owner login manages the whole company; admins see only the sites they are assigned to.
+
+**Employees are contacts, not users.** Staff at a bakery should not need a dashboard: an employee
+is a record (name, e-mail, later a WhatsApp number) linked to one or more sites. Employees receive
+the alerts of their sites and acknowledge an alarm with a signed link in the e-mail: one click, no
+password, valid only for that alarm, expiring, and recorded in the alarm history with who
+acknowledged it. Later, with paying customers, the same contacts talk to a WhatsApp bot (acknowledge
+an alarm, ask for the current status, get the AI explanation). Roles map to **permissions** (for example `alarm:ack`, `device:configure`,
 `user:invite`, `billing:manage`) in one shared matrix in `packages/schemas`, used by both the API
-guards and the dashboard, so adding a role later (a read-only viewer, an external refrigeration
-technician) means adding a row, not rewriting checks.
+guards and the dashboard, so adding a role later (a read-only viewer for a site supervisor, an
+external refrigeration technician) means adding a row, not rewriting checks.
 
 Enforcement, in layers:
 
@@ -94,8 +100,8 @@ Enforcement, in layers:
    the dashboard; an `OVERDUE` subscription shows a notice. Alarms and alerts keep working until the
    tenant is cancelled.
 5. **Tests**: API end-to-end tests and Playwright tests prove that tenant A cannot list, open or
-   modify tenant B's data, and that an admin or employee cannot reach an unassigned site. They run
-   in CI.
+   modify tenant B's data, that an admin cannot reach an unassigned site, and that an
+   acknowledgement link works only for its own alarm and expires. They run in CI.
 
 Authentication uses Better Auth (open source, self-hosted, email and password), with public
 sign-up disabled: an owner is created when a tenant is onboarded or subscribes, and owners and
