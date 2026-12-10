@@ -126,6 +126,20 @@ in a site outside an ADMIN's assignments is `403`. Bodies and responses are the 
 node dist/worker.js        # ingestion worker (docker: command of the worker service)
 ```
 
+## Dashboard data
+
+| Route | Permission | Response |
+|---|---|---|
+| `GET /api/overview` | `site:read` | Sites in the actor's scope (ordered by risk, then name), each with its devices: the device summary plus `risk` (0 open TEMP_HIGH/TEMP_LOW/POWER_LOSS, 1 open DOOR_OPEN, 2 open PROBE_FAULT/DEVICE_SILENT, 3 offline, 4 within 1.0 C of the high limit, 5 normal), `worstAlarm`, `highLimitC` and a `spark` of the last 6 h of the first probe (72 buckets of 5 min, min/avg/max in C, null where there is no valid reading). |
+| `GET /api/devices/:id/series?range=6h\|24h\|7d` | `device:read` | One series per probe in use (`6h`: 5 min, `24h`: 15 min, `7d`: 1 h buckets, at most 200 points), `highLimitC`/`lowLimitC` and the alarm intervals overlapping the range (open ones end with `to: null`). Another tenant's device is 404, a device outside an ADMIN's sites is 403. |
+
+`highLimitC`/`lowLimitC` come from the threshold of the latest TEMP_HIGH/TEMP_LOW alarm of the first
+probe, so they are null until a device has raised one (remote configuration arrives later).
+Buckets are computed in SQL (`date_bin`, aligned to the Unix epoch) by one query for all devices.
+That statement is raw SQL, which the tenant safety net does not cover: it lives alone in
+`src/devices/series.sql.ts`, always filters on `"tenantId"`, and a unit test checks the generated
+text. The `(deviceId, receivedAt)` index on `Reading` serves these range scans.
+
 ## Alerts
 
 Design and data flow: `docs/architecture.md` (Alerts). Code in `src/alerts/` (pipeline) and

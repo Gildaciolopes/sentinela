@@ -12,13 +12,18 @@ import {
 } from '@nestjs/common';
 import {
   ClaimDeviceSchema,
+  DeviceSeriesSchema,
   DeviceSummarySchema,
+  OverviewSchema,
+  SeriesRangeSchema,
   ProvisionDeviceSchema,
   ProvisionedDeviceSchema,
   ReadingSchema,
   ReadingQuerySchema,
   UpdateDeviceSchema,
+  type DeviceSeries,
   type DeviceSummary,
+  type Overview,
   type ProvisionedDevice,
   type Reading,
 } from '@sentinela/schemas';
@@ -27,9 +32,11 @@ import { type Actor, CurrentActor, RequirePermission } from '../auth/actor.js';
 import { parse } from '../common/parse.js';
 import { parseRows } from '../common/parse-rows.js';
 import { ClaimService } from './claim.service.js';
+import { DashboardService } from './dashboard.service.js';
 import { DevicesService } from './devices.service.js';
 import { ProvisioningService } from './provisioning.service.js';
 
+const SeriesQuerySchema = z.object({ range: SeriesRangeSchema.default('24h') });
 const ListQuerySchema = z.object({ siteId: z.string().min(1).max(64).optional() });
 
 @Controller('devices')
@@ -37,6 +44,7 @@ export class DevicesController {
   constructor(
     @Inject(DevicesService) private readonly devices: DevicesService,
     @Inject(ClaimService) private readonly claims: ClaimService,
+    @Inject(DashboardService) private readonly dashboard: DashboardService,
   ) {}
 
   @Get()
@@ -79,6 +87,17 @@ export class DevicesController {
     );
   }
 
+  @Get(':id/series')
+  @RequirePermission('device:read')
+  async series(
+    @CurrentActor() actor: Actor,
+    @Param('id') id: string,
+    @Query() query: unknown,
+  ): Promise<DeviceSeries> {
+    const { range } = parse(SeriesQuerySchema, query);
+    return DeviceSeriesSchema.parse(await this.dashboard.series(actor, id, range));
+  }
+
   @Get(':id/readings')
   @RequirePermission('device:read')
   async readings(
@@ -88,6 +107,18 @@ export class DevicesController {
   ): Promise<{ readings: Reading[] }> {
     const rows = await this.devices.readings(actor, id, parse(ReadingQuerySchema, query));
     return { readings: parseRows(ReadingSchema, rows, 'reading') };
+  }
+}
+
+/** The owner's home: sites and devices ordered by risk, with a 6 h sparkline per device. */
+@Controller('overview')
+export class OverviewController {
+  constructor(@Inject(DashboardService) private readonly dashboard: DashboardService) {}
+
+  @Get()
+  @RequirePermission('site:read')
+  async overview(@CurrentActor() actor: Actor): Promise<Overview> {
+    return OverviewSchema.parse(await this.dashboard.overview(actor));
   }
 }
 

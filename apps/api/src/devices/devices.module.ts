@@ -2,13 +2,18 @@ import { Module } from '@nestjs/common';
 import { CONFIG, type Config } from '../config.js';
 import { BrokerAdminService } from './broker-admin.service.js';
 import { ClaimService } from './claim.service.js';
-import { DevicesController, PlatformDevicesController } from './devices.controller.js';
+import { DashboardService } from './dashboard.service.js';
+import {
+  DevicesController,
+  OverviewController,
+  PlatformDevicesController,
+} from './devices.controller.js';
 import { DevicesService } from './devices.service.js';
 import { ProvisionedInventory } from './provisioned-inventory.js';
 import { ProvisioningService } from './provisioning.service.js';
 
 @Module({
-  controllers: [DevicesController, PlatformDevicesController],
+  controllers: [DevicesController, OverviewController, PlatformDevicesController],
   providers: [
     {
       provide: BrokerAdminService,
@@ -22,6 +27,7 @@ import { ProvisioningService } from './provisioning.service.js';
     },
     ProvisionedInventory,
     DevicesService,
+    DashboardService,
     ClaimService,
     ProvisioningService,
   ],

@@ -106,7 +106,9 @@ Enforcement, in layers (all implemented in `apps/api`):
    `NOT` do not count), for a `findUnique` without `tenantId`, for a create without `tenantId`,
    and for any attempt to change a row's `tenantId`. A violation is a logged `500`, never data.
    The decision is a pure function with its own unit tests. Raw SQL and nested writes are outside
-   its reach and are covered by review and the isolation tests. A second, unwrapped **system
+   its reach and are covered by review and the isolation tests; the only raw SQL is the dashboard's
+   bucketed series (`apps/api/src/devices/series.sql.ts`), which always carries an explicit
+   `"tenantId"` condition checked by a unit test. A second, unwrapped **system
    client** exists for the few places that cannot know the tenant yet: the Better Auth adapter,
    the session guard (it reads the user to learn the tenant), PLATFORM routes, token-based
    invitation lookup and acceptance, the cross-tenant e-mail uniqueness check, the device
