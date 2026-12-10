@@ -11,7 +11,7 @@ import { Link } from '@/i18n/navigation';
 import type { Locale } from '@/i18n/routing';
 import { cn } from '@/lib/utils';
 
-const SECTIONS = ['problem', 'how', 'who', 'calculator', 'faq', 'waitlist'] as const;
+const SECTIONS = ['problem', 'how', 'who', 'calculator', 'pricing', 'faq', 'waitlist'] as const;
 
 /**
  * Sticky site header: anchors, language, theme and the sign-in link. Below `lg` the anchors fold

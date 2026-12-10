@@ -273,7 +273,8 @@
     "label": "Main navigation",
     "sites": "Sites",
     "alarms": "Alarms",
-    "platform": "Platform"
+    "platform": "Platform",
+    "billing": "Plan"
   },
   "Risk": {
     "alarm": "Alarm",
@@ -393,7 +394,9 @@
     "ogAlt": "Sentinela: the device in an exploded view, in development",
     "productName": "Sentinela",
     "productDescription": "Refrigeration monitor for small businesses: temperature, door and power alerts, and compressor health from vibration and sound.",
-    "productStatus": "In development, nothing for sale"
+    "productStatus": "In development, nothing for sale",
+    "pricingTitle": "Pricing and configurator | Sentinela",
+    "pricingDescription": "Add your sites and equipment and see how many devices you need and the monthly price. Illustrative prices, still being validated."
   },
   "Landing": {
     "nav": {
@@ -407,7 +410,8 @@
       "waitlist": "Waitlist",
       "login": "Sign in",
       "menu": "Menu",
-      "menuClose": "Close menu"
+      "menuClose": "Close menu",
+      "pricing": "Pricing"
     },
     "hero": {
       "eyebrow": "In development · waitlist open",
@@ -706,6 +710,191 @@
         "budget": "Monthly AI limit reached.",
         "failed": "Could not answer right now.",
         "generic": "Could not send the question. Try again."
+      }
+    }
+  },
+  "Pricing": {
+    "label": "05 · Pricing",
+    "title": "Pay for the devices you use",
+    "intro": "One monthly price per device, in tiers: the more devices, the lower the price of the next ones. One invoice a month, with the breakdown per site.",
+    "unavailable": "The price table could not be loaded right now.",
+    "configure": "Build my plan",
+    "back": "Back to the home page",
+    "tableCaption": "Monthly price per device, by tier",
+    "colRange": "Devices",
+    "colUnit": "Price per month",
+    "range": "{from}th to {to}th",
+    "rangeOpen": "From the {from}th",
+    "perDevice": "per device",
+    "illustrative": "Illustrative prices, still being validated.",
+    "marginalNote": "Each device is charged by the tier it falls in: the first ones at the first tier, the next ones at the next.",
+    "configurator": {
+      "title": "Plan configurator",
+      "intro": "Enter your sites and the refrigerated equipment at each. We suggest the devices and work out the monthly price right away.",
+      "siteFallback": "Site",
+      "siteLegend": "Site {n}",
+      "siteName": "Site name",
+      "siteNamePlaceholder": "E.g. Downtown Bakery",
+      "siteDevices": "{count, plural, one {# device suggested} other {# devices suggested}}",
+      "removeSite": "Remove site",
+      "addSite": "Add site",
+      "rule": "We suggest one device per piece of refrigerated equipment. You can adjust the number after you subscribe.",
+      "summary": "Summary",
+      "totalDevices": "Devices in total",
+      "totalPrice": "Price per month",
+      "quoteError": "The price could not be worked out right now. Try again.",
+      "updating": "Calculating...",
+      "howPriced": "How the price is worked out",
+      "tierLine": "{devices, plural, one {# device at {unit}} other {# devices at {unit}}}",
+      "illustrative": "Illustrative prices, still being validated.",
+      "hardware": "The device itself will be sold separately, at a later stage.",
+      "ctaCheckout": "Continue to checkout",
+      "ctaWaitlist": "Join the waitlist"
+    }
+  },
+  "Billing": {
+    "title": "Plan and billing",
+    "intro": "One subscription per account, one invoice a month. The number of devices sets the price.",
+    "saving": "Saving...",
+    "summary": "Subscription",
+    "devicesInPool": "Devices in the plan",
+    "monthly": "Monthly price",
+    "nextDue": "Next due date",
+    "status": {
+      "NONE": "No plan",
+      "PENDING": "Awaiting payment",
+      "ACTIVE": "Active",
+      "OVERDUE": "Overdue",
+      "CANCELED": "Canceled"
+    },
+    "errors": {
+      "poolFull": "There are no free devices at this site. Increase the plan or redistribute.",
+      "belowClaimed": "More devices are already in use than that number. Release devices first.",
+      "conflict": "The change conflicts with the current state of the plan. Reload the page and try again.",
+      "forbidden": "Only the account owner can change the plan.",
+      "rateLimit": "Too many attempts in a short time. Try again in a few minutes.",
+      "validation": "Check the details you entered and try again.",
+      "generic": "Could not finish right now. Try again in a moment."
+    },
+    "pay": {
+      "pendingText": "The subscription was created and is waiting for the first payment.",
+      "openText": "There is an open invoice.",
+      "link": "Pay with Pix, boleto or card"
+    },
+    "quantity": {
+      "title": "Devices in the plan",
+      "label": "Quantity",
+      "save": "Save quantity",
+      "claimed": "{claimed, plural, one {# device already in use} other {# devices already in use}}",
+      "increaseNote": "An increase applies right away to new devices and changes the price from the next invoice.",
+      "decreaseNote": "A decrease applies from the next billing cycle. Until then the plan stays as it is.",
+      "scheduled": "Decrease to {quantity} scheduled for the next cycle.",
+      "invalid": "Enter a whole number from 1 to 1000.",
+      "belowClaimed": "{claimed} devices are in use. Release devices before going below that.",
+      "tooMany": "The maximum is 1000 devices. Talk to a person for larger numbers."
+    },
+    "alloc": {
+      "title": "Devices per site",
+      "intro": "Share the plan's devices between your sites. Changing the split does not change the price.",
+      "noSites": "No sites yet.",
+      "claimed": "{claimed} in use",
+      "over": "The sum ({sum}) is above the plan total ({quantity}).",
+      "belowClaimed": "A site was set below the number of devices it already uses.",
+      "invalid": "Use whole numbers, 0 or more.",
+      "sum": "{sum} of {quantity} assigned, {free} free.",
+      "save": "Save split"
+    },
+    "invoices": {
+      "title": "Invoices",
+      "due": "Due date",
+      "value": "Amount",
+      "status": "Status",
+      "perSite": "Per site",
+      "pay": "Pay",
+      "state": {
+        "PENDING": "Open",
+        "CONFIRMED": "Confirmed",
+        "RECEIVED": "Paid",
+        "OVERDUE": "Overdue",
+        "REFUNDED": "Refunded",
+        "CANCELED": "Canceled"
+      }
+    },
+    "cancel": {
+      "title": "Cancel subscription",
+      "intro": "Canceling stops future charges. Alarms keep working until the cancellation takes effect.",
+      "start": "Cancel subscription",
+      "confirmText": "Cancel the subscription? Future invoices will stop being generated.",
+      "confirm": "Yes, cancel",
+      "canceling": "Canceling...",
+      "keep": "Keep subscription"
+    },
+    "checkout": {
+      "title": "Subscribe",
+      "intro": "Choose how many devices and how to split them. You can pick the payment method on the payment page.",
+      "quantity": "Devices",
+      "quantityHint": "The monthly price comes from the pricing configurator.",
+      "allocations": "Devices per site",
+      "noSites": "Add a site before subscribing.",
+      "allocSum": "{sum} of {quantity} assigned.",
+      "billingType": "Payment method",
+      "types": {
+        "UNDEFINED": "Choose on the payment page",
+        "PIX": "Pix",
+        "BOLETO": "Boleto",
+        "CREDIT_CARD": "Credit card"
+      },
+      "name": "Name or company name",
+      "cpfCnpj": "CPF or CNPJ",
+      "cpfCnpjHint": "Digits only. Used only to issue the charge.",
+      "email": "E-mail for billing",
+      "submit": "Subscribe",
+      "submitting": "Subscribing...",
+      "errors": {
+        "quantity": "Enter 1 to 1000 devices.",
+        "alloc": "The per-site sum cannot be above the quantity.",
+        "name": "Enter the name.",
+        "cpf": "Invalid CPF or CNPJ.",
+        "email": "Enter a valid e-mail."
+      }
+    },
+    "equipment": {
+      "cold_room": "Cold room",
+      "freezer": "Freezer",
+      "display_fridge": "Display fridge",
+      "reach_in_fridge": "Reach-in fridge"
+    },
+    "overdue": {
+      "title": "Payment overdue.",
+      "body": "Alarms keep working.",
+      "link": "See billing"
+    },
+    "help": {
+      "title": "Help with the plan",
+      "label": "Your question",
+      "placeholder": "E.g. what changes if I add more devices?",
+      "submit": "Ask",
+      "asking": "Analysing...",
+      "analyzing": "looking for the answer in the plan rules...",
+      "timeout": "The answer is taking longer than usual. Try again shortly.",
+      "confidence": "Confidence: {percent}%",
+      "disclaimer": "Automatic answer. When in doubt, talk to a person.",
+      "human": "Talk to a person",
+      "error": {
+        "rateLimit": "Hourly question limit reached. Try again later.",
+        "budget": "Monthly AI limit reached. Talk to a person.",
+        "failed": "Could not answer right now.",
+        "generic": "Could not send the question. Try again."
+      },
+      "support": {
+        "intro": "Tell us what you need. A person replies by e-mail.",
+        "subject": "Subject",
+        "message": "Message",
+        "submit": "Send",
+        "sending": "Sending...",
+        "cancel": "Cancel",
+        "success": "We got your request. A person will reply by e-mail soon.",
+        "invalid": "Subject of at least 3 characters and a message of at least 10."
       }
     }
   }

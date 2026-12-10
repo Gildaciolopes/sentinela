@@ -47,11 +47,13 @@ function useOpenAlarmCount(initial: number, enabled: boolean): number {
 /** Main navigation: Units, Alarms (with the live open count), Platform for the platform operator. */
 export function DashboardNav({
   showAlarms,
+  showBilling = false,
   showPlatform,
   showSites,
   openAlarms,
 }: {
   showAlarms: boolean;
+  showBilling?: boolean;
   showPlatform: boolean;
   showSites: boolean;
   openAlarms: number;
@@ -69,6 +71,7 @@ export function DashboardNav({
     );
   const onSites = pathname === '/dashboard' || pathname.startsWith('/dashboard/sites');
   const onAlarms = pathname.startsWith('/dashboard/alarms');
+  const onBilling = pathname.startsWith('/dashboard/billing');
   const onPlatform = pathname.startsWith('/dashboard/platform');
 
   return (
@@ -103,6 +106,16 @@ export function DashboardNav({
           >
             {count}
           </span>
+        </Link>
+      ) : null}
+      {showBilling ? (
+        <Link
+          href="/dashboard/billing"
+          data-testid="nav-billing"
+          aria-current={onBilling ? 'page' : undefined}
+          className={link(onBilling)}
+        >
+          {t('billing')}
         </Link>
       ) : null}
       {showPlatform ? (

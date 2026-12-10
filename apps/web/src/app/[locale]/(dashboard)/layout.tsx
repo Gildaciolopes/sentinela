@@ -7,10 +7,12 @@ import { AlarmStreamProvider, LiveStatus } from '@/components/alarm-stream';
 import { DashboardNav } from '@/components/dashboard-nav';
 import { LocaleSwitcher } from '@/components/locale-switcher';
 import { LoadError, TenantInactiveNotice } from '@/components/notices';
+import { OverdueBanner } from '@/components/overdue-banner';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { UserMenu } from '@/components/user-menu';
 import { Link } from '@/i18n/navigation';
 import { getMe, serverFetchRaw } from '@/lib/api';
+import { parseNotice } from '@/lib/billing';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +42,13 @@ export default async function DashboardLayout({
     openAlarms = parsed?.success ? parsed.data.open : 0;
   }
 
+  // The notice is tenant-wide and best effort: any failure just hides the banner.
+  let overdue = false;
+  if (me && !suspended && me.tenant) {
+    const raw = await serverFetchRaw('/billing/notice');
+    overdue = raw.status === 200 && parseNotice(raw.body) === 'OVERDUE';
+  }
+
   const shell = (
     <div
       data-layout="dashboard"
@@ -55,6 +64,7 @@ export default async function DashboardLayout({
               showSites={can.has('site:read')}
               showAlarms={live}
               showPlatform={can.has('tenant:read')}
+              showBilling={can.has('billing:manage')}
               openAlarms={openAlarms}
             />
           ) : null}
@@ -72,6 +82,7 @@ export default async function DashboardLayout({
         </div>
       </header>
       <main className="flex-1 py-8">
+        {overdue ? <OverdueBanner canManage={can.has('billing:manage')} /> : null}
         {live ? (
           <div className="mb-4">
             <LiveStatus />
