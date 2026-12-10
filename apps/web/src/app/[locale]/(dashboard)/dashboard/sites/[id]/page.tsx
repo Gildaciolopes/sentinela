@@ -1,4 +1,4 @@
-import { AlarmListSchema } from '@sentinela/schemas';
+import { AlarmWithAckListSchema } from '@sentinela/schemas';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
 import { AddEmployeeForm } from '@/components/add-employee-form';
@@ -6,7 +6,9 @@ import { AutoRefresh } from '@/components/auto-refresh';
 import { ClaimDeviceForm } from '@/components/claim-device-form';
 import { ForbiddenPanel, LoadError, TenantInactiveNotice } from '@/components/notices';
 import { Panel } from '@/components/panel';
-import { AlarmsPanel, DevicesPanel } from '@/components/site-devices';
+import { AlarmStreamProvider } from '@/components/alarm-stream';
+import { AlarmsPanel } from '@/components/alarms-panel';
+import { DevicesPanel } from '@/components/site-devices';
 import { Link } from '@/i18n/navigation';
 import { getMe, serverFetchRaw, serverGet } from '@/lib/api';
 import { SiteWithDevicesSchema } from '@/lib/devices';
@@ -18,7 +20,7 @@ async function loadAlarms(siteId: string) {
     `/alarms?state=open&siteId=${encodeURIComponent(siteId)}`,
   );
   if (status !== 200) return null;
-  const parsed = AlarmListSchema.safeParse(body);
+  const parsed = AlarmWithAckListSchema.safeParse(body);
   return parsed.success ? parsed.data.alarms : null;
 }
 
@@ -66,7 +68,14 @@ export default async function SitePage({
       <AutoRefresh seconds={15} />
 
       {canReadAlarms ? (
-        <AlarmsPanel alarms={alarms} timeZone={site.timezone} locale={locale} />
+        <AlarmStreamProvider siteId={site.id}>
+          <AlarmsPanel
+            alarms={alarms}
+            siteId={site.id}
+            timeZone={site.timezone}
+            canAck={me.permissions.includes('alarm:ack')}
+          />
+        </AlarmStreamProvider>
       ) : null}
 
       {canReadDevices || canClaim ? (

@@ -218,3 +218,41 @@ describe('/api/* proxy', () => {
     });
   });
 });
+
+describe('/api/* proxy: Server-Sent Events', () => {
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+
+  it('passes the upstream stream through incrementally and forwards the abort', async () => {
+    let push!: (text: string) => void;
+    let upstreamSignal: AbortSignal | undefined;
+    mockFetch(async (_url, init) => {
+      upstreamSignal = init?.signal ?? undefined;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          push = (text) => controller.enqueue(enc.encode(text));
+          init?.signal?.addEventListener('abort', () => controller.error(new Error('aborted')));
+        },
+      });
+      return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    });
+    const abort = new AbortController();
+    const res = await GET(
+      new Request('http://localhost:3000/api/alarms/stream', { signal: abort.signal }),
+    );
+    expect(res.headers.get('content-type')).toBe('text/event-stream');
+    expect(res.headers.get('cache-control')).toBe('no-store, no-transform');
+    expect(res.headers.get('x-accel-buffering')).toBe('no');
+
+    const reader = res.body!.getReader();
+    push(': hb\n\n');
+    expect(dec.decode((await reader.read()).value)).toBe(': hb\n\n');
+    push('event: alarm\ndata: {}\n\n'); // arrives while the stream is still open
+    expect(dec.decode((await reader.read()).value)).toContain('event: alarm');
+
+    expect(upstreamSignal?.aborted).toBe(false);
+    abort.abort();
+    expect(upstreamSignal?.aborted).toBe(true);
+    await expect(reader.read()).rejects.toThrow();
+  });
+});

@@ -1,9 +1,11 @@
 import { DeviceListSchema, SiteListSchema } from '@sentinela/schemas';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
+import { AlarmStreamProvider } from '@/components/alarm-stream';
 import { NewSite } from '@/components/new-site';
 import { ForbiddenPanel, LoadError, TenantInactiveNotice } from '@/components/notices';
 import { Panel } from '@/components/panel';
+import { SiteCounts } from '@/components/site-counts';
 import { buttonVariants } from '@/components/ui/button';
 import { Link } from '@/i18n/navigation';
 import { getMe, serverFetchRaw, serverGet } from '@/lib/api';
@@ -56,9 +58,8 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
       perSite.set(d.siteId, { devices: cur.devices + 1, alarms: cur.alarms + d.openAlarms });
     }
   }
-  const ts = await getTranslations();
 
-  return (
+  const page = (
     <Panel title={t('title')} titleId="sites-title" aside={<SiteCount n={sites.length} />}>
       {sites.length === 0 ? (
         <p className="px-5 py-6 text-sm text-muted-foreground">{t('empty')}</p>
@@ -77,15 +78,11 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
                   {t('timezone')}: {site.timezone}
                 </p>
                 {perSite.has(site.id) ? (
-                  <p
-                    data-testid={`site-counts-${site.id}`}
-                    className="mt-1 flex gap-3 font-mono text-xs text-muted-foreground"
-                  >
-                    <span>{ts('Devices.count', { count: perSite.get(site.id)!.devices })}</span>
-                    <span className={cn(perSite.get(site.id)!.alarms > 0 && 'text-state-alarm')}>
-                      {ts('Alarms.count', { count: perSite.get(site.id)!.alarms })}
-                    </span>
-                  </p>
+                  <SiteCounts
+                    siteId={site.id}
+                    devices={perSite.get(site.id)!.devices}
+                    alarms={perSite.get(site.id)!.alarms}
+                  />
                 ) : null}
               </div>
               <Link
@@ -102,6 +99,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
       {can.has('site:create') ? <NewSite /> : null}
     </Panel>
   );
+  return can.has('alarm:read') ? <AlarmStreamProvider>{page}</AlarmStreamProvider> : page;
 }
 
 function SiteCount({ n }: { n: number }) {
