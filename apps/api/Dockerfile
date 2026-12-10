@@ -18,6 +18,8 @@ COPY apps/api/tsconfig.json apps/api/tsconfig.build.json apps/api/
 COPY apps/api/src apps/api/src
 COPY apps/api/prisma apps/api/prisma
 COPY apps/api/prisma.config.ts apps/api/
+# The report's embedded fonts (IBM Plex, OFL): read at runtime from assets/fonts, never the network.
+COPY apps/api/assets apps/api/assets
 # `build` runs `prisma generate` first, so the client is compiled into dist/generated.
 RUN pnpm --filter @sentinela/schemas build \
  && pnpm --filter @sentinela/api build \

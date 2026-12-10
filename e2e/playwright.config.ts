@@ -57,6 +57,13 @@ export default defineConfig({
       dependencies: ['accounts'],
     },
     {
+      // Temperature report PDF: makes its own device and frames; download as API and as UI.
+      name: 'report',
+      testMatch: /report\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+      dependencies: ['accounts'],
+    },
+    {
       // Stops a dependency on purpose, so it runs after everything else.
       name: 'degraded',
       testMatch: /degraded\.spec\.ts/,
@@ -69,6 +76,7 @@ export default defineConfig({
         'alerts',
         'dashboard',
         'remote-config',
+        'report',
       ],
     },
   ],

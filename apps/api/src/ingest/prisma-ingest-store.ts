@@ -293,6 +293,22 @@ export class PrismaIngestStore implements IngestStore {
         },
       });
       if (result === 'applied') {
+        if (current) {
+          // The limits history of the temperature report: one row per applied version (a repeated
+          // answer for the same version, e.g. after a resend, keeps the first time).
+          await tx.deviceConfigHistory.createMany({
+            data: [
+              {
+                tenantId,
+                deviceId: device.id,
+                version: BigInt(version),
+                values: row.values ?? {},
+                appliedAt: now,
+              },
+            ],
+            skipDuplicates: true,
+          });
+        }
         await tx.device.updateMany({
           where: { id: device.id, tenantId, configVersion: { lt: BigInt(version) } },
           data: { configVersion: BigInt(version) },

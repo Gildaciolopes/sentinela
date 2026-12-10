@@ -176,6 +176,21 @@ export function limitsFromConfig(
 }
 
 /**
+ * The limits of every probe slot under the same rule as {@link limitsFromConfig}: only a
+ * configuration the device confirmed and still reports. null = fall back to the alarms' thresholds.
+ */
+export function probeLimitsFromConfig(
+  row:
+    Pick<ConfigRow, 'appliedValues' | 'appliedVersion' | 'deviceConfigVersion'> | null | undefined,
+): ConfigLimits[] | null {
+  if (!row || row.appliedVersion === null || row.deviceConfigVersion !== row.appliedVersion) {
+    return null;
+  }
+  const parsed = DeviceConfigBaseSchema.safeParse(row.appliedValues);
+  return parsed.success ? parsed.data.probes.map((p) => ({ highC: p.highC, lowC: p.lowC })) : null;
+}
+
+/**
  * Should the server (re)send the desired configuration now? Only to a device that is online, that
  * has not refused this version, and that does not run it yet (no confirmation, or its HELLO
  * reports another version, e.g. after a reboot). Not more often than the backoff allows.

@@ -120,6 +120,29 @@
     "add": "Adicionar",
     "adding": "Adicionando..."
   },
+  "Report": {
+    "title": "Relatório",
+    "hint": "Registro de temperatura da unidade em PDF, para a vigilância sanitária: mínima, máxima e média diárias por sonda, alarmes, lacunas de comunicação e campo de assinatura.",
+    "period": "Período",
+    "preset": {
+      "7d": "7 dias",
+      "30d": "30 dias",
+      "last-month": "Mês passado",
+      "custom": "Personalizado"
+    },
+    "from": "De",
+    "to": "Até",
+    "download": "Baixar PDF",
+    "errorRequired": "Escolha a data inicial e a final.",
+    "errorOrder": "A data final é anterior à inicial.",
+    "errorTooLong": "O período é de no máximo {max} dias.",
+    "downloading": "Preparando o PDF…",
+    "errorTooLarge": "Há dados demais neste período para um relatório: escolha um período menor.",
+    "errorForbidden": "Você não tem acesso ao relatório desta unidade.",
+    "errorNotFound": "Unidade não encontrada.",
+    "errorRateLimited": "Muitos relatórios pedidos: aguarde um instante e tente de novo.",
+    "errorOther": "Não foi possível gerar o relatório. Tente de novo."
+  },
   "Platform": {
     "title": "Plataforma",
     "tenants": "Contas",

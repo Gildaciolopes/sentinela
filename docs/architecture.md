@@ -277,6 +277,64 @@ worker: stores the answer; applied for the desired version -> appliedVersion + a
 - Every change is audited (`device.config.update`); every route is tenant-scoped (other tenant
   404, site outside an ADMIN's scope 403).
 
+## Temperature report
+
+The cold-chain log an inspector accepts: one PDF per site and period (at most 31 days), generated on
+request by the API, never stored.
+
+```
+GET /api/reports/temperature.pdf?siteId=&from=YYYY-MM-DD&to=YYYY-MM-DD&locale=pt-BR|en
+  (report:read, site in scope) -> 404 other tenant / unknown site, 403 site outside an ADMIN's
+  scope, 422 range reversed, over 31 days, invalid date or over 600 000 readings,
+  429 more than 10 a minute or a second one while one runs for the same user
+  -> readings of the site's devices (raw queries, one per device, after a count) + alarms + limits history
+  -> pure aggregation (src/reports/aggregate.ts) -> pdfkit renderer (src/reports/render.ts)
+  -> application/pdf, Content-Disposition: attachment, Cache-Control: no-store; audit report.temperature
+```
+
+- **Period.** `from` and `to` are calendar dates in the site's time zone, both included. Days are
+  local days (23 or 25 h on a DST change); every time in the PDF is the site's local time.
+- **Per device and probe**: the limits in force and where they come from, then one row per day:
+  minimum, maximum and average, the reading nearest to 08:00 and to 16:00 local time (at most 30
+  min away, else "-"), and the minutes outside the limits.
+- **Limits history.** Every `CONFIG_RESULT applied` for the desired version is also written to
+  `DeviceConfigHistory` (tenant-owned, one row per device and version, same transaction as
+  `DeviceConfig.appliedVersion`). The limits in force at a time are those of the last version
+  applied by then; before the first applied version they are the latest TEMP_HIGH / TEMP_LOW alarm
+  thresholds of the probe opened up to the end of that interval, else "not configured". Minutes
+  outside and the bold figures use the limits in force at each reading's time. A probe whose limits
+  were the same all period shows one line; when they changed, the header lists each stretch ("until
+  20/03 14:05: max 5.0 C; then: max 12.0 C") and a footnote says the figures follow the limits in
+  force at each reading. A new version with the same limits is not a change.
+- **Minutes outside** integrate the held value: a reading holds until the next one, but at most 15
+  min (a reading of 12 C before a 3 h silence counts 15 min; the rest is an unknown stretch listed
+  as a gap), intervals are split at local midnight and at every change of limits, and the result is
+  rounded up per day so a short excursion never shows as a clean day. A footnote says the minutes
+  do not include periods without communication. Without limits the column is "-" (not computed).
+  Readings are timed by the server's receive time.
+- **Silence gaps**: stretches of 15 min or more without telemetry from a device inside the period
+  (from its claim on; a device with no reading at all is silent for the whole period). Readings are
+  fetched from 15 min before the start to 15 min after the end, so a silence that straddles a
+  boundary is measured whole and reported clipped to the period.
+- **Caps.** A count query with the same filters runs first: over 600 000 readings (all devices of
+  the site) is a 422 `VALIDATION` asking for a shorter period, before any row is loaded. Per user
+  one report at a time and at most 10 a minute (429 `RATE_LIMITED`; in-memory, per API process).
+- **Alarms** overlapping the period for every device of the site, with who acknowledged and when
+  (name stored at the time, channel dashboard or e-mail link); then a summary (days within the
+  limits, minutes outside, alarms, gaps), a signature block (responsible person, signature, date)
+  and a footer with the site, the period and "page x of y".
+- **Same tenant rule as every read.** The readings query is raw SQL (`src/reports/reports.sql.ts`,
+  like `devices/series.sql.ts`): it carries an explicit `"tenantId"` condition, the site and the
+  device ids, and a unit test checks the generated text. Sites and devices go through the policy service.
+- **Deterministic output.** The renderer is a pure function of the report data: the generation time
+  is injected (the PDF info dates and the file id derive from it), nothing random, no clock, no
+  network. Fonts are IBM Plex Sans and Mono (SIL OFL, licence next to them) read from
+  `apps/api/assets/fonts`, which the API image ships. Number and date formats are written by hand
+  per locale (not `Intl`), so the bytes do not depend on the ICU build. A reference PDF and its
+  extracted text are committed under `apps/api/test/fixtures/` and compared in the tests;
+  `pnpm --filter @sentinela/api report:golden` regenerates them after an intentional change.
+- **Not an alarm path.** Reports do not use Claude or the network; alarms never depend on them.
+
 ## Alerts
 
 ```mermaid

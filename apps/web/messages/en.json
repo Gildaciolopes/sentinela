@@ -120,6 +120,29 @@
     "add": "Add",
     "adding": "Adding..."
   },
+  "Report": {
+    "title": "Report",
+    "hint": "Temperature log of the site as a PDF, for sanitary inspection: daily minimum, maximum and average per probe, alarms, communication gaps and a signature block.",
+    "period": "Period",
+    "preset": {
+      "7d": "7 days",
+      "30d": "30 days",
+      "last-month": "Last month",
+      "custom": "Custom"
+    },
+    "from": "From",
+    "to": "To",
+    "download": "Download PDF",
+    "errorRequired": "Pick a start and an end date.",
+    "errorOrder": "The end date is before the start date.",
+    "errorTooLong": "The period is at most {max} days.",
+    "downloading": "Preparing the PDF…",
+    "errorTooLarge": "There is too much data in this period for one report: choose a shorter period.",
+    "errorForbidden": "You do not have access to the report of this site.",
+    "errorNotFound": "Site not found.",
+    "errorRateLimited": "Too many reports requested: wait a moment and try again.",
+    "errorOther": "Could not generate the report. Try again."
+  },
   "Platform": {
     "title": "Platform",
     "tenants": "Accounts",

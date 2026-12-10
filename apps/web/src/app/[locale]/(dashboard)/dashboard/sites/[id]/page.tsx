@@ -7,10 +7,12 @@ import { ClaimDeviceForm } from '@/components/claim-device-form';
 import { ForbiddenPanel, LoadError, TenantInactiveNotice } from '@/components/notices';
 import { Panel } from '@/components/panel';
 import { AlarmsPanel } from '@/components/alarms-panel';
+import { ReportPanel } from '@/components/report-panel';
 import { DevicesPanel } from '@/components/site-devices';
 import { Link } from '@/i18n/navigation';
 import { getMe, serverFetchRaw, serverGet } from '@/lib/api';
 import { SiteWithDevicesSchema } from '@/lib/devices';
+import { todayIn } from '@/lib/report';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +47,7 @@ export default async function SitePage({
   const canReadDevices = me.permissions.includes('device:read');
   const canReadAlarms = me.permissions.includes('alarm:read');
   const canClaim = me.permissions.includes('device:claim');
+  const canReadReport = me.permissions.includes('report:read');
 
   // Alarms degrade to an inline error: the rest of the page still renders.
   let alarms: Awaited<ReturnType<typeof loadAlarms>> = [];
@@ -80,6 +83,8 @@ export default async function SitePage({
           {canClaim ? <ClaimDeviceForm siteId={site.id} /> : null}
         </DevicesPanel>
       ) : null}
+
+      {canReadReport ? <ReportPanel siteId={site.id} today={todayIn(site.timezone)} /> : null}
 
       <Panel title={t('employees')} titleId="employees-title">
         {site.employees.length === 0 ? (

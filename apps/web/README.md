@@ -112,6 +112,16 @@ public site will live in this one app (route groups); today it holds the foundat
   `config-low-<probe>`, `config-low-enabled-<probe>`, `config-hyst-<probe>`,
   `config-raise-<probe>`, `config-clear-<probe>`, `config-door`, `config-power`, `config-save`,
   `config-error`, `config-summary` (`<probe>` is the 0-based probe index).
+- **Report panel** (F6, `components/report-panel.tsx`, logic in `src/lib/report.ts`) on the site
+  page for users with `report:read`: presets 7 dias / 30 dias / Mês passado / Personalizado (date
+  inputs, at most 31 days, validated before the download: required, order, too long) and a
+  "Baixar PDF" button. It fetches `/api/reports/temperature.pdf?siteId=&from=&to=&locale=<UI locale>`
+  through the proxy (binary body, `Content-Type` and `Content-Disposition` forwarded untouched,
+  unit-tested), shows a spinner while the API builds it and saves the result from a Blob URL
+  (revoked right after). A 4xx answer is shown in `report-error`: the API message for 422 (period
+  too large) and 429 (try again), localized texts for 403, 404 and anything else. "Today" is the site's date, computed on the
+  server. Test ids: `report-panel`, `report-preset-7d|30d|last-month|custom`, `report-from`,
+  `report-to`, `report-download`, `report-error`.
 - **`/api/*` proxy** (`src/app/api/[...path]/route.ts`, logic in `src/lib/api-proxy.ts`): forwards
   every method to `API_INTERNAL_URL/api/*` with query, body, cookie and content type, sends
   `Origin` as `WEB_URL` (so Better Auth sees the public origin) and returns status, body and all
