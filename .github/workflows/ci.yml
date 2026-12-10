@@ -51,6 +51,22 @@ jobs:
         env:
           CMAKE_GENERATOR: Ninja
 
+  ml-synthetic:
+    name: ML synthetic-fault evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: ml/uv.lock
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: cd ml && uv run ruff check .
+      - run: make ml-synthetic
+        env:
+          CMAKE_GENERATOR: Ninja
+
   e2e:
     name: Stack end-to-end and browser tests
     runs-on: ubuntu-latest

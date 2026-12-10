@@ -197,6 +197,44 @@ sentinela_status sentinela_device_on_readings(sentinela_device* dev, const senti
   return SENTINELA_OK;
 }
 
+sentinela_status sentinela_device_on_samples(sentinela_device* dev, uint8_t channel,
+                                             const int16_t* samples, size_t count,
+                                             uint32_t now_ms) {
+  SENTINELA_REQUIRE_DEVICE(dev);
+  if (samples == nullptr && count > 0) {
+    return SENTINELA_ERR_NULL;
+  }
+  if (channel >= sentinela::kAnomalyChannels) {
+    return SENTINELA_ERR_INVALID;
+  }
+  dev->holder->device.on_samples(channel, samples, count, now_ms);
+  return SENTINELA_OK;
+}
+
+sentinela_status sentinela_device_on_samples_f32(sentinela_device* dev, uint8_t channel,
+                                                 const float* samples, size_t count,
+                                                 uint32_t now_ms) {
+  SENTINELA_REQUIRE_DEVICE(dev);
+  if (samples == nullptr && count > 0) {
+    return SENTINELA_ERR_NULL;
+  }
+  if (channel >= sentinela::kAnomalyChannels) {
+    return SENTINELA_ERR_INVALID;
+  }
+  dev->holder->device.on_samples(channel, samples, count, now_ms);
+  return SENTINELA_OK;
+}
+
+sentinela_status sentinela_device_relearn_anomaly(sentinela_device* dev, uint8_t channel,
+                                                  uint32_t now_ms) {
+  SENTINELA_REQUIRE_DEVICE(dev);
+  if (channel >= sentinela::kAnomalyChannels) {
+    return SENTINELA_ERR_INVALID;
+  }
+  dev->holder->device.relearn_anomaly(channel, now_ms);
+  return SENTINELA_OK;
+}
+
 sentinela_status sentinela_device_poll(sentinela_device* dev, uint32_t now_ms) {
   SENTINELA_REQUIRE_DEVICE(dev);
   dev->holder->device.poll(now_ms);
@@ -229,6 +267,8 @@ sentinela_status sentinela_device_get_stats(const sentinela_device* dev, sentine
   out->unknown_acks = s.unknown_acks;
   out->outbox_overflows = s.outbox_overflows;
   out->outbox_depth = s.outbox_depth;
+  out->outbox_anomaly_evictions = s.outbox_anomaly_evictions;
+  out->outbox_anomaly_drops = s.outbox_anomaly_drops;
   out->rx_frames = s.rx_frames;
   out->rx_ignored = s.rx_ignored;
   out->rx_bad_length = s.rx_bad_length;

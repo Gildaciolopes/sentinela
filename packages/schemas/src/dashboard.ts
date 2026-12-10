@@ -7,7 +7,7 @@ const id = z.string().min(1).max(64);
 const isoDate = z.iso.datetime();
 
 /**
- * Lower rank = more urgent. 0 open critical alarm, 1 open door alarm, 2 open probe/silent alarm,
+ * Lower rank = more urgent. 0 open critical alarm, 1 open door alarm, 2 open probe/silent/anomaly alarm,
  * 3 offline, 4 within 1.0 C of the high or low limit, 5 normal. Ranks 3 and up order devices by the
  * distance to the nearest known limit. Limits are the thresholds of the device's latest
  * TEMP_HIGH / TEMP_LOW alarm for a device never configured (feature 007 provides the configured

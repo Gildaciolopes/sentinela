@@ -32,6 +32,7 @@ export const PAYLOAD_LENGTH = {
   [MSG_HELLO]: 12,
   [MSG_TELEMETRY]: 26,
   [MSG_ALARM_EVENT]: 24,
+  [MSG_ANOMALY_EVENT]: 24,
   [MSG_CONFIG_RESULT]: 8,
   [MSG_ACK]: 8,
   [MSG_CONFIG]: 56,
@@ -260,6 +261,27 @@ export const AlarmEventSchema = z.object({
 });
 export type AlarmEvent = z.infer<typeof AlarmEventSchema>;
 
+export const ANOMALY_CHANNELS = ['sound', 'vibration'] as const;
+export const AnomalyChannelSchema = z.enum(ANOMALY_CHANNELS);
+export type AnomalyChannel = z.infer<typeof AnomalyChannelSchema>;
+
+export const AnomalyEventSchema = z.object({
+  type: z.literal('anomaly_event'),
+  bootId: u32.min(1),
+  eventId: u32,
+  epochS: u32,
+  uptimeS: u32,
+  channel: AnomalyChannelSchema,
+  kind: AlarmKindSchema,
+  /** Anomaly score (wire value / 100). */
+  score: z.number().min(0).max(655.35),
+  /** Threshold in force (wire value / 100). */
+  threshold: z.number().min(0).max(655.35),
+  /** Index of the feature band that deviated most (0-31); null when the device sent 255. */
+  topBand: z.number().int().min(0).max(31).nullable(),
+});
+export type AnomalyEvent = z.infer<typeof AnomalyEventSchema>;
+
 export const AckSchema = z.object({
   type: z.literal('ack'),
   bootId: u32,
@@ -282,6 +304,7 @@ export const DeviceMessageSchema = z.discriminatedUnion('type', [
   HelloSchema,
   TelemetrySchema,
   AlarmEventSchema,
+  AnomalyEventSchema,
   ConfigResultMessageSchema,
 ]);
 export type DeviceMessage = z.infer<typeof DeviceMessageSchema>;
@@ -294,8 +317,7 @@ export type DecodeMessageResult =
 export function decodeMessage(frame: Frame): DecodeMessageResult {
   const { type, payload } = frame;
   const expected = (PAYLOAD_LENGTH as Record<number, number | undefined>)[type];
-  // ANOMALY_EVENT is reserved (no layout yet). A known type with the wrong LEN is bad_length,
-  // as in the C++ codec; a well-formed ACK is server -> device, not a device message.
+  // A known type with the wrong LEN is bad_length, as in the C++ codec; a well-formed ACK is server -> device, not a device message.
   if (expected === undefined) return { ok: false, reason: 'unknown_type' };
   if (payload.length !== expected) return { ok: false, reason: 'bad_length' };
   if (type === MSG_ACK || type === MSG_CONFIG) return { ok: false, reason: 'unknown_type' };
@@ -340,6 +362,22 @@ export function decodeMessage(frame: Frame): DecodeMessageResult {
       batteryMv: v.getUint16(16, true),
       temperaturesC: centi.map((c) => (c === NO_READING ? null : c / 100)),
       temperaturesCenti: centi,
+    };
+  } else if (type === MSG_ANOMALY_EVENT) {
+    const channelByte = v.getUint8(16);
+    const kindByte = v.getUint8(17);
+    const band = v.getUint8(22);
+    candidate = {
+      type: 'anomaly_event',
+      bootId: v.getUint32(0, true),
+      eventId: v.getUint32(4, true),
+      epochS: v.getUint32(8, true),
+      uptimeS: v.getUint32(12, true),
+      channel: ANOMALY_CHANNELS[channelByte] ?? 'invalid',
+      kind: kindByte === KIND_RAISE ? 'raise' : kindByte === KIND_CLEAR ? 'clear' : 'invalid',
+      score: v.getUint16(18, true) / 100,
+      threshold: v.getUint16(20, true) / 100,
+      topBand: band === 0xff ? null : band,
     };
   } else {
     const kindByte = v.getUint8(18);
@@ -599,6 +637,11 @@ export function formatFrame(frame: Frame): string {
         `${head} counter=${m.counter} uptime=${m.uptimeS}s epoch=${m.epochS} probes=${m.probeCount} ` +
         `door=${m.door ?? 'none'} power=${m.power} battery=${m.batteryMv}mV ` +
         `temps=[${m.temperaturesC.map(celsius).join(',')}] alarms=[${m.activeAlarms.join(',')}]`
+      );
+    case 'anomaly_event':
+      return (
+        `${head} boot=${hex8(m.bootId)} id=${m.eventId} ANOMALY ${m.channel} ${m.kind} ` +
+        `score=${m.score.toFixed(2)} threshold=${m.threshold.toFixed(2)} band=${m.topBand ?? '-'}`
       );
     case 'config_result':
       return `${head} version=${m.configVersion} result=${m.result}`;

@@ -180,6 +180,23 @@ std::size_t encode(const AlarmEvent& m, std::uint8_t* out, std::size_t cap) noex
   return kAlarmEventSize;
 }
 
+std::size_t encode(const AnomalyEvent& m, std::uint8_t* out, std::size_t cap) noexcept {
+  if (out == nullptr || cap < kAnomalyEventSize) {
+    return 0;
+  }
+  put32(out, 0, m.boot_id);
+  put32(out, 4, m.event_id);
+  put32(out, 8, m.epoch_s);
+  put32(out, 12, m.uptime_s);
+  put8(out, 16, m.channel);
+  put8(out, 17, m.kind);
+  put16(out, 18, m.score_x100);
+  put16(out, 20, m.threshold_x100);
+  put8(out, 22, m.top_band);
+  put8(out, 23, m.reserved);
+  return kAnomalyEventSize;
+}
+
 std::size_t encode(const Ack& m, std::uint8_t* out, std::size_t cap) noexcept {
   if (out == nullptr || cap < kAckSize) {
     return 0;
@@ -271,6 +288,23 @@ DecodeStatus decode(const std::uint8_t* p, std::size_t len, AlarmEvent& out) noe
   return DecodeStatus::ok;
 }
 
+DecodeStatus decode(const std::uint8_t* p, std::size_t len, AnomalyEvent& out) noexcept {
+  if (p == nullptr || len != kAnomalyEventSize) {
+    return DecodeStatus::bad_length;
+  }
+  out.boot_id = get32(p, 0);
+  out.event_id = get32(p, 4);
+  out.epoch_s = get32(p, 8);
+  out.uptime_s = get32(p, 12);
+  out.channel = get8(p, 16);
+  out.kind = get8(p, 17);
+  out.score_x100 = get16(p, 18);
+  out.threshold_x100 = get16(p, 20);
+  out.top_band = get8(p, 22);
+  out.reserved = get8(p, 23);
+  return DecodeStatus::ok;
+}
+
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, Ack& out) noexcept {
   if (p == nullptr || len != kAckSize) {
     return DecodeStatus::bad_length;
@@ -325,6 +359,9 @@ DecodeStatus check_payload_length(const Frame& frame) noexcept {
       break;
     case kTypeAlarmEvent:
       want = kAlarmEventSize;
+      break;
+    case kTypeAnomalyEvent:
+      want = kAnomalyEventSize;
       break;
     case kTypeAck:
       want = kAckSize;

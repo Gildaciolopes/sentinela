@@ -3,7 +3,7 @@
 COMPOSE := docker compose $(if $(wildcard .env),--env-file .env) -f infra/compose.yaml
 
 .DEFAULT_GOAL := help
-.PHONY: help install up down clean logs ps lint format typecheck test e2e e2e-install sim-build seed core core-host core-linux
+.PHONY: help install up down clean logs ps lint format typecheck test e2e e2e-install sim-build seed core core-host core-linux ml-synthetic ml-eval
 
 help: ## List commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -59,3 +59,10 @@ core-linux: ## C++ core: GCC build + unit tests in Docker
 	docker build -f core/Dockerfile --target test .
 
 core: core-host core-linux ## C++ core: host and Linux (Docker) build + tests
+
+ml-synthetic: core-host ## ML: synthetic-fault evaluation of the detector (no network), exact asserted results
+	cd ml && uv run pytest tests/test_synthetic.py
+
+MACHINE ?= pump
+ml-eval: core-host ## ML: DCASE 2020 evaluation on MACHINE=fan|pump|slider|valve (downloads ~1 GB), writes ml/results/
+	cd ml && uv run python -m sentinela_ml.report --machine $(MACHINE)

@@ -3,6 +3,9 @@ import { buildAlarmMail, buildDigestMail, type AlarmMailInput } from '../src/ale
 import { PrismaMessageLoader } from '../src/alerts/prisma-mail.js';
 import type { DigestPlanner } from '../src/alerts/digest.js';
 import type { NotificationRecord } from '../src/alerts/mail-sender.js';
+import { STORED_ALARM_CODES } from '@sentinela/schemas';
+import { ALARM_LABEL } from '../src/alerts/labels.js';
+import { REPORT_STRINGS } from '../src/reports/strings.js';
 import { checkTenantScope } from '../src/db/tenant-scope.js';
 import { digestWindow, dayRange } from '../src/alerts/schedule.js';
 
@@ -57,6 +60,29 @@ describe('alarm e-mail', () => {
     expect(m.subject).toContain('Porta aberta');
     expect(m.text).toContain('Valor: 5 min');
     expect(m.text).not.toContain('Sonda');
+  });
+
+  it('anomaly alarms name the channel and show the score with its limit', () => {
+    const sound = buildAlarmMail({
+      ...base,
+      code: 'ANOMALY',
+      channel: 0,
+      peakValue: 7.416,
+      threshold: 4,
+    });
+    expect(sound.subject).toBe(
+      '[Sentinela] ALARME: Comportamento anormal do compressor (som) — Padaria Centro / Câmara fria',
+    );
+    expect(sound.text).toContain('Alarme: Comportamento anormal do compressor (som)');
+    expect(sound.text).toContain('Valor: pontuação 7,42 (limite 4,00)');
+    expect(sound.text).not.toContain('Sonda');
+    expect(sound.text).not.toContain('Limite:');
+    expect(sound.text).toContain('Abnormal compressor behaviour (sound)');
+
+    const vib = buildAlarmMail({ ...base, kind: 'CLOSE', code: 'ANOMALY', channel: 1 });
+    expect(vib.subject).toContain('Comportamento anormal do compressor (vibração)');
+    expect(vib.text).toContain('Valor máximo: pontuação 9,34 (limite 8,00)');
+    expect(vib.text).toContain('Abnormal compressor behaviour (vibration)');
   });
 
   it('REMINDER carries the numbered subject and the ack link; CLOSE carries no link', () => {
@@ -236,5 +262,28 @@ describe('digest e-mail', () => {
     expect(m.text).toContain('reconhecido por Ana');
     expect(m.text).toContain('ainda aberto, sem reconhecimento');
     expect(m.text).toContain('https://app.example/dashboard/sites/s1');
+  });
+});
+
+const ptReport = REPORT_STRINGS['pt-BR'];
+const enReport = REPORT_STRINGS.en;
+
+describe('alarm labels', () => {
+  it('every stored code has an e-mail label and a PDF label in both languages', () => {
+    for (const code of STORED_ALARM_CODES) {
+      expect(ALARM_LABEL[code], code).toBeDefined();
+      expect(ptReport.alarmCodes[code], code).toBeTruthy();
+      expect(enReport.alarmCodes[code], code).toBeTruthy();
+    }
+    expect(Object.keys(ptReport.alarmCodes).sort()).toEqual(
+      Object.keys(enReport.alarmCodes).sort(),
+    );
+  });
+
+  it('anomaly channels have a PDF label per channel', () => {
+    expect(ptReport.alarmCodes.ANOMALY_0).toBe('Comportamento anormal do compressor (som)');
+    expect(ptReport.alarmCodes.ANOMALY_1).toBe('Comportamento anormal do compressor (vibração)');
+    expect(enReport.alarmCodes.ANOMALY_0).toBe('Abnormal compressor behaviour (sound)');
+    expect(enReport.alarmCodes.ANOMALY_1).toBe('Abnormal compressor behaviour (vibration)');
   });
 });

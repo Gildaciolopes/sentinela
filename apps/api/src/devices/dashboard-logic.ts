@@ -27,6 +27,7 @@ export function alarmRank(code: AlarmCode): RiskRank {
       return 1;
     case 'PROBE_FAULT':
     case 'DEVICE_SILENT':
+    case 'ANOMALY':
       return 2;
   }
 }
@@ -38,6 +39,7 @@ const SEVERITY: readonly AlarmCode[] = [
   'DOOR_OPEN',
   'PROBE_FAULT',
   'DEVICE_SILENT',
+  'ANOMALY',
 ];
 
 /** Most urgent open alarm code (rank, then fixed severity order), or null. */

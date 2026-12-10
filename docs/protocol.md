@@ -1,6 +1,6 @@
 # Telemetry protocol
 
-> Draft 0.2 (`VER = 0x01`). Every peer is built from this repository, so breaking changes keep
+> Draft 0.3 (`VER = 0x01`). Every peer is built from this repository, so breaking changes keep
 > `VER` while the protocol is a draft and are recorded below. Once a device ships, every
 > incompatible change bumps `VER`.
 
@@ -37,7 +37,7 @@ SOF 0xA5 | VER u8 | TYPE u8 | SEQ u8 | LEN u16 | payload[LEN] | CRC u16
 | `0x01` | `HELLO` | device → server | 12 | on every (re)connect |
 | `0x02` | `TELEMETRY` | device → server | 26 | periodic, best effort |
 | `0x03` | `ALARM_EVENT` | device → server | 24 | reliable: outbox until `ACK` |
-| `0x04` | `ANOMALY_EVENT` | device → server | — | reserved for the anomaly detector |
+| `0x04` | `ANOMALY_EVENT` | device → server | 24 | reliable: same outbox and `ACK` as `ALARM_EVENT` |
 | `0x05` | `CONFIG_RESULT` | device → server | 8 | one per received `CONFIG` |
 | `0x80` | `ACK` | server → device | 8 | one per received `ALARM_EVENT` |
 | `0x81` | `CONFIG` | server → device | 56 | until a `CONFIG_RESULT` for its version arrives |
@@ -93,6 +93,29 @@ Alarm codes:
 | 5 | `POWER_LOSS` | 0 | on battery for the loss delay |
 
 Behaviour of each alarm is in [state-machines.md](state-machines.md).
+
+### `ANOMALY_EVENT` (24 bytes)
+
+Raised by the on-device anomaly detector when a machine's sound or vibration drifts from the
+baseline it learned, and cleared when it returns. It shares the `event_id` sequence, the outbox,
+the retry schedule and the `ACK` with `ALARM_EVENT`. Raw audio never leaves the device; only
+these scores do.
+
+| Offset | Field | Type | Notes |
+|---|---|---|---|
+| 0 | `boot_id` | u32 | |
+| 4 | `event_id` | u32 | same sequence as `ALARM_EVENT` |
+| 8 | `epoch_s` | u32 | 0 = not synced |
+| 12 | `uptime_s` | u32 | |
+| 16 | `channel` | u8 | 0 sound (microphone), 1 vibration (accelerometer) |
+| 17 | `kind` | u8 | 1 raise, 2 clear |
+| 18 | `score_x100` | u16 | anomaly score × 100 when the transition happened (saturates at 65535) |
+| 20 | `threshold_x100` | u16 | threshold in force × 100 |
+| 22 | `top_band` | u8 | index of the feature band that deviated most (0–31), 255 = none |
+| 23 | `reserved` | u8 | 0 |
+
+The detector itself (features, baseline, score, hysteresis) is described in
+[anomaly-detector.md](anomaly-detector.md).
 
 ### `CONFIG` (56 bytes)
 
@@ -155,8 +178,11 @@ Alarm events are at-least-once, deduplicated by the server:
 3. On (re)connect the device sends `HELLO` and then every queued event immediately, in order.
 4. `ACK(boot_id, event_id)` removes that event. An `ACK` for an unknown event is ignored and
    counted.
-5. If the outbox is full, the oldest event is dropped and `outbox_overflows` is incremented. The
-   device keeps the current alarm state in `TELEMETRY.active_alarms`, so the server still sees an
+5. If the outbox is full, an event is lost and `outbox_overflows` is incremented. Alarm events
+   are never displaced by `ANOMALY_EVENT`s: the oldest queued `ANOMALY_EVENT` is evicted first
+   (`outbox_anomaly_evictions`); with none queued, a new alarm event evicts the oldest alarm
+   event; and a new `ANOMALY_EVENT` that finds the outbox full of alarm events is itself dropped
+   (`outbox_anomaly_drops`). The device keeps the current alarm state in `TELEMETRY.active_alarms`, so the server still sees an
    alarm that is raised even if its event was lost.
 6. The server stores an event once per `(device, boot_id, event_id)` and acknowledges duplicates
    again without re-applying them.
@@ -215,5 +241,6 @@ for tests. The broker setup is described in [infra/README.md](../infra/README.md
 
 ## Change log
 
+- Draft 0.3: `ANOMALY_EVENT` (0x04) layout.
 - Draft 0.2: `CONFIG` (0x81) and `CONFIG_RESULT` (0x05) for remote alarm configuration.
 - Draft 0.1: first version.

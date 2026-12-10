@@ -235,7 +235,7 @@ full the newest are dropped and counted (`dropped_overflow`): a device resends a
 was never acknowledged, and telemetry is best effort. The broker also caps a message at 1024 bytes.
 Frames are decoded with the shared TypeScript codec and handled one at a time:
 
-- Every CRC-valid 24-byte `ALARM_EVENT` is acknowledged, including events of unknown or unclaimed
+- Every CRC-valid 24-byte `ALARM_EVENT` or `ANOMALY_EVENT` is acknowledged, including events of unknown or unclaimed
   devices, duplicates, and events with a code this version does not know (stored raw for
   inspection) (protocol rule 7), so a device outbox always drains. For a claimed device the ACK is
   sent after the event is stored: if the database is down nothing is acknowledged and the device
@@ -246,6 +246,11 @@ Frames are decoded with the shared TypeScript codec and handled one at a time:
 - `HELLO` stores the firmware version and boot id; `TELEMETRY` stores a `Reading` (unique per
   device, boot and counter, so duplicates are ignored); the `status` topic sets the online flag.
   Any valid message updates `lastSeenAt` and closes an open `DEVICE_SILENT` alarm.
+- `ANOMALY_EVENT` follows the same path as `ALARM_EVENT` (same ACK rule, dedupe and ordering): it is
+  stored as an `AlarmEvent` with code `ANOMALY`, channel 0 (sound) or 1 (vibration), `value` = the
+  score and `threshold` = the limit in force, and opens or closes an `ANOMALY` alarm per
+  `(device, channel)`. One that does not decode (unknown channel or kind) is acknowledged and kept
+  raw, like an unreadable alarm event.
 - Alarm events are stored once per `(device, boot, event id)`. A raise opens an `Alarm` unless one
   is already open for `(device, code, channel)` (a partial unique index guarantees one open alarm);
   a clear closes it. Events apply in event id order within a boot: a clear older than the raise
@@ -502,8 +507,12 @@ is Brazilian Portuguese first, with English, through an i18n layer.
 ## Data flow for one anomaly
 
 1. The device's detector scores each analysis window against the machine's baseline; a sustained
-   high score becomes an `anomaly` event with its features.
-2. The event is published over MQTT, stored, and queued.
-3. The alert worker notifies (dashboard immediately; e-mail with deduplication).
+   high score becomes an `ANOMALY_EVENT` (channel, score, threshold, top band; no raw audio) in the
+   same outbox as alarm events, and is resent until the server acknowledges it.
+2. The event is published over MQTT. The ingest worker acknowledges it, stores an `AlarmEvent` with
+   code `ANOMALY` and opens an `ANOMALY` alarm for that device and channel (risk rank 2); the
+   matching clear closes it.
+3. The alert worker notifies (dashboard immediately; e-mail "Comportamento anormal do compressor
+   (som)" or "(vibração)" with the score and its limit, with deduplication).
 4. The AI worker builds a bounded context and asks Claude for a structured diagnosis (likely cause,
    urgency, recommended action, confidence), stores it, and attaches it to the alarm.

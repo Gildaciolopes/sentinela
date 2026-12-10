@@ -410,7 +410,10 @@ class Writer {
       { label: s.colAck, w: 129 },
     ];
     const rows = r.alarms.map((a): CellInput[] => {
-      const name = s.alarmCodes[a.code] ?? a.code;
+      const name =
+        (a.code === 'ANOMALY' ? s.alarmCodes[`ANOMALY_${a.channel ?? 0}`] : undefined) ??
+        s.alarmCodes[a.code] ??
+        a.code;
       return [
         fmtDateTime(r.locale, s, a.openedAtMs, r.timeZone),
         a.closedAtMs === null

@@ -107,6 +107,8 @@ export interface ReportAlarm {
   code: string;
   /** 1-based probe for temperature and probe-fault alarms, else null. */
   probe: number | null;
+  /** ANOMALY only: 0 sound, 1 vibration. */
+  channel?: number;
   openedAtMs: number;
   closedAtMs: number | null;
   peakC: number | null;
@@ -198,6 +200,7 @@ export function buildTemperatureReport(input: BuildInput): TemperatureReport {
       deviceName: a.deviceName,
       code: a.code,
       probe: PROBE_CODES.has(a.code) ? a.channel + 1 : null,
+      ...(a.code === 'ANOMALY' ? { channel: a.channel } : {}),
       openedAtMs: a.openedAt.getTime(),
       closedAtMs: a.closedAt?.getTime() ?? null,
       peakC: a.peakValue,

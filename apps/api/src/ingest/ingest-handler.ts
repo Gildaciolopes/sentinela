@@ -2,6 +2,7 @@ import {
   ALARM_NAMES,
   PAYLOAD_LENGTH,
   MSG_ALARM_EVENT,
+  MSG_ANOMALY_EVENT,
   MSG_CONFIG_RESULT,
   MSG_HELLO,
   MSG_TELEMETRY,
@@ -9,6 +10,7 @@ import {
   decodeMessage,
   encodeAck,
   type AlarmEvent,
+  type AnomalyEvent,
   type Hello,
   type Telemetry,
 } from '@sentinela/schemas';
@@ -88,6 +90,37 @@ export function rawAlarmEvent(payload: Uint8Array): AlarmEventData {
   };
 }
 
+/** Same rule as rawAlarmEvent for a CRC-valid 24-byte ANOMALY_EVENT that did not decode. */
+export function rawAnomalyEvent(payload: Uint8Array): AlarmEventData {
+  const v = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  const epoch = v.getUint32(8, true);
+  return {
+    bootId: BigInt(v.getUint32(0, true)),
+    eventId: BigInt(v.getUint32(4, true)),
+    code: 'UNKNOWN',
+    channel: v.getUint8(16),
+    kind: 'UNKNOWN',
+    value: null,
+    threshold: null,
+    deviceTime: epoch > 0 ? new Date(epoch * 1000) : null,
+    raw: payload.slice(),
+  };
+}
+
+/** Anomaly events are stored as ANOMALY alarm events: channel 0 sound, 1 vibration, value = score. */
+function anomalyEventData(m: AnomalyEvent): AlarmEventData {
+  return {
+    bootId: BigInt(m.bootId),
+    eventId: BigInt(m.eventId),
+    code: 'ANOMALY',
+    channel: m.channel === 'sound' ? 0 : 1,
+    kind: m.kind === 'raise' ? 'RAISE' : 'CLEAR',
+    value: m.score,
+    threshold: m.threshold,
+    deviceTime: m.epochS > 0 ? new Date(m.epochS * 1000) : null,
+  };
+}
+
 function alarmEventData(m: AlarmEvent): AlarmEventData {
   return {
     bootId: BigInt(m.bootId),
@@ -120,7 +153,7 @@ const fwVersion = (m: Hello): string => `${m.fwMajor}.${m.fwMinor}.${m.fwPatch}`
  * Handles frames from `sentinela/v1/d/<id>/up` and presence from `.../status`. Messages must be
  * fed one at a time (the MQTT layer serializes them) so events of one device apply in arrival
  * order. Rules that matter:
- * - an alarm event is acknowledged whether the device is unknown, the event is a duplicate or the
+ * - an alarm or anomaly event is acknowledged whether the device is unknown, the event is a duplicate or the
  *   code is unreadable (protocol rule 7), so the device outbox always drains;
  * - for a claimed device the ACK follows a successful write: if the database is down nothing is
  *   acknowledged and the device resends, so no alarm event is lost to an outage;
@@ -159,6 +192,13 @@ export class IngestHandler {
       frame.payload.length === PAYLOAD_LENGTH[MSG_ALARM_EVENT]
     ) {
       await this.handleAlarmEvent(deviceId, frame.payload, now);
+      return;
+    }
+    if (
+      frame.type === MSG_ANOMALY_EVENT &&
+      frame.payload.length === PAYLOAD_LENGTH[MSG_ANOMALY_EVENT]
+    ) {
+      await this.handleAlarmEvent(deviceId, frame.payload, now, MSG_ANOMALY_EVENT);
       return;
     }
     if (
@@ -244,14 +284,24 @@ export class IngestHandler {
     await this.store.setOnline(device, text === 'online');
   }
 
-  private async handleAlarmEvent(deviceId: string, payload: Uint8Array, now: Date): Promise<void> {
+  /** ALARM_EVENT and ANOMALY_EVENT share the outbox, the ACK rule and the ordering rules. */
+  private async handleAlarmEvent(
+    deviceId: string,
+    payload: Uint8Array,
+    now: Date,
+    type: typeof MSG_ALARM_EVENT | typeof MSG_ANOMALY_EVENT = MSG_ALARM_EVENT,
+  ): Promise<void> {
     const bootId = u32At(payload, 0);
     const eventId = u32At(payload, 4);
-    const decoded = decodeMessage({ version: 1, type: MSG_ALARM_EVENT, seq: 0, payload });
-    const event: AlarmEventData =
-      decoded.ok && decoded.message.type === 'alarm_event'
-        ? alarmEventData(decoded.message)
-        : rawAlarmEvent(payload);
+    const decoded = decodeMessage({ version: 1, type, seq: 0, payload });
+    let event: AlarmEventData;
+    if (decoded.ok && decoded.message.type === 'alarm_event') {
+      event = alarmEventData(decoded.message);
+    } else if (decoded.ok && decoded.message.type === 'anomaly_event') {
+      event = anomalyEventData(decoded.message);
+    } else {
+      event = type === MSG_ANOMALY_EVENT ? rawAnomalyEvent(payload) : rawAlarmEvent(payload);
+    }
 
     const device = await this.store.findDevice(deviceId);
     if (!device) {

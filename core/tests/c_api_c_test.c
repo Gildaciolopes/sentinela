@@ -99,6 +99,16 @@ int main(void) {
   CHECK(sentinela_device_config_version(NULL) == 0U);
   CHECK(st.configs_applied == 0U && st.configs_rejected == 0U && st.configs_stale == 0U);
 
+  /* Anomaly samples (the detector needs minutes of signal before it can raise anything) */
+  {
+    static const int16_t quiet[256] = {0};
+    static const float quiet_f[256] = {0.0F};
+    CHECK(sentinela_device_on_samples(dev, 1, quiet, 256, 1200) == SENTINELA_OK);
+    CHECK(sentinela_device_on_samples_f32(dev, 0, quiet_f, 256, 1200) == SENTINELA_OK);
+    CHECK(sentinela_device_on_samples(dev, 2, quiet, 256, 1200) == SENTINELA_ERR_INVALID);
+    CHECK(sentinela_device_on_samples(NULL, 1, quiet, 256, 1200) == SENTINELA_ERR_NULL);
+  }
+
   /* NULL safety */
   CHECK(sentinela_device_poll(NULL, 0) == SENTINELA_ERR_NULL);
   CHECK(sentinela_device_on_readings(dev, NULL, 0) == SENTINELA_ERR_NULL);

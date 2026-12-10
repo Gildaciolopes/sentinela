@@ -6,9 +6,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
+#include <vector>
 
 #include "scenario.hpp"
 #include "sentinela/device.hpp"
+#include "synth_signal.hpp"
 
 namespace sentinela::sim {
 
@@ -32,7 +35,9 @@ class Runner {
     now_ms_ = t_ms;
     device_.on_bytes(data, len, t_ms);
   }
-  /// Runs every sample tick up to and including `t_ms`, then polls the device at `t_ms`.
+  /// Runs every sample tick up to and including `t_ms`, then polls the device at `t_ms`. Signal
+  /// samples (sound 16 kHz, vibration 1.6 kHz) are generated up to each tick and fed to the
+  /// anomaly detectors in chunks of up to 1024 samples; only channels with a `signal` step.
   /// `t_ms` must not go backwards.
   void advance_to(std::uint32_t t_ms);
 
@@ -46,6 +51,15 @@ class Runner {
     bool write(const std::uint8_t* frame, std::size_t len) noexcept override;
   };
 
+  /// Synthetic samples of one channel, generated on the simulated clock.
+  struct SignalFeed {
+    std::optional<synth::Machine> machine;
+    std::vector<SignalStep> steps;  // this channel's steps, ordered by start (file order on ties)
+    std::uint64_t done = 0;         // samples generated so far
+  };
+  void feed_signals(std::uint32_t t_ms);
+  void feed_channel(std::uint8_t channel, std::uint32_t t_ms);
+
   Scenario scenario_;
   std::uint32_t epoch_start_s_;
   Sink sink_;
@@ -53,6 +67,7 @@ class Runner {
   Device device_;
   std::uint32_t now_ms_ = 0;
   std::uint32_t next_sample_ms_ = 0;
+  SignalFeed feeds_[2];
 };
 
 }  // namespace sentinela::sim

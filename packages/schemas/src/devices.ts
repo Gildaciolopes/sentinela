@@ -13,6 +13,7 @@ export const STORED_ALARM_CODES = [
   'DOOR_OPEN',
   'POWER_LOSS',
   'DEVICE_SILENT',
+  'ANOMALY',
 ] as const;
 export const AlarmCodeSchema = z.enum(STORED_ALARM_CODES);
 export type AlarmCode = z.infer<typeof AlarmCodeSchema>;

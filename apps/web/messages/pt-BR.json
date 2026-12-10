@@ -215,7 +215,12 @@
       "PROBE_FAULT": "Falha na sonda",
       "DOOR_OPEN": "Porta aberta",
       "POWER_LOSS": "Queda de energia",
-      "DEVICE_SILENT": "Dispositivo sem sinal"
+      "DEVICE_SILENT": "Dispositivo sem sinal",
+      "ANOMALY": "Comportamento anormal do compressor"
+    },
+    "anomalyChannel": {
+      "0": "som",
+      "1": "vibração"
     },
     "count": "{count, plural, =0 {sem alarmes} one {# alarme aberto} other {# alarmes abertos}}",
     "ack": "Confirmar",

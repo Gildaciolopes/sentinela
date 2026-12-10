@@ -55,7 +55,7 @@ describe('crc', () => {
 
 describe('vectors', () => {
   it('has every expected vector', () => {
-    expect(vectors.size).toBe(22);
+    expect(vectors.size).toBe(25);
   });
 
   it('hello', () => {
@@ -184,6 +184,53 @@ describe('vectors', () => {
     expect(msg(name)).toEqual(alarm(expected));
   });
 
+  it.each([
+    [
+      'anomaly_sound_raise',
+      {
+        eventId: 7,
+        epochS: 1765370000,
+        uptimeS: 5400,
+        channel: 'sound',
+        kind: 'raise',
+        score: 7.42,
+        threshold: 4,
+        topBand: 11,
+      },
+    ],
+    [
+      'anomaly_vibration_clear',
+      {
+        eventId: 8,
+        epochS: 0,
+        uptimeS: 9000,
+        channel: 'vibration',
+        kind: 'clear',
+        score: 1.8,
+        threshold: 4,
+        topBand: null,
+      },
+    ],
+  ])('%s', (name, expected) => {
+    expect(msg(name)).toEqual({ type: 'anomaly_event', bootId: BOOT, ...expected });
+  });
+
+  it('rejects an anomaly event with a channel or kind outside the protocol', () => {
+    const frame = frameOf('anomaly_sound_raise');
+    for (const [offset, value] of [
+      [16, 2],
+      [17, 0],
+      [17, 3],
+    ] as const) {
+      const payload = frame.payload.slice();
+      payload[offset] = value;
+      expect(decodeMessage({ ...frame, payload })).toEqual({ ok: false, reason: 'invalid' });
+    }
+    const band = frame.payload.slice();
+    band[22] = 32;
+    expect(decodeMessage({ ...frame, payload: band })).toEqual({ ok: false, reason: 'invalid' });
+  });
+
   it('delivers unknown types with a valid CRC but does not decode them', () => {
     for (const name of ['unknown_type_valid_crc', 'empty_payload_unknown_type']) {
       expect(decodeMessage(frameOf(name))).toEqual({ ok: false, reason: 'unknown_type' });
@@ -195,6 +242,7 @@ describe('vectors', () => {
       reject_bad_crc: { frame: 'bad_crc' },
       reject_bad_version: { frame: 'bad_version' },
       // ACK is server -> device, so a device-message decoder never accepts it at any length.
+      reject_bad_length_anomaly: { message: 'bad_length' },
       reject_bad_length_ack: { message: 'bad_length' },
       reject_bad_length_config: { message: 'bad_length' },
       reject_bad_length_telemetry: { message: 'bad_length' },
@@ -293,6 +341,18 @@ describe('formatFrame', () => {
     );
     expect(formatFrame(frameOf('alarm_door_open_raise'))).toBe(
       'ALARM_EVENT seq=7 boot=1A2B3C4D id=5 DOOR_OPEN ch=0 raise value=5min threshold=5min',
+    );
+  });
+
+  it('formats an anomaly event', () => {
+    expect(formatFrame(frameOf('anomaly_sound_raise'))).toBe(
+      'ANOMALY_EVENT seq=30 boot=1A2B3C4D id=7 ANOMALY sound raise score=7.42 threshold=4.00 band=11',
+    );
+    expect(formatFrame(frameOf('anomaly_vibration_clear'))).toBe(
+      'ANOMALY_EVENT seq=31 boot=1A2B3C4D id=8 ANOMALY vibration clear score=1.80 threshold=4.00 band=-',
+    );
+    expect(formatFrame(frameOf('reject_bad_length_anomaly'))).toBe(
+      'ANOMALY_EVENT seq=32 bad_length',
     );
   });
 

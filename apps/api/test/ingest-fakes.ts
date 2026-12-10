@@ -1,5 +1,6 @@
 import {
   MSG_ALARM_EVENT,
+  MSG_ANOMALY_EVENT,
   MSG_CONFIG_RESULT,
   MSG_HELLO,
   MSG_TELEMETRY,
@@ -46,6 +47,31 @@ export function alarmFrame(o: {
   v.setInt16(20, o.value ?? 0, true);
   v.setInt16(22, o.threshold ?? 0, true);
   return encodeFrame(MSG_ALARM_EVENT, 7, payload);
+}
+
+export function anomalyFrame(o: {
+  bootId?: number;
+  eventId: number;
+  channel?: number;
+  kind?: number;
+  scoreX100?: number;
+  thresholdX100?: number;
+  topBand?: number;
+  epochS?: number;
+  length?: number;
+}): Uint8Array {
+  const payload = new Uint8Array(o.length ?? 24);
+  const v = new DataView(payload.buffer);
+  v.setUint32(0, o.bootId ?? 0xdeadbeef, true);
+  v.setUint32(4, o.eventId, true);
+  v.setUint32(8, o.epochS ?? 0, true);
+  v.setUint32(12, 100, true);
+  v.setUint8(16, o.channel ?? 0);
+  v.setUint8(17, o.kind ?? 1);
+  v.setUint16(18, o.scoreX100 ?? 742, true);
+  v.setUint16(20, o.thresholdX100 ?? 400, true);
+  v.setUint8(22, o.topBand ?? 11);
+  return encodeFrame(MSG_ANOMALY_EVENT, 8, payload);
 }
 
 export function helloFrame(bootId = 0x11223344, configVersion = 0): Uint8Array {

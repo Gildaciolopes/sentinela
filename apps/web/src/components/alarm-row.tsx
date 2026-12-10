@@ -6,7 +6,12 @@ import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { clientFetch } from '@/lib/client-api';
-import { formatAlarmValue, formatDateTime, isTemperatureCode } from '@/lib/devices';
+import {
+  anomalyChannelKey,
+  formatAlarmValue,
+  formatDateTime,
+  isTemperatureCode,
+} from '@/lib/devices';
 import { cn } from '@/lib/utils';
 
 /** One alarm of a list: what, where, when, value, acknowledgement (or the control to give it). */
@@ -43,6 +48,12 @@ export function AlarmRow({
           {t(`code.${a.code}`)}
           {isTemperatureCode(a.code) ? (
             <span className="font-normal"> · {t('probe', { n: a.channel + 1 })}</span>
+          ) : null}
+          {a.code === 'ANOMALY' ? (
+            <span className="font-normal">
+              {' '}
+              · {t(`anomalyChannel.${anomalyChannelKey(a.channel)}`)}
+            </span>
           ) : null}
         </p>
         <p className="truncate text-sm">

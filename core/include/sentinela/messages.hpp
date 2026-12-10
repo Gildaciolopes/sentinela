@@ -18,6 +18,7 @@ inline constexpr std::size_t kMaxProbes = 4;
 inline constexpr std::size_t kHelloSize = 12;
 inline constexpr std::size_t kTelemetrySize = 26;
 inline constexpr std::size_t kAlarmEventSize = 24;
+inline constexpr std::size_t kAnomalyEventSize = 24;
 inline constexpr std::size_t kAckSize = 8;
 inline constexpr std::size_t kConfigProbeSize = 11;
 inline constexpr std::size_t kConfigSize = 56;
@@ -71,6 +72,22 @@ struct AlarmEvent {
   std::int16_t value = 0;
   std::int16_t threshold = 0;
 };
+
+/// ANOMALY_EVENT (device -> server): the anomaly detector of one channel raised or cleared.
+/// Shares the event_id sequence, the outbox and the ACK with AlarmEvent.
+struct AnomalyEvent {
+  std::uint32_t boot_id = 0;
+  std::uint32_t event_id = 0;
+  std::uint32_t epoch_s = 0;
+  std::uint32_t uptime_s = 0;
+  std::uint8_t channel = 0;  // 0 sound, 1 vibration
+  std::uint8_t kind = 0;     // AlarmKind
+  std::uint16_t score_x100 = 0;
+  std::uint16_t threshold_x100 = 0;
+  std::uint8_t top_band = 255;  // 0..31, 255 = none
+  std::uint8_t reserved = 0;
+};
+inline constexpr std::uint8_t kNoBand = 255;
 
 struct Ack {
   std::uint32_t boot_id = 0;
@@ -133,6 +150,7 @@ ConfigError validate(const ConfigMessage& m, std::size_t probe_count = kMaxProbe
 std::size_t encode(const Hello& m, std::uint8_t* out, std::size_t cap) noexcept;
 std::size_t encode(const Telemetry& m, std::uint8_t* out, std::size_t cap) noexcept;
 std::size_t encode(const AlarmEvent& m, std::uint8_t* out, std::size_t cap) noexcept;
+std::size_t encode(const AnomalyEvent& m, std::uint8_t* out, std::size_t cap) noexcept;
 std::size_t encode(const Ack& m, std::uint8_t* out, std::size_t cap) noexcept;
 std::size_t encode(const ConfigMessage& m, std::uint8_t* out, std::size_t cap) noexcept;
 std::size_t encode(const ConfigResult& m, std::uint8_t* out, std::size_t cap) noexcept;
@@ -141,6 +159,7 @@ std::size_t encode(const ConfigResult& m, std::uint8_t* out, std::size_t cap) no
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, Hello& out) noexcept;
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, Telemetry& out) noexcept;
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, AlarmEvent& out) noexcept;
+DecodeStatus decode(const std::uint8_t* p, std::size_t len, AnomalyEvent& out) noexcept;
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, Ack& out) noexcept;
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, ConfigMessage& out) noexcept;
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, ConfigResult& out) noexcept;

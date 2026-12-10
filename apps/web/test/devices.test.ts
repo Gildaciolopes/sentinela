@@ -39,6 +39,8 @@ describe('value formatting', () => {
     expect(formatAlarmValue('POWER_LOSS', null, 'en')).toBeNull();
     expect(formatAlarmValue('DEVICE_SILENT', 3, 'en')).toBeNull();
     expect(formatAlarmValue('TEMP_HIGH', null, 'en')).toBeNull();
+    expect(formatAlarmValue('ANOMALY', 7.42, 'en')).toBe('7.42');
+    expect(formatAlarmValue('ANOMALY', 4, 'pt-BR')).toBe('4,00');
   });
 });
 

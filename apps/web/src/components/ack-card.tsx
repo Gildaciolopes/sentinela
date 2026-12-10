@@ -6,7 +6,12 @@ import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { clientFetch } from '@/lib/client-api';
-import { formatAlarmValue, formatDateTime, isTemperatureCode } from '@/lib/devices';
+import {
+  anomalyChannelKey,
+  formatAlarmValue,
+  formatDateTime,
+  isTemperatureCode,
+} from '@/lib/devices';
 
 /** Public acknowledgement card: shows the alarm, and acknowledges only on an explicit click. */
 export function AckCard({ token, initial }: { token: string; initial: AckLinkView }) {
@@ -46,6 +51,9 @@ export function AckCard({ token, initial }: { token: string; initial: AckLinkVie
         <dd data-testid="ack-alarm" className="text-state-alarm">
           {ta(`code.${view.code}`)}
           {isTemperatureCode(view.code) ? ` · ${t('probe', { n: view.channel + 1 })}` : ''}
+          {view.code === 'ANOMALY'
+            ? ` · ${ta(`anomalyChannel.${anomalyChannelKey(view.channel)}`)}`
+            : ''}
         </dd>
         {value ? (
           <>

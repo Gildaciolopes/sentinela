@@ -181,6 +181,38 @@ void format_alarm(Writer& w, const Frame& f) noexcept {
   }
 }
 
+/// Hundredths as "7.42".
+void hundredths(Writer& w, std::uint16_t v) noexcept {
+  w.u(v / 100U);
+  w.str(".");
+  w.u((v % 100U) / 10U);
+  w.u(v % 10U);
+}
+
+void format_anomaly(Writer& w, const Frame& f) noexcept {
+  AnomalyEvent m;
+  head(w, "ANOMALY_EVENT", f);
+  decode(f.payload, f.len, m);
+  w.str(" boot=");
+  w.hex(m.boot_id, 8);
+  w.str(" id=");
+  w.u(m.event_id);
+  w.str(m.channel == 0 ? " sound" : (m.channel == 1 ? " vibration" : " ch?"));
+  w.str(m.kind == static_cast<std::uint8_t>(AlarmKind::raise)
+            ? " raise"
+            : (m.kind == static_cast<std::uint8_t>(AlarmKind::clear) ? " clear" : " ?"));
+  w.str(" score=");
+  hundredths(w, m.score_x100);
+  w.str(" threshold=");
+  hundredths(w, m.threshold_x100);
+  w.str(" band=");
+  if (m.top_band == kNoBand) {
+    w.str("--");
+  } else {
+    w.u(m.top_band);
+  }
+}
+
 void format_ack(Writer& w, const Frame& f) noexcept {
   Ack m;
   head(w, "ACK", f);
@@ -275,6 +307,9 @@ std::size_t format_frame(const std::uint8_t* frame, std::size_t len, char* out,
     case kTypeAlarmEvent:
       name = "ALARM_EVENT";
       break;
+    case kTypeAnomalyEvent:
+      name = "ANOMALY_EVENT";
+      break;
     case kTypeAck:
       name = "ACK";
       break;
@@ -304,6 +339,8 @@ std::size_t format_frame(const std::uint8_t* frame, std::size_t len, char* out,
     format_telemetry(w, f);
   } else if (f.type == kTypeAlarmEvent) {
     format_alarm(w, f);
+  } else if (f.type == kTypeAnomalyEvent) {
+    format_anomaly(w, f);
   } else if (f.type == kTypeConfig) {
     format_config(w, f);
   } else if (f.type == kTypeConfigResult) {
