@@ -29,6 +29,17 @@ public site will live in this one app (route groups); today it holds the foundat
   loads `/api/me` on the server and redirects to `/login` on 401. Actions are shown from the
   `permissions` returned by `/api/me`; the API stays the authority. A suspended tenant sees a
   notice instead of data; 403 on a site renders a forbidden panel, 404 the not-found page.
+- **Devices and alarms on the site page** (F3b): a "Dispositivos" panel (name, device id, online
+  dot with "seen N min ago" via `Intl.RelativeTimeFormat`, probe 1 temperature, door/power, open
+  alarm badge) fed by `devices` in `GET /api/sites/:id` (missing list reads as empty), an "Alarmes
+  abertos" panel from `GET /api/alarms?state=open&siteId=` (code label per `AlarmCode`, probe
+  channel, opened-at in the site's time zone, value and limit in °C or minutes), and a claim form
+  (`device:claim`, `POST /api/devices/claim`; one generic message for 404 so nothing leaks). The
+  page re-fetches its server data every 15 s while the tab is visible (`AutoRefresh`, no animation).
+  Dashboard site cards show device and open-alarm counts from one `GET /api/devices`; if it fails
+  the cards render without them. Test ids: `device-list`, `device-row-<id>`, `device-temp-<id>`,
+  `device-open-alarms-<id>`, `alarm-list`, `alarm-row-<id>`, `claim-form`, `claim-device-id`,
+  `claim-code`, `claim-name`, `claim-submit`, `claim-error`.
 - **`/api/*` proxy** (`src/app/api/[...path]/route.ts`, logic in `src/lib/api-proxy.ts`): forwards
   every method to `API_INTERNAL_URL/api/*` with query, body, cookie and content type, sends
   `Origin` as `WEB_URL` (so Better Auth sees the public origin) and returns status, body and all

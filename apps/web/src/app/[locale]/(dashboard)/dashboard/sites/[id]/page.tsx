@@ -1,13 +1,26 @@
-import { SiteDetailSchema } from '@sentinela/schemas';
+import { AlarmListSchema } from '@sentinela/schemas';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
 import { AddEmployeeForm } from '@/components/add-employee-form';
+import { AutoRefresh } from '@/components/auto-refresh';
+import { ClaimDeviceForm } from '@/components/claim-device-form';
 import { ForbiddenPanel, LoadError, TenantInactiveNotice } from '@/components/notices';
 import { Panel } from '@/components/panel';
+import { AlarmsPanel, DevicesPanel } from '@/components/site-devices';
 import { Link } from '@/i18n/navigation';
-import { getMe, serverGet } from '@/lib/api';
+import { getMe, serverFetchRaw, serverGet } from '@/lib/api';
+import { SiteWithDevicesSchema } from '@/lib/devices';
 
 export const dynamic = 'force-dynamic';
+
+async function loadAlarms(siteId: string) {
+  const { status, body } = await serverFetchRaw(
+    `/alarms?state=open&siteId=${encodeURIComponent(siteId)}`,
+  );
+  if (status !== 200) return null;
+  const parsed = AlarmListSchema.safeParse(body);
+  return parsed.success ? parsed.data.alarms : null;
+}
 
 export default async function SitePage({
   params,
@@ -20,7 +33,7 @@ export default async function SitePage({
   const me = await getMe(locale);
   if (!me) return <LoadError />;
 
-  const result = await serverGet(`/sites/${encodeURIComponent(id)}`, SiteDetailSchema, locale);
+  const result = await serverGet(`/sites/${encodeURIComponent(id)}`, SiteWithDevicesSchema, locale);
   if (!result.ok) {
     if (result.kind === 'inactive') return <TenantInactiveNotice />;
     if (result.kind === 'forbidden') return <ForbiddenPanel kind="site" />;
@@ -28,6 +41,13 @@ export default async function SitePage({
   }
   const site = result.data;
   const canManage = me.permissions.includes('employee:manage');
+  const canReadDevices = me.permissions.includes('device:read');
+  const canReadAlarms = me.permissions.includes('alarm:read');
+  const canClaim = me.permissions.includes('device:claim');
+
+  // Alarms degrade to an inline error: the rest of the page still renders.
+  let alarms: Awaited<ReturnType<typeof loadAlarms>> = [];
+  if (canReadAlarms) alarms = await loadAlarms(site.id);
 
   return (
     <div data-testid="site-detail" data-site-id={site.id} className="grid gap-6">
@@ -42,6 +62,18 @@ export default async function SitePage({
           {t('timezone')}: <span data-testid="site-timezone">{site.timezone}</span>
         </p>
       </div>
+
+      <AutoRefresh seconds={15} />
+
+      {canReadAlarms ? (
+        <AlarmsPanel alarms={alarms} timeZone={site.timezone} locale={locale} />
+      ) : null}
+
+      {canReadDevices || canClaim ? (
+        <DevicesPanel devices={site.devices} locale={locale}>
+          {canClaim ? <ClaimDeviceForm siteId={site.id} /> : null}
+        </DevicesPanel>
+      ) : null}
 
       <Panel title={t('employees')} titleId="employees-title">
         {site.employees.length === 0 ? (

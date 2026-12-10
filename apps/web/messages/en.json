@@ -149,5 +149,48 @@
     "invalidTitle": "Invalid invitation",
     "invalid": "This invitation is invalid, expired or already used. Ask the account administrator for a new one.",
     "toLogin": "Go to sign in"
+  },
+  "Devices": {
+    "title": "Devices",
+    "none": "No devices at this site.",
+    "online": "Online",
+    "offline": "No signal",
+    "seen": "seen {ago}",
+    "neverSeen": "never seen",
+    "door": "Door",
+    "doorOpen": "open",
+    "doorClosed": "closed",
+    "power": "Power",
+    "powerMains": "mains",
+    "powerBattery": "battery",
+    "openAlarms": "{count, plural, =0 {No alarms} one {# open alarm} other {# open alarms}}",
+    "claim": "Claim a device",
+    "deviceId": "Device ID",
+    "claimCode": "Claim code",
+    "deviceName": "Name",
+    "claimSubmit": "Claim",
+    "claiming": "Claiming...",
+    "claimInvalid": "Invalid code or device.",
+    "claimDuplicate": "This device is already in this account.",
+    "claimForbidden": "You are not allowed to claim devices.",
+    "claimGeneric": "Could not claim right now. Try again.",
+    "count": "{count, plural, one {# device} other {# devices}}"
+  },
+  "Alarms": {
+    "title": "Open alarms",
+    "none": "No open alarms. All within normal range.",
+    "loadError": "Could not load the alarms right now.",
+    "probe": "probe {n}",
+    "openedAt": "Opened",
+    "threshold": "limit",
+    "code": {
+      "TEMP_HIGH": "High temperature",
+      "TEMP_LOW": "Low temperature",
+      "PROBE_FAULT": "Probe fault",
+      "DOOR_OPEN": "Door open",
+      "POWER_LOSS": "Power loss",
+      "DEVICE_SILENT": "Device silent"
+    },
+    "count": "{count, plural, =0 {no alarms} one {# open alarm} other {# open alarms}}"
   }
 }
