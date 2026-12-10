@@ -1,0 +1,101 @@
+/* C API of the Sentinela core: valid C99 and C++, no C++ types, every function NULL-safe and
+ * never throws. Memory: no heap. Devices live in a static pool of SENTINELA_MAX_DEVICES slots
+ * (default 4, override at build time with -DSENTINELA_MAX_DEVICES=n for the library); create
+ * returns NULL when every slot is taken. The pool is not thread-safe: create, destroy and use
+ * of one device must come from one thread (or be serialised by the caller). */
+#ifndef SENTINELA_C_API_H
+#define SENTINELA_C_API_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum sentinela_status {
+  SENTINELA_OK = 0,
+  SENTINELA_ERR_NULL = 1,
+  SENTINELA_ERR_INVALID = 2
+} sentinela_status;
+
+#define SENTINELA_NO_READING (-32768)
+#define SENTINELA_DOOR_CLOSED 0
+#define SENTINELA_DOOR_OPEN 1
+#define SENTINELA_DOOR_NONE 0xFF
+#define SENTINELA_POWER_MAINS 0
+#define SENTINELA_POWER_BATTERY 1
+#define SENTINELA_MAX_PROBES 4
+
+const char* sentinela_version(void);                       /* "0.1.0" */
+uint16_t sentinela_crc16(const uint8_t* data, size_t len); /* NULL with len 0 -> 0xFFFF */
+
+/* Formats one complete frame as one log line (see format.hpp). Returns the length the full line
+ * needs (without NUL) or 0 if `frame` is not exactly one valid frame. Writes at most cap-1
+ * characters plus a NUL; 256 bytes always suffice. */
+size_t sentinela_format_frame(const uint8_t* frame, size_t len, char* out, size_t cap);
+
+/* Outbound frames: one call carries exactly one complete frame. Return nonzero when accepted. */
+typedef int (*sentinela_write_fn)(void* ctx, const uint8_t* frame, size_t len);
+
+typedef struct sentinela_temp_config {
+  int16_t high_c100;       /* centi-degrees C, default 800 */
+  int16_t low_c100;        /* used only when low_enabled */
+  uint8_t low_enabled;     /* default 0 */
+  int16_t hysteresis_c100; /* > 0, default 100 */
+  uint32_t raise_delay_ms; /* default 15 min */
+  uint32_t clear_delay_ms; /* default 1 min */
+} sentinela_temp_config;
+
+typedef struct sentinela_config {
+  uint8_t probe_count; /* 1..4 */
+  uint8_t has_door;
+  sentinela_temp_config temp[SENTINELA_MAX_PROBES];
+  uint32_t fault_delay_ms;         /* default 2 min */
+  uint32_t door_max_open_ms;       /* default 5 min */
+  uint32_t power_loss_delay_ms;    /* default 30 s */
+  uint32_t telemetry_interval_ms;  /* default 60 s */
+  uint32_t boot_id;                /* random per boot, never 0 */
+  uint32_t config_version;
+} sentinela_config;
+
+typedef struct sentinela_readings {
+  int16_t temp_c[SENTINELA_MAX_PROBES]; /* centi-degrees C or SENTINELA_NO_READING */
+  uint8_t door;                         /* SENTINELA_DOOR_* */
+  uint8_t power;                        /* SENTINELA_POWER_* */
+  uint16_t battery_mv;
+  uint32_t epoch_s; /* 0 = clock not synced */
+} sentinela_readings;
+
+typedef struct sentinela_stats {
+  uint32_t frames_sent, hello_sent, telemetry_sent, event_sends, retransmissions, write_failures;
+  uint32_t events_raised, acks_applied, unknown_acks, outbox_overflows, outbox_depth;
+  uint32_t rx_frames, rx_ignored, rx_bad_length, rx_discarded_bytes, rx_bad_version,
+      rx_oversized, rx_bad_crc;
+} sentinela_stats;
+
+void sentinela_config_defaults(sentinela_config* cfg);
+void sentinela_readings_defaults(sentinela_readings* r); /* all probes NO_READING, door NONE */
+
+typedef struct sentinela_device sentinela_device;
+
+/* cfg NULL = defaults with boot_id 1. Returns NULL on NULL write, invalid config (probe_count,
+ * boot_id 0, hysteresis <= 0, low >= high - 2*hysteresis, telemetry interval 0) or a full pool. */
+sentinela_device* sentinela_device_create(const sentinela_config* cfg, sentinela_write_fn write,
+                                          void* ctx);
+void sentinela_device_destroy(sentinela_device* dev);
+
+sentinela_status sentinela_device_on_connect(sentinela_device* dev, uint32_t now_ms);
+sentinela_status sentinela_device_on_disconnect(sentinela_device* dev);
+sentinela_status sentinela_device_on_readings(sentinela_device* dev, const sentinela_readings* r,
+                                              uint32_t now_ms);
+sentinela_status sentinela_device_poll(sentinela_device* dev, uint32_t now_ms);
+sentinela_status sentinela_device_on_bytes(sentinela_device* dev, const uint8_t* data, size_t len,
+                                           uint32_t now_ms);
+sentinela_status sentinela_device_get_stats(const sentinela_device* dev, sentinela_stats* out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SENTINELA_C_API_H */

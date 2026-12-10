@@ -29,6 +29,27 @@ jobs:
       - run: make typecheck
       - run: make test
 
+  core:
+    name: Core C++ (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux GCC
+            os: ubuntu-latest
+            setup: sudo apt-get update && sudo apt-get install -y ninja-build libmosquitto-dev
+          - name: macOS Clang
+            os: macos-latest
+            setup: brew install ninja mosquitto
+    steps:
+      - uses: actions/checkout@v7
+      - run: ${{ matrix.setup }}
+      - run: make core-host
+        env:
+          CMAKE_GENERATOR: Ninja
+
   e2e:
     name: Stack end-to-end and browser tests
     runs-on: ubuntu-latest

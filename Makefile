@@ -3,7 +3,7 @@
 COMPOSE := docker compose $(if $(wildcard .env),--env-file .env) -f infra/compose.yaml
 
 .DEFAULT_GOAL := help
-.PHONY: help install up down clean logs ps lint format typecheck test e2e e2e-install
+.PHONY: help install up down clean logs ps lint format typecheck test e2e e2e-install core core-host core-linux
 
 help: ## List commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -43,3 +43,13 @@ e2e-install: ## Install the Playwright browser
 
 e2e: up ## Stack checks + browser tests against the running stack
 	pnpm e2e
+
+core-host: ## C++ core: host build + unit tests (CMake, GoogleTest)
+	cmake -S core -B build/core -DCMAKE_BUILD_TYPE=Debug
+	cmake --build build/core --parallel
+	ctest --test-dir build/core --output-on-failure
+
+core-linux: ## C++ core: GCC build + unit tests in Docker
+	docker build -f core/Dockerfile --target test .
+
+core: core-host core-linux ## C++ core: host and Linux (Docker) build + tests

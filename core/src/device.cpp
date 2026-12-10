@@ -1,0 +1,270 @@
+#include "sentinela/device.hpp"
+
+#include "sentinela/time.hpp"
+#include "sentinela/version.hpp"
+
+namespace sentinela {
+
+namespace {
+bool config_valid(const DeviceConfig& cfg) noexcept {
+  if (cfg.probe_count < 1 || cfg.probe_count > kMaxProbes || cfg.boot_id == 0 ||
+      cfg.telemetry_interval_ms == 0) {
+    return false;
+  }
+  for (std::size_t i = 0; i < kMaxProbes; ++i) {
+    if (!is_valid(cfg.temp[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+}  // namespace
+
+Device::Device(const DeviceConfig& cfg, Transport& transport) noexcept
+    : cfg_(cfg), transport_(transport), door_(cfg.door), power_(cfg.power) {
+  if (!config_valid(cfg_)) {
+    config_ok_ = false;
+    if (cfg_.probe_count < 1 || cfg_.probe_count > kMaxProbes) {
+      cfg_.probe_count = 1;
+    }
+    if (cfg_.boot_id == 0) {
+      cfg_.boot_id = 1;
+    }
+    if (cfg_.telemetry_interval_ms == 0) {
+      cfg_.telemetry_interval_ms = 60U * kMsPerSecond;
+    }
+  }
+  for (std::size_t i = 0; i < kMaxProbes; ++i) {
+    // TemperatureAlarm falls back to its defaults for an invalid limit set.
+    temp_[i] = TemperatureAlarm(static_cast<std::uint8_t>(i), cfg_.temp[i]);
+    ProbeHealthConfig hc;
+    hc.fault_delay_ms = cfg_.fault_delay_ms;
+    health_[i] = ProbeHealth(static_cast<std::uint8_t>(i), hc);
+  }
+  sync_stats();
+}
+
+std::uint8_t Device::active_alarms() const noexcept {
+  std::uint8_t mask = 0;
+  for (std::size_t i = 0; i < active_channels_.size(); ++i) {
+    if (active_channels_[i] != 0) {
+      mask = static_cast<std::uint8_t>(mask | (1U << i));
+    }
+  }
+  return mask;
+}
+
+void Device::note_epoch(std::uint32_t epoch_s, std::uint32_t now_ms) noexcept {
+  if (epoch_s != 0) {
+    epoch_base_s_ = epoch_s;
+    epoch_base_ms_ = now_ms;
+  }
+}
+
+std::uint32_t Device::epoch_at(std::uint32_t now_ms) const noexcept {
+  if (epoch_base_s_ == 0) {
+    return 0;
+  }
+  return epoch_base_s_ + elapsed_ms(now_ms, epoch_base_ms_) / kMsPerSecond;
+}
+
+bool Device::send_payload(std::uint8_t type, const std::uint8_t* payload, std::size_t len) noexcept {
+  std::array<std::uint8_t, kMaxFrame> frame{};
+  const std::size_t n = encode_frame(type, seq_, payload, len, frame.data(), frame.size());
+  if (n == 0) {
+    return false;
+  }
+  if (!transport_.write(frame.data(), n)) {
+    ++stats_.write_failures;
+    return false;
+  }
+  ++seq_;
+  ++stats_.frames_sent;
+  return true;
+}
+
+void Device::send_hello() noexcept {
+  Hello h;
+  h.fw_major = kFirmwareVersion.major;
+  h.fw_minor = kFirmwareVersion.minor;
+  h.fw_patch = kFirmwareVersion.patch;
+  h.probe_count = cfg_.probe_count;
+  h.boot_id = cfg_.boot_id;
+  h.config_version = cfg_.config_version;
+  std::array<std::uint8_t, kHelloSize> payload{};
+  const std::size_t n = encode(h, payload.data(), payload.size());
+  if (send_payload(kTypeHello, payload.data(), n)) {
+    ++stats_.hello_sent;
+  }
+}
+
+void Device::send_telemetry(std::uint32_t now_ms) noexcept {
+  Telemetry t;
+  t.counter = telemetry_counter_ + 1;
+  t.uptime_s = now_ms / kMsPerSecond;
+  t.epoch_s = epoch_at(now_ms);
+  t.probe_count = cfg_.probe_count;
+  t.door = cfg_.has_door ? last_.door : kDoorNone;
+  t.power = last_.power;
+  t.active_alarms = active_alarms();
+  t.battery_mv = last_.battery_mv;
+  for (std::size_t i = 0; i < kMaxProbes; ++i) {
+    t.temp_c[i] = (i < cfg_.probe_count && is_valid_temperature(last_.temp_c[i])) ? last_.temp_c[i]
+                                                                                   : kNoReading;
+  }
+  std::array<std::uint8_t, kTelemetrySize> payload{};
+  const std::size_t n = encode(t, payload.data(), payload.size());
+  if (send_payload(kTypeTelemetry, payload.data(), n)) {
+    ++telemetry_counter_;
+    ++stats_.telemetry_sent;
+  }
+}
+
+void Device::emit(const MaybeTransition& transition, std::uint32_t now_ms) noexcept {
+  if (!transition) {
+    return;
+  }
+  const AlarmTransition& tr = *transition;
+  AlarmEvent ev;
+  ev.boot_id = cfg_.boot_id;
+  ev.event_id = next_event_id_++;
+  ev.epoch_s = epoch_at(now_ms);
+  ev.uptime_s = now_ms / kMsPerSecond;
+  ev.code = static_cast<std::uint8_t>(tr.code);
+  ev.channel = tr.channel;
+  ev.kind = static_cast<std::uint8_t>(tr.kind);
+  ev.value = tr.value;
+  ev.threshold = tr.threshold;
+  const std::size_t code_index = static_cast<std::size_t>(ev.code) - 1U;
+  const std::uint8_t bit = static_cast<std::uint8_t>(1U << (tr.channel & 3U));
+  if (tr.kind == AlarmKind::raise) {
+    active_channels_[code_index] = static_cast<std::uint8_t>(active_channels_[code_index] | bit);
+  } else {
+    active_channels_[code_index] = static_cast<std::uint8_t>(active_channels_[code_index] & ~bit);
+  }
+  outbox_.push(ev);
+  ++stats_.events_raised;
+}
+
+void Device::flush(std::uint32_t now_ms) noexcept {
+  if (!connected_) {
+    return;
+  }
+  outbox_.send_due(now_ms, [this](const Outbox::Entry& entry) noexcept {
+    std::array<std::uint8_t, kAlarmEventSize> payload{};
+    const std::size_t n = encode(entry.event, payload.data(), payload.size());
+    if (!send_payload(kTypeAlarmEvent, payload.data(), n)) {
+      return false;
+    }
+    ++stats_.event_sends;
+    if (entry.ever_sent) {
+      ++stats_.retransmissions;
+    }
+    return true;
+  });
+}
+
+void Device::on_connect(std::uint32_t now_ms) noexcept {
+  connected_ = true;
+  send_hello();
+  next_telemetry_ms_ = now_ms + cfg_.telemetry_interval_ms;
+  outbox_.mark_all_due();
+  flush(now_ms);
+  sync_stats();
+}
+
+void Device::on_disconnect() noexcept { connected_ = false; }
+
+void Device::on_readings(const Readings& r, std::uint32_t now_ms) noexcept {
+  note_epoch(r.epoch_s, now_ms);
+  last_ = r;
+  for (std::uint8_t i = 0; i < cfg_.probe_count; ++i) {
+    emit(health_[i].on_reading(is_valid_temperature(r.temp_c[i]), now_ms), now_ms);
+    emit(temp_[i].on_reading(r.temp_c[i], now_ms), now_ms);
+  }
+  if (cfg_.has_door && r.door != kDoorNone) {
+    emit(door_.on_input(r.door == kDoorOpen, now_ms), now_ms);
+  }
+  emit(power_.on_input(r.power == kPowerBattery, now_ms), now_ms);
+  flush(now_ms);
+  sync_stats();
+}
+
+void Device::poll(std::uint32_t now_ms) noexcept {
+  for (std::uint8_t i = 0; i < cfg_.probe_count; ++i) {
+    emit(health_[i].poll(now_ms), now_ms);
+    emit(temp_[i].poll(now_ms), now_ms);
+  }
+  if (cfg_.has_door) {
+    emit(door_.poll(now_ms), now_ms);
+  }
+  emit(power_.poll(now_ms), now_ms);
+  if (connected_ && time_reached(now_ms, next_telemetry_ms_)) {
+    send_telemetry(now_ms);
+    next_telemetry_ms_ += cfg_.telemetry_interval_ms;
+    if (time_reached(now_ms, next_telemetry_ms_)) {
+      next_telemetry_ms_ = now_ms + cfg_.telemetry_interval_ms;
+    }
+  }
+  flush(now_ms);
+  sync_stats();
+}
+
+bool Device::set_temperature_config(std::uint8_t probe, const TemperatureConfig& cfg,
+                                    std::uint32_t now_ms) noexcept {
+  if (probe >= cfg_.probe_count) {
+    return false;
+  }
+  const TemperatureAlarm::ConfigResult result = temp_[probe].set_config(cfg);
+  if (!result.accepted) {
+    return false;
+  }
+  cfg_.temp[probe] = cfg;
+  emit(result.clear, now_ms);
+  flush(now_ms);
+  sync_stats();
+  return true;
+}
+
+void Device::on_frame(const Frame& frame) noexcept {
+  ++stats_.rx_frames;
+  const DecodeStatus length = check_payload_length(frame);
+  if (length == DecodeStatus::bad_length) {
+    ++stats_.rx_bad_length;
+    return;
+  }
+  if (length == DecodeStatus::unknown_type || frame.type != kTypeAck) {
+    ++stats_.rx_ignored;
+    return;
+  }
+  Ack ack;
+  if (decode(frame.payload, frame.len, ack) != DecodeStatus::ok) {
+    ++stats_.rx_bad_length;
+    return;
+  }
+  if (ack.boot_id != cfg_.boot_id) {
+    // An ACK for another boot can never match; count it like any other unknown ACK.
+    ++other_boot_acks_;
+  } else if (outbox_.ack(ack.boot_id, ack.event_id)) {
+    ++stats_.acks_applied;
+  }
+}
+
+void Device::on_bytes(const std::uint8_t* data, std::size_t len,
+                      [[maybe_unused]] std::uint32_t now_ms) noexcept {
+  parser_.feed(data, len, [this](const Frame& frame) noexcept { on_frame(frame); });
+  sync_stats();
+}
+
+void Device::sync_stats() noexcept {
+  stats_.unknown_acks = outbox_.counters().unknown_acks + other_boot_acks_;
+  stats_.outbox_overflows = outbox_.counters().overflows;
+  stats_.outbox_depth = static_cast<std::uint32_t>(outbox_.size());
+  const ParserCounters& pc = parser_.counters();
+  stats_.rx_discarded_bytes = pc.discarded_bytes;
+  stats_.rx_bad_version = pc.bad_version;
+  stats_.rx_oversized = pc.oversized;
+  stats_.rx_bad_crc = pc.bad_crc;
+}
+
+}  // namespace sentinela

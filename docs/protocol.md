@@ -118,6 +118,23 @@ Alarm events are at-least-once, deduplicated by the server:
 6. The server stores an event once per `(device, boot_id, event_id)` and acknowledges duplicates
    again without re-applying them.
 
+Details fixed by the implementation:
+
+- `SEQ` advances on every frame written, retransmissions included.
+- After a reconnect each queued event's retry schedule starts again at 5 s; that first resend is
+  part of the reconnect flush, later resends count as retransmissions.
+- `HELLO` is sent once per connect and not retransmitted (MQTT QoS 1 already covers the hop to
+  the broker); a server that missed it learns the device from its telemetry or events.
+- The first `TELEMETRY` after a connect goes out one interval later; none is sent while
+  disconnected and `counter` stays contiguous.
+- `ALARM_EVENT.epoch_s` is the last synced epoch plus the time elapsed since, or 0 if the clock was
+  never synced; `uptime_s` is the device clock in seconds since boot.
+- Clear events carry the latest valid reading as `value` and the limit as `threshold`.
+- An `ACK` whose `boot_id` is not the current boot counts as an unknown ACK. Other server frames
+  are ignored and counted; a known type with the wrong `LEN` is counted as bad length.
+- The streaming parser is for byte streams (UART, BLE). Over MQTT each message is decoded as one
+  frame, so a corrupted `LEN` can never delay the frames behind it.
+
 Fault-injection results (deterministic, asserted in `core/tests/`) are listed in
 [the core README](../core/README.md).
 
