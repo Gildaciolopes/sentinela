@@ -46,5 +46,108 @@
       "down": "Fora do ar",
       "unknown": "Desconhecido"
     }
+  },
+  "Errors": {
+    "UNAUTHENTICATED": "Sua sessão expirou. Entre novamente.",
+    "FORBIDDEN": "Você não tem permissão para esta ação.",
+    "TENANT_INACTIVE": "Esta conta está suspensa.",
+    "NOT_FOUND": "Não encontrado.",
+    "CONFLICT": "Esse registro já existe.",
+    "VALIDATION": "Confira os campos e tente de novo.",
+    "NETWORK": "Sem conexão com o servidor. Tente de novo.",
+    "UNKNOWN": "Algo deu errado. Tente de novo."
+  },
+  "Roles": {
+    "OWNER": "Proprietário",
+    "ADMIN": "Administrador",
+    "PLATFORM": "Plataforma"
+  },
+  "Auth": {
+    "loginTitle": "Entrar",
+    "loginLead": "Acesse o painel da sua conta.",
+    "email": "E-mail",
+    "password": "Senha",
+    "submit": "Entrar",
+    "submitting": "Entrando...",
+    "invalid": "E-mail ou senha incorretos.",
+    "logout": "Sair",
+    "loggingOut": "Saindo..."
+  },
+  "Dashboard": {
+    "title": "Unidades",
+    "tenant": "Conta",
+    "user": "Usuário",
+    "empty": "Nenhuma unidade cadastrada.",
+    "timezone": "Fuso horário",
+    "open": "Abrir",
+    "newSite": "Nova unidade",
+    "siteName": "Nome da unidade",
+    "siteTimezone": "Fuso horário (opcional)",
+    "siteTimezoneHint": "Ex.: America/Sao_Paulo",
+    "createSite": "Criar unidade",
+    "creating": "Criando...",
+    "cancel": "Cancelar",
+    "platformNote": "Operações de contas ficam em Plataforma.",
+    "platformLink": "Abrir Plataforma",
+    "loadError": "Não foi possível carregar os dados agora."
+  },
+  "Inactive": {
+    "title": "Conta suspensa",
+    "body": "O acesso aos dados desta conta está suspenso. Fale com o suporte da Sentinela para reativar."
+  },
+  "Forbidden": {
+    "title": "Acesso negado",
+    "site": "Você não tem acesso a esta unidade.",
+    "generic": "Você não tem permissão para ver esta página.",
+    "back": "Voltar ao painel"
+  },
+  "NotFound": {
+    "title": "Não encontrado",
+    "body": "Esta página ou registro não existe.",
+    "back": "Voltar ao painel"
+  },
+  "SiteDetail": {
+    "back": "Unidades",
+    "timezone": "Fuso horário",
+    "employees": "Funcionários",
+    "employeesNone": "Nenhum funcionário nesta unidade.",
+    "admins": "Administradores",
+    "adminsNone": "Nenhum administrador atribuído.",
+    "addEmployee": "Adicionar funcionário",
+    "employeeName": "Nome",
+    "employeeEmail": "E-mail",
+    "add": "Adicionar",
+    "adding": "Adicionando..."
+  },
+  "Platform": {
+    "title": "Plataforma",
+    "tenants": "Contas",
+    "none": "Nenhuma conta.",
+    "sites": "Unidades",
+    "users": "Usuários",
+    "status": {
+      "ACTIVE": "Ativa",
+      "SUSPENDED": "Suspensa",
+      "CANCELED": "Cancelada"
+    },
+    "suspend": "Suspender",
+    "reactivate": "Reativar"
+  },
+  "Invite": {
+    "title": "Aceitar convite",
+    "lead": "Você foi convidado para {tenant}.",
+    "email": "E-mail",
+    "role": "Papel",
+    "name": "Nome",
+    "password": "Senha",
+    "passwordHint": "Mínimo de {min} caracteres.",
+    "confirm": "Confirmar senha",
+    "submit": "Criar conta e entrar",
+    "submitting": "Criando...",
+    "tooShort": "A senha precisa ter pelo menos {min} caracteres.",
+    "mismatch": "As senhas não conferem.",
+    "invalidTitle": "Convite inválido",
+    "invalid": "Este convite é inválido, expirou ou já foi usado. Peça um novo ao administrador da conta.",
+    "toLogin": "Ir para o login"
   }
 }

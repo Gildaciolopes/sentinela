@@ -16,14 +16,24 @@ COPY packages/schemas/tsconfig.json packages/schemas/tsconfig.build.json package
 COPY packages/schemas/src packages/schemas/src
 COPY apps/api/tsconfig.json apps/api/tsconfig.build.json apps/api/
 COPY apps/api/src apps/api/src
+COPY apps/api/prisma apps/api/prisma
+COPY apps/api/prisma.config.ts apps/api/
+# `build` runs `prisma generate` first, so the client is compiled into dist/generated.
 RUN pnpm --filter @sentinela/schemas build \
  && pnpm --filter @sentinela/api build \
  && pnpm_config_inject_workspace_packages=true pnpm --filter @sentinela/api deploy --prod /out
 
 FROM node:24-alpine AS runtime
 ENV NODE_ENV=production
+# The Prisma schema engine (migrate deploy) links against OpenSSL.
+RUN apk add --no-cache openssl
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
+# Migrations ship with the image; the entrypoint applies them, then starts the API.
+COPY --from=build --chown=node:node /repo/apps/api/prisma ./prisma
+COPY --from=build --chown=node:node /repo/apps/api/prisma.config.ts ./prisma.config.ts
+COPY --chown=node:node apps/api/docker-entrypoint.sh ./docker-entrypoint.sh
 USER node
 EXPOSE 4000
+ENTRYPOINT ["/bin/sh", "/app/docker-entrypoint.sh"]
 CMD ["node", "dist/main.js"]

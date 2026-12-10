@@ -1,2 +1,4 @@
 export * from './health.js';
 export * from './protocol.js';
+export * from './permissions.js';
+export * from './accounts.js';

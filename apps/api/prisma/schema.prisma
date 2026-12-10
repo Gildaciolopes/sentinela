@@ -1,0 +1,205 @@
+// Sentinela data model (F3a: accounts). Every tenant-owned table carries tenantId and every link
+// between tenant-owned rows is a composite foreign key that includes it, so the database itself
+// rejects a row that points across tenants. The application safety net lives in src/db.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  PLATFORM
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  CANCELED
+}
+
+model Tenant {
+  id        String       @id @default(cuid())
+  name      String
+  slug      String       @unique
+  status    TenantStatus @default(ACTIVE)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  sites       Site[]
+  users       User[]
+  employees   Employee[]
+  invitations Invitation[]
+}
+
+model Site {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  timezone  String   @default("America/Sao_Paulo")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant        Tenant           @relation(fields: [tenantId], references: [id])
+  assignments   SiteAssignment[]
+  employeeSites EmployeeSite[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId])
+}
+
+// Better Auth core tables (user, session, account, verification) plus tenant fields on User.
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Sentinela fields. PLATFORM users have no tenant (enforced by a check constraint).
+  tenantId String?
+  role     Role
+  active   Boolean @default(true)
+
+  tenant      Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  sessions   Session[]
+  accounts    Account[]
+  assignments SiteAssignment[]
+  invitations Invitation[]
+
+  @@index([tenantId])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+model SiteAssignment {
+  userId   String
+  siteId   String
+  tenantId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // A link can never cross tenants: (tenantId, siteId) must exist in Site(tenantId, id).
+  site Site @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([userId, siteId])
+  @@index([tenantId])
+  @@index([siteId])
+}
+
+model Employee {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  email     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id])
+  sites  EmployeeSite[]
+
+  @@unique([tenantId, email])
+  @@unique([tenantId, id])
+  @@index([tenantId])
+}
+
+model EmployeeSite {
+  employeeId String
+  siteId     String
+  tenantId   String
+
+  employee Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: Cascade)
+  site     Site     @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([employeeId, siteId])
+  @@index([tenantId])
+  @@index([siteId])
+}
+
+model Invitation {
+  id          String    @id @default(cuid())
+  tenantId    String
+  email       String
+  role        Role
+  siteIds     String[]
+  tokenHash   String    @unique
+  invitedById String?
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id])
+  invitedBy User?  @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([email])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  actorUserId String?
+  actorRole   Role
+  action      String
+  entityType  String
+  entityId    String
+  data        Json     @default("{}")
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([createdAt])
+}

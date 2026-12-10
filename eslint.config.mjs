@@ -10,6 +10,7 @@ export default tseslint.config(
       '**/dist/**',
       '**/.next/**',
       '**/coverage/**',
+      'apps/api/src/generated/**',
       '**/playwright-report/**',
       '**/test-results/**',
       '**/next-env.d.ts',

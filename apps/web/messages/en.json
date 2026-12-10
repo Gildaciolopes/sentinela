@@ -46,5 +46,108 @@
       "down": "Down",
       "unknown": "Unknown"
     }
+  },
+  "Errors": {
+    "UNAUTHENTICATED": "Your session expired. Sign in again.",
+    "FORBIDDEN": "You are not allowed to do this.",
+    "TENANT_INACTIVE": "This account is suspended.",
+    "NOT_FOUND": "Not found.",
+    "CONFLICT": "That record already exists.",
+    "VALIDATION": "Check the fields and try again.",
+    "NETWORK": "Cannot reach the server. Try again.",
+    "UNKNOWN": "Something went wrong. Try again."
+  },
+  "Roles": {
+    "OWNER": "Owner",
+    "ADMIN": "Administrator",
+    "PLATFORM": "Platform"
+  },
+  "Auth": {
+    "loginTitle": "Sign in",
+    "loginLead": "Open your account dashboard.",
+    "email": "E-mail",
+    "password": "Password",
+    "submit": "Sign in",
+    "submitting": "Signing in...",
+    "invalid": "Wrong e-mail or password.",
+    "logout": "Sign out",
+    "loggingOut": "Signing out..."
+  },
+  "Dashboard": {
+    "title": "Sites",
+    "tenant": "Account",
+    "user": "User",
+    "empty": "No sites yet.",
+    "timezone": "Time zone",
+    "open": "Open",
+    "newSite": "New site",
+    "siteName": "Site name",
+    "siteTimezone": "Time zone (optional)",
+    "siteTimezoneHint": "E.g. America/Sao_Paulo",
+    "createSite": "Create site",
+    "creating": "Creating...",
+    "cancel": "Cancel",
+    "platformNote": "Account operations live under Platform.",
+    "platformLink": "Open Platform",
+    "loadError": "Could not load the data right now."
+  },
+  "Inactive": {
+    "title": "Account suspended",
+    "body": "Access to this account's data is suspended. Contact Sentinela support to reactivate it."
+  },
+  "Forbidden": {
+    "title": "Access denied",
+    "site": "You do not have access to this site.",
+    "generic": "You are not allowed to view this page.",
+    "back": "Back to the dashboard"
+  },
+  "NotFound": {
+    "title": "Not found",
+    "body": "This page or record does not exist.",
+    "back": "Back to the dashboard"
+  },
+  "SiteDetail": {
+    "back": "Sites",
+    "timezone": "Time zone",
+    "employees": "Employees",
+    "employeesNone": "No employees at this site.",
+    "admins": "Administrators",
+    "adminsNone": "No administrators assigned.",
+    "addEmployee": "Add employee",
+    "employeeName": "Name",
+    "employeeEmail": "E-mail",
+    "add": "Add",
+    "adding": "Adding..."
+  },
+  "Platform": {
+    "title": "Platform",
+    "tenants": "Accounts",
+    "none": "No accounts.",
+    "sites": "Sites",
+    "users": "Users",
+    "status": {
+      "ACTIVE": "Active",
+      "SUSPENDED": "Suspended",
+      "CANCELED": "Canceled"
+    },
+    "suspend": "Suspend",
+    "reactivate": "Reactivate"
+  },
+  "Invite": {
+    "title": "Accept invitation",
+    "lead": "You were invited to {tenant}.",
+    "email": "E-mail",
+    "role": "Role",
+    "name": "Name",
+    "password": "Password",
+    "passwordHint": "At least {min} characters.",
+    "confirm": "Confirm password",
+    "submit": "Create account and sign in",
+    "submitting": "Creating...",
+    "tooShort": "The password needs at least {min} characters.",
+    "mismatch": "The passwords do not match.",
+    "invalidTitle": "Invalid invitation",
+    "invalid": "This invitation is invalid, expired or already used. Ask the account administrator for a new one.",
+    "toLogin": "Go to sign in"
   }
 }

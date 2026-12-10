@@ -3,7 +3,7 @@
 COMPOSE := docker compose $(if $(wildcard .env),--env-file .env) -f infra/compose.yaml
 
 .DEFAULT_GOAL := help
-.PHONY: help install up down clean logs ps lint format typecheck test e2e e2e-install sim-build core core-host core-linux
+.PHONY: help install up down clean logs ps lint format typecheck test e2e e2e-install sim-build seed core core-host core-linux
 
 help: ## List commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-12s %s\n", $$1, $$2}'
@@ -37,6 +37,9 @@ typecheck: ## TypeScript checks on all packages
 
 test: ## Unit tests of all packages
 	pnpm test
+
+seed: ## Load the development seed (tenants, sites, users); needs the stack up
+	$(COMPOSE) exec api node dist/seed.js
 
 e2e-install: ## Install the Playwright browser
 	pnpm --filter e2e exec playwright install --with-deps chromium

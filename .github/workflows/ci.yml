@@ -68,6 +68,8 @@ jobs:
       - run: cp .env.example .env
       - name: Start the stack
         run: make up
+      - name: Seed development tenants
+        run: make seed
       - run: make sim-build
       - run: make e2e-install
       - name: Playwright
