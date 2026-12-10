@@ -112,7 +112,8 @@ Enforcement, in layers (all implemented in `apps/api`):
    client** exists for the few places that cannot know the tenant yet: the Better Auth adapter,
    the session guard (it reads the user to learn the tenant), PLATFORM routes, token-based
    invitation lookup and acceptance, the cross-tenant e-mail uniqueness check, the device
-   inventory (not tenant data) and the ingestion worker's device lookup, and the seed. A
+   inventory (not tenant data), the public-site leads store (not tenant data) and the ingestion
+worker's device lookup, and the seed. A
    test fails the build if any other file imports it.
 5. **Database constraints** back the application up: every link between tenant-owned rows is a
    composite foreign key that includes the tenant (an assignment can never point at another
@@ -141,6 +142,22 @@ at accept with `409`. Trade-off: one account per e-mail address is a product rul
 user and 10 public lookups or accepts per client address per minute).
 A failed e-mail keeps the invitation pending (`502`, "use resend"): an owner re-sends with
 `POST /api/invitations/:id/resend`, PLATFORM with `POST /api/platform/tenants/:id/owner-invitation`.
+
+**Public site leads.** `POST /api/public/waitlist` and `POST /api/public/contact` take the forms
+of the public website (schemas in `packages/schemas/src/leads.ts`). They are public but keep the
+origin check, are limited per client address (5 per minute, 30 per day, `429 RATE_LIMITED`), and
+require consent with the current text version. A filled honeypot field (`website`) answers `200
+{ ok: true }` and stores and sends nothing; it is only logged and counted. A new lead, a repeated
+waitlist e-mail and a bot all get the same `{ ok: true }`, so the form never reveals whether an
+address is already on the list. A `Lead` is platform data (no `tenantId`, outside the tenant
+safety net, reached only through the system client in `leads.store.ts`). It stores the form
+fields, locale, consent version, a salted SHA-256 of the client address (`LEADS_IP_SALT`; the
+raw address is never stored) and the browser family only. A repeated waitlist e-mail updates its
+row (partial unique index, SQL only) and sends no further e-mail. The lead is stored before any
+e-mail; a notification to `LEADS_NOTIFY_EMAIL` and a confirmation to the visitor (pt-BR or
+English) are sent through the SMTP mailer, and a mail failure is logged and counted, never shown.
+`GET /api/platform/leads?kind=&limit=` and `GET /api/platform/leads.csv` (PLATFORM, `tenant:read`)
+list them, audited as `lead.list` and `lead.export`; the CSV neutralises spreadsheet formulas.
 
 **Network trust.** Only the web app is public. The API port is never published outside the host
 (Compose binds it to `127.0.0.1` for development only) and the API trusts `x-forwarded-for`,

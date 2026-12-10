@@ -514,3 +514,30 @@ model DeviceConfigHistory {
   @@index([deviceId, appliedAt])
   @@index([tenantId])
 }
+
+enum LeadKind {
+  WAITLIST
+  CONTACT
+}
+
+/// A public website form submission (waitlist or contact). Platform data, NOT tenant-owned: no
+/// tenantId, outside TENANT_MODELS, read only through PLATFORM routes. The raw IP is never stored,
+/// only a salted SHA-256 (LEADS_IP_SALT). SQL-only: a partial unique index on (email) where
+/// kind = 'WAITLIST' (Prisma cannot express it), so a repeated waitlist sign-up updates the row.
+model Lead {
+  id              String   @id @default(cuid())
+  kind            LeadKind
+  name            String
+  email           String
+  businessType    String?
+  units           Int?
+  city            String?
+  message         String?
+  locale          String
+  consentVersion  String
+  ipHash          String
+  userAgentFamily String
+  createdAt       DateTime @default(now())
+
+  @@index([kind, createdAt])
+}
