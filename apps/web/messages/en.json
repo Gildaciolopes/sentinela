@@ -679,6 +679,7 @@
       "backToSite": "Site",
       "backToList": "Weekly reports",
       "weekOf": "Week of {date}",
+      "unavailable": "Report unavailable this week",
       "empty": "The first report arrives next Monday",
       "emptyBody": "Every Monday Sentinela summarises the week of each site.",
       "summary": "Summary",

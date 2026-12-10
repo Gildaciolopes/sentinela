@@ -498,15 +498,27 @@ model through the `AiClient` port and stores the result:
 - `AiQuestion`: `POST /api/devices/:id/questions` (`device:read` plus device scope, 10 per hour per
   user and 60 per hour per tenant) stores it `pending` and answers 202 `{ id }`; the API only
   enqueues. `GET /api/questions/:id` is for the asker or the tenant's OWNER; the other tenant is 404.
+- `WeeklyReport` rows carry a `status` (`ok`, `failed`, `refused`, `budget_exceeded`) and a reason;
+  a week whose generation failed keeps a row without content, the report list and detail return it
+  with its status and the web shows "report unavailable this week". It is never e-mailed. A weekly
+  job that finds its report already stored plans the e-mails again (idempotent), so a failure
+  between saving and queueing loses nothing.
 - `AiUsage` per call (tenant, task, model, input, output, cache read and write tokens, estimated
-  cost). `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM) aggregates it per tenant and task.
+  cost, and a unique `jobKey`, the queue job id, so a retry after a recorded call records nothing
+  twice). `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM) aggregates it per tenant and task.
 
 **Budget.** `AI_TENANT_MONTHLY_BUDGET_USD` (default 5): before each call the worker sums the
 tenant's `AiUsage.costUsd` of the calendar month (UTC); at or over the budget the result is stored as
 `budget_exceeded` and no call is made. Cost comes from one price table (`src/ai/prices.ts`, kept in
 sync with `docs/feasibility.md`): Opus 5.5 4/20 USD per MTok, cache read 0.20, cache write 1.25x
 input; Sonnet 5.5 2/10; Haiku 5.5 0.10/0.50. It is an estimate from the usage the API reports, not an
-invoice, and a refused attempt on the fallback chain is billed by the API but not counted.
+invoice, and a refused attempt on the fallback chain is billed by the API but not counted. A model
+missing from the table (a new release) is estimated at the most expensive entry and logged as a
+warning, so it can never slip past the budget; a dated alias (`claude-opus-5-5-2026...`) matches its
+entry by prefix. The check reads the spend recorded so far, so calls running at the same time (the
+worker runs up to 2) can each pass it: the budget can be overshot by up to the worker concurrency
+in calls, never more. A retry after a recorded call re-calls the model but records nothing new
+(unique `jobKey`), so such a retry is not counted either.
 
 **Context.** `src/ai/context.ts` (pure builders) with the data loaded by `PrismaAiStore`: device
 profile, the limits the device confirmed, daily min/avg/max per probe in the site's local days
@@ -517,7 +529,11 @@ over it the oldest aggregates, events and alarms are dropped level by level and 
 context that never fits is stored as `failed` (`context_too_large`). The system prompt is the
 stable instruction block (domain knowledge of refrigeration failures, output rules, pt-BR style,
 confidence and urgency guide) with `cache_control`; every date, name, id and number of a device goes
-in the user message, after it.
+in the user message, after it. No cache saving is claimed: it counts only once an eval run shows
+cache reads above zero (a prompt under the model's minimum cacheable size is never cached). Names of
+sites and equipment and the question are user-controlled: before they enter a prompt, control
+characters and newlines become spaces, double quotes become single quotes, and a name is cut at 80
+characters (`src/ai/sanitize.ts`).
 
 **Model call.** `AnthropicAiClient` calls `client.beta.messages.parse` with
 `output_config: { effort, format: zodOutputFormat(schema) }` (effort `medium` for diagnoses and weekly
@@ -527,12 +543,18 @@ prefill, and, on `claude-opus-5-*`, `betas: ['server-side-fallback-2026-07-01']`
 stored failure. SDK errors are classified most specific first: rate limit, connection and 5xx are
 retried by BullMQ (3 attempts, exponential backoff), bad request and authentication fail at once.
 
-**Fixtures and CI.** `AI_MODE=live|fixture|off` (default `off` without a key, `live` with one).
+**Fixtures and CI.** `AI_MODE=live|fixture|off`, default `off`: a key alone never turns the paid API
+on, `live` must be set explicitly (and without a key it is a startup error). `make e2e` exports
+`AI_MODE=fixture`; the worker announces its mode and `GET /api/platform/ai-mode` (PLATFORM) returns
+`{ mode }`, which the e2e global setup and `ai.spec.ts` check before anything else, failing fast
+unless it is `fixture`.
 `fixture` (CI and the e2e stack) replays `apps/api/test/fixtures/ai/<task>-<case>.json`, chosen by the
 task plus a hash of a small id-free summary of the context; a context without its own fixture gets the
 task's generic one, flagged in the result. The fixtures are marked `"recorded": false` while
 hand-authored; `pnpm --filter @sentinela/api ai:record` (owner, needs a key) rewrites them with
-`"recorded": true`, the model and the measured usage. CI never calls the API.
+`"recorded": true`, the model and the measured usage; like `ai:eval` it first prints the token count
+and estimated cost per case and in total and exits, and only `--yes` makes the calls. CI never
+calls the API.
 
 **Eval.** `pnpm --filter @sentinela/api ai:eval` builds the real context of eight scenario cases
 (`apps/api/eval/cases`), counts tokens, prints the estimated cost per case and in total, and stops;

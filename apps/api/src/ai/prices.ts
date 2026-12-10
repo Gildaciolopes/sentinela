@@ -19,10 +19,12 @@ export const PRICES: Readonly<Record<string, ModelPrice>> = {
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.1, cacheWriteFactor: 1.25 },
 };
 
-/** Estimated cost in USD of one call; 0 for a model without a price (fixtures, unknown models). */
-export function estimateCostUsd(model: string, usage: AiTokenUsage): number {
-  const p = PRICES[model];
-  if (!p) return 0;
+/** Models that cost nothing by definition: the fixture replay never reaches a provider. */
+const FREE_MODELS: ReadonlySet<string> = new Set(['fixture']);
+
+const unpricedWarned = new Set<string>();
+
+const costOf = (p: ModelPrice, usage: AiTokenUsage): number => {
   const perToken = (usdPerMTok: number): number => usdPerMTok / 1_000_000;
   return (
     usage.inputTokens * perToken(p.input) +
@@ -30,6 +32,39 @@ export function estimateCostUsd(model: string, usage: AiTokenUsage): number {
     usage.cacheReadTokens * perToken(p.cacheRead) +
     usage.cacheWriteTokens * perToken(p.input * p.cacheWriteFactor)
   );
+};
+
+/**
+ * The price of a model: an exact entry, else the longest entry the name extends with a dated or
+ * versioned suffix (`claude-opus-5-5-20261201` -> `claude-opus-5-5`). Null when there is none.
+ */
+export function priceOf(model: string): ModelPrice | null {
+  const exact = PRICES[model];
+  if (exact) return exact;
+  const key = Object.keys(PRICES)
+    .filter((k) => model.startsWith(`${k}-`))
+    .sort((x, y) => y.length - x.length)[0];
+  return key ? (PRICES[key] ?? null) : null;
+}
+
+/**
+ * Estimated cost in USD of one call. A model without a price is billed at the most expensive entry
+ * of the table (and a warning is logged once), so an unpriced model can never slip past the budget;
+ * only the fixture replay is free.
+ */
+export function estimateCostUsd(
+  model: string,
+  usage: AiTokenUsage,
+  warn: (message: string) => void = console.warn,
+): number {
+  if (FREE_MODELS.has(model)) return 0;
+  const known = priceOf(model);
+  if (known) return costOf(known, usage);
+  if (!unpricedWarned.has(model)) {
+    unpricedWarned.add(model);
+    warn(`ai: no price for model "${model}"; estimating at the most expensive known model`);
+  }
+  return Math.max(...Object.values(PRICES).map((p) => costOf(p, usage)));
 }
 
 /** Cost of `inputTokens` plain input tokens and `outputTokens` output tokens, for pre-run estimates. */

@@ -250,9 +250,15 @@ results and enqueues questions. Design, budget and flow: `docs/architecture.md`.
 - API: the alarm detail carries `diagnosis`; `GET /api/sites/:id/weekly-reports`,
   `GET /api/weekly-reports/:id`, `POST /api/devices/:id/questions` (202, 10/hour/user),
   `GET /api/questions/:id`, `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM).
-- `AI_MODE`: `live` calls the API, `fixture` replays `test/fixtures/ai` (CI, e2e), `off` disables it.
+- `AI_MODE`: `off` (default), `fixture` replays `test/fixtures/ai` (CI, `make e2e`), `live` calls the
+  API and must be set explicitly (a key alone never enables it; `live` without a key fails at start).
+  The worker announces the mode and `GET /api/platform/ai-mode` (PLATFORM) returns `{ mode }`; the e2e
+  suite refuses to run unless it says `fixture`.
+- Budget: the per-tenant check can be overshot by up to the worker concurrency (2) in calls; an
+  unpriced model is estimated at the most expensive known price.
 - Scripts (never run in CI, need `ANTHROPIC_API_KEY` in your shell, cost money):
-  - `pnpm --filter @sentinela/api ai:record`: re-records the fixtures (`"recorded": true`).
+  - `pnpm --filter @sentinela/api ai:record`: prints the token and cost estimate per case and in
+    total, then exits; `ai:record --yes` re-records the fixtures (`"recorded": true`).
   - `pnpm --filter @sentinela/api ai:eval`: prints the token and cost estimate per case and exits;
     `ai:eval --yes` runs the eight cases live, checks them and writes `eval/results/<date>.md`.
 - Tests are unit tests with a mocked SDK and fixtures; no test calls the API.
@@ -277,7 +283,7 @@ results and enqueues questions. Design, budget and flow: `docs/architecture.md`.
 | `REMINDER_MAX`       | `3`                                       | worker: reminders per alarm and person                 |
 | `MAIL_RATE_PER_MINUTE` | `20`                                    | worker: global send rate                               |
 | `MAIL_DAILY_CAP`     | `450`                                     | worker: e-mails per UTC day (reminders/digests stop at 90%) |
-| `AI_MODE`            | `live` with a key, else `off`             | worker: `live`, `fixture` (CI) or `off`               |
+| `AI_MODE`            | `off`                                     | worker: `live` (explicit, needs the key), `fixture` (CI, `make e2e`) or `off` |
 | `ANTHROPIC_API_KEY`  | none                                      | worker only, never committed; never reaches the API process |
 | `AI_MODEL`           | `claude-opus-5-5`                         | worker: model of every AI task                         |
 | `AI_TENANT_MONTHLY_BUDGET_USD` | `5`                             | worker: per-tenant monthly AI budget (estimated cost)  |

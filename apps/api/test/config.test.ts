@@ -148,9 +148,13 @@ describe('loadWorkerConfig', () => {
     });
   });
 
-  it('AI mode: off without a key, live with one, fixture on request; live needs the key', () => {
+  it('AI mode: off by default (a key alone never means live), live only when asked, fixture on request; live needs the key', () => {
     expect(loadWorkerConfig(worker).aiMode).toBe('off');
-    expect(loadWorkerConfig({ ...worker, ANTHROPIC_API_KEY: 'k' }).aiMode).toBe('live');
+    expect(loadWorkerConfig({ ...worker, ANTHROPIC_API_KEY: 'k' }).aiMode).toBe('off');
+    expect(loadWorkerConfig({ ...worker, ANTHROPIC_API_KEY: 'k', AI_MODE: '' }).aiMode).toBe('off');
+    expect(loadWorkerConfig({ ...worker, ANTHROPIC_API_KEY: 'k', AI_MODE: 'live' }).aiMode).toBe(
+      'live',
+    );
     expect(loadWorkerConfig({ ...worker, AI_MODE: 'fixture' }).aiMode).toBe('fixture');
     expect(() => loadWorkerConfig({ ...worker, AI_MODE: 'live' })).toThrow(/ANTHROPIC_API_KEY/);
     expect(

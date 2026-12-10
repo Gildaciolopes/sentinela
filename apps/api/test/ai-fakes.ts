@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import type { AiClient, AiRequest, AiResult, AiTask, AiTokenUsage } from '../src/ai/client.js';
-import type { AiStore, DiagnosisRecord, SiteRef } from '../src/ai/jobs.js';
+import type {
+  AiRowStatus,
+  AiStore,
+  DiagnosisRecord,
+  SiteRef,
+  WeeklyRecord,
+} from '../src/ai/jobs.js';
 import type { UsageRecord, UsageStore } from '../src/ai/runner.js';
 import type { DeviceCtx, DiagnosisTrigger, SiteCtx, WeeklyCtx } from '../src/ai/context.js';
 import type { QuestionOutput, WeeklyReportOutput } from '@sentinela/schemas';
@@ -54,6 +60,8 @@ export class MemoryUsage implements UsageStore {
     );
   }
   record(row: UsageRecord): Promise<void> {
+    // Like the unique jobKey of the table: the same job records once.
+    if (row.jobKey && this.rows.some((r) => r.jobKey === row.jobKey)) return Promise.resolve();
     this.rows.push(row);
     return Promise.resolve();
   }
@@ -81,6 +89,8 @@ export const TRIGGER: DiagnosisTrigger = {
 export class MemoryAiStore implements AiStore {
   diagnoses = new Map<string, DiagnosisRecord>();
   reports = new Map<string, WeeklyReportOutput>();
+  /** Weeks stored without output (failed, refused, over budget). */
+  unavailable = new Map<string, { status: AiRowStatus; failureReason: string | null }>();
   questions = new Map<string, { id: string; deviceId: string; question: string; status: string }>();
   finished: { id: string; status: string; answer: QuestionOutput | null; reason: string | null }[] =
     [];
@@ -105,7 +115,15 @@ export class MemoryAiStore implements AiStore {
     return Promise.resolve(this.sites);
   }
   weeklyReportExists(tenantId: string, siteId: string, weekStart: string): Promise<boolean> {
-    return Promise.resolve(this.reports.has(`${tenantId}/${siteId}/${weekStart}`));
+    const key = `${tenantId}/${siteId}/${weekStart}`;
+    return Promise.resolve(this.reports.has(key) || this.unavailable.has(key));
+  }
+  weeklyReportRef(tenantId: string, siteId: string, weekStart: string) {
+    const key = `${tenantId}/${siteId}/${weekStart}`;
+    if (this.reports.has(key))
+      return Promise.resolve({ id: `report-${key}`, status: 'ok' as const });
+    const u = this.unavailable.get(key);
+    return Promise.resolve(u ? { id: `report-${key}`, status: u.status } : null);
   }
   weeklyContext(tenantId: string, siteId: string, weekStart: string): Promise<WeeklyCtx | null> {
     void tenantId;
@@ -116,11 +134,12 @@ export class MemoryAiStore implements AiStore {
     tenantId: string,
     siteId: string,
     weekStart: string,
-    output: WeeklyReportOutput,
+    record: WeeklyRecord,
   ): Promise<string | null> {
     const key = `${tenantId}/${siteId}/${weekStart}`;
-    if (this.reports.has(key)) return Promise.resolve(null);
-    this.reports.set(key, output);
+    if (this.reports.has(key) || this.unavailable.has(key)) return Promise.resolve(null);
+    if (record.status === 'ok') this.reports.set(key, record.output);
+    else this.unavailable.set(key, { status: record.status, failureReason: record.failureReason });
     return Promise.resolve(`report-${key}`);
   }
   question(tenantId: string, id: string) {

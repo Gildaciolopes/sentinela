@@ -52,6 +52,12 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
         )
       : null;
 
+    try {
+      await this.producer.publishMode(this.config.aiMode);
+    } catch (error) {
+      this.logger.warn(`could not announce the AI mode: ${(error as Error).message}`);
+    }
+
     await this.producer.queue.upsertJobScheduler(
       'weekly-sweep',
       { pattern: '5 * * * *' },

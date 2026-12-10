@@ -9,6 +9,7 @@ import {
   type ProvisionedDevice,
 } from '@sentinela/schemas';
 import { signedIn, siteIds, users } from '../support/accounts';
+import { assertFixtureMode } from '../support/ai-mode';
 import { helloFrame, provisionAndClaim, publishAs } from '../support/devices';
 
 /**
@@ -30,6 +31,7 @@ let alarmId = '';
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
+  await assertFixtureMode(); // never reach the paid API from the suite
   platform = await signedIn(users.platform);
   freshOwner = await signedIn(users.freshOwner);
   polarOwner = await signedIn(users.polarOwner);

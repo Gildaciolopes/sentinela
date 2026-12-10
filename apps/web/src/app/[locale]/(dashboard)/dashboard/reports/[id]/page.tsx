@@ -37,6 +37,32 @@ export default async function WeeklyReportPage({
     new Date(r.createdAt),
   );
 
+  if (r.status !== 'ok') {
+    return (
+      <div
+        data-testid="weekly-report"
+        data-report-id={r.id}
+        data-status={r.status}
+        className="grid gap-6"
+      >
+        <div>
+          <Link
+            href={`/dashboard/sites/${encodeURIComponent(r.siteId)}/reports`}
+            className="font-mono text-xs tracking-[0.14em] uppercase underline"
+          >
+            {t('backToList')}
+          </Link>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight">
+            {t('weekOf', { date: formatWeek(r.weekStart, locale) })}
+          </h1>
+        </div>
+        <p data-testid="weekly-unavailable" className="text-sm text-muted-foreground">
+          {t('unavailable')}
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div data-testid="weekly-report" data-report-id={r.id} className="grid gap-6">
       <div>

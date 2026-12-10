@@ -116,6 +116,7 @@ interface ReportRow {
   id: string;
   siteId: string;
   weekStart: Date;
+  status: 'ok' | 'failed' | 'refused' | 'budget_exceeded';
   summary: string;
   highlights: unknown;
   risks: unknown;
@@ -126,6 +127,22 @@ interface ReportRow {
 }
 
 function toReport(r: ReportRow): WeeklyReport {
+  if (r.status !== 'ok') {
+    // No output was ever stored: only the identity and the status leave the API.
+    return {
+      id: r.id,
+      siteId: r.siteId,
+      weekStart: isoDate(r.weekStart),
+      status: r.status,
+      model: r.model,
+      createdAt: r.createdAt.toISOString(),
+      summary: '',
+      highlights: [],
+      risks: [],
+      actions: [],
+      equipment: [],
+    };
+  }
   const out = WeeklyReportOutputSchema.safeParse({
     summary: r.summary,
     highlights: r.highlights,
@@ -137,6 +154,7 @@ function toReport(r: ReportRow): WeeklyReport {
     id: r.id,
     siteId: r.siteId,
     weekStart: isoDate(r.weekStart),
+    status: r.status,
     model: r.model,
     createdAt: r.createdAt.toISOString(),
     ...(out.success

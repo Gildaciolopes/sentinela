@@ -64,7 +64,12 @@ export default async function WeeklyReportsPage({
                 >
                   {t('weekOf', { date: formatWeek(r.weekStart, locale) })}
                 </Link>
-                <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{r.summary}</p>
+                <p
+                  className="mt-1 line-clamp-2 text-sm text-muted-foreground"
+                  {...(r.status === 'ok' ? {} : { 'data-testid': 'weekly-unavailable' })}
+                >
+                  {r.status === 'ok' ? r.summary : t('unavailable')}
+                </p>
               </li>
             ))}
           </ul>

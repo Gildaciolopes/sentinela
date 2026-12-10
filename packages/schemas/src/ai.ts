@@ -74,7 +74,13 @@ export const WeeklyReportOutputSchema = z.object({
 });
 export type WeeklyReportOutput = z.infer<typeof WeeklyReportOutputSchema>;
 
+/**
+ * A weekly report as the API returns it. `status` is `ok` for a written report; a week whose
+ * generation failed, was refused or ran over the budget has no content (empty summary and lists).
+ */
 export const WeeklyReportSchema = WeeklyReportOutputSchema.extend({
+  summary: z.string().max(1200),
+  status: AiStatusSchema.default('ok'),
   id: z.string(),
   siteId: z.string(),
   weekStart: z.iso.date(),
@@ -89,6 +95,7 @@ export const WeeklyReportListSchema = z.object({
       siteId: true,
       weekStart: true,
       summary: true,
+      status: true,
       createdAt: true,
     }),
   ),

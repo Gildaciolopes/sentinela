@@ -176,7 +176,8 @@ describe('weekly report', () => {
     expect(planned).toEqual(['t1/s1/report-t1/s1/2026-11-30']);
     expect(await jobs.weeklySite(job, false)).toBe('exists');
     expect(client.calls).toHaveLength(1);
-    expect(planned).toHaveLength(1);
+    // Planning runs again for the stored report (idempotent in the real planner): same report.
+    expect(new Set(planned).size).toBe(1);
   });
 
   it('a site without devices gets no report and no call', async () => {
@@ -186,11 +187,82 @@ describe('weekly report', () => {
     expect(client.calls).toHaveLength(0);
   });
 
-  it('over budget: no report, no mail', async () => {
+  it('over budget: a budget_exceeded row, no report content, no mail', async () => {
     const { store, jobs, planned } = setup(0);
     expect(await jobs.weeklySite(job, false)).toBe('budget_exceeded');
     expect(store.reports.size).toBe(0);
+    expect(store.unavailable.get('t1/s1/2026-11-30')).toEqual({
+      status: 'budget_exceeded',
+      failureReason: 'budget_exceeded',
+    });
     expect(planned).toHaveLength(0);
+    expect(await jobs.weeklySite(job, false)).toBe('exists'); // not retried by the same week
+  });
+
+  it('a refused or failed week is stored with its reason and never mailed', async () => {
+    const a = setup();
+    a.client.results = [okResult(null, { stopReason: 'refusal' })];
+    expect(await a.jobs.weeklySite(job, false)).toBe('refused');
+    expect(a.store.unavailable.get('t1/s1/2026-11-30')).toEqual({
+      status: 'refused',
+      failureReason: 'model_refused',
+    });
+    const b = setup();
+    b.client.results = [new AiRetryableError('overloaded', 529)];
+    await expect(b.jobs.weeklySite(job, false)).rejects.toBeInstanceOf(AiRetryableError);
+    expect(b.store.unavailable.size).toBe(0); // the queue retries first
+    b.client.results = [new AiRetryableError('overloaded', 529)];
+    expect(await b.jobs.weeklySite(job, true)).toBe('failed');
+    expect(b.store.unavailable.get('t1/s1/2026-11-30')).toEqual({
+      status: 'failed',
+      failureReason: 'provider_unavailable',
+    });
+    expect(b.planned).toHaveLength(0);
+  });
+
+  it('a retry after the e-mail planning failed sends the e-mails exactly once', async () => {
+    const client = new ScriptedClient();
+    const store = new MemoryAiStore();
+    const sent = new Set<string>();
+    let failNext = true;
+    const mail: WeeklyMailPlanner = {
+      plan: (tenantId, siteId, reportId) => {
+        if (failNext) {
+          failNext = false;
+          return Promise.reject(new Error('redis down'));
+        }
+        // The real planner is idempotent (unique notification keys): a Set stands in for it.
+        sent.add(`${tenantId}/${siteId}/${reportId}`);
+        return Promise.resolve(sent.size);
+      },
+    };
+    const jobs = new AiJobs(
+      store,
+      new AiRunner(client, new MemoryUsage(), 5, quiet),
+      client.model,
+      mail,
+      {
+        enqueueWeekly: () => Promise.resolve(),
+      },
+    );
+    client.results = [okResult(WEEKLY)];
+    await expect(jobs.weeklySite(job, false)).rejects.toThrow('redis down');
+    expect(store.reports.size).toBe(1); // the report was saved before planning failed
+    expect(await jobs.weeklySite(job, false)).toBe('exists'); // the retry plans again
+    expect([...sent]).toEqual(['t1/s1/report-t1/s1/2026-11-30']);
+    expect(client.calls).toHaveLength(1); // and does not call the model again
+    expect(await jobs.weeklySite(job, false)).toBe('exists');
+    expect(sent.size).toBe(1);
+  });
+
+  it('records usage once per job id, even when the job runs twice', async () => {
+    const { client, usage, jobs } = setup();
+    client.results = [okResult(DIAG), okResult(DIAG)];
+    await jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, false);
+    await jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, false);
+    expect(client.calls).toHaveLength(2);
+    expect(usage.rows).toHaveLength(1);
+    expect(usage.rows[0]!.jobKey).toBe('diagnose-a1');
   });
 
   it('the sweep queues one job per eligible site without a report', async () => {

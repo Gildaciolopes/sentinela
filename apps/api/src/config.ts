@@ -165,7 +165,10 @@ const WorkerConfigSchema = z.object({
   MAIL_RATE_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(20),
   /** E-mails per UTC day (Gmail allows 500; the default leaves headroom). */
   MAIL_DAILY_CAP: z.coerce.number().int().min(1).max(1_000_000).default(450),
-  /** `live` calls the API, `fixture` replays recorded fixtures (CI), `off` disables the AI worker. */
+  /**
+   * `live` calls the API, `fixture` replays recorded fixtures (CI, e2e), `off` disables the AI worker.
+   * Default `off`: a key alone never turns the paid API on, `live` must be asked for explicitly.
+   */
   AI_MODE: z.preprocess(
     (v) => (v === '' ? undefined : v),
     z.enum(['live', 'fixture', 'off']).optional(),
@@ -206,7 +209,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   const parsed = WorkerConfigSchema.safeParse(env);
   if (!parsed.success) throw new Error(describeIssues(parsed.error));
   const d = parsed.data;
-  const aiMode = d.AI_MODE ?? (d.ANTHROPIC_API_KEY ? 'live' : 'off');
+  const aiMode = d.AI_MODE ?? 'off';
   if (aiMode === 'live' && !d.ANTHROPIC_API_KEY) {
     throw new Error('Invalid configuration: ANTHROPIC_API_KEY: required when AI_MODE is live');
   }

@@ -1,17 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import {
-  DeviceConfigBaseSchema,
-  type AlarmCode,
-  type QuestionOutput,
-  type WeeklyReportOutput,
-} from '@sentinela/schemas';
+import { DeviceConfigBaseSchema, type AlarmCode, type QuestionOutput } from '@sentinela/schemas';
 import { SweepDirectory } from '../alerts/sweep-directory.js';
 import { PrismaService } from '../db/prisma.service.js';
 import type { RawClient } from '../devices/series.sql.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { DeviceCtx, SiteCtx, WeeklyCtx } from './context.js';
 import { queryDailyAggregates } from './context.sql.js';
-import type { AiStore, DiagnosisRecord, SiteRef } from './jobs.js';
+import type { AiStore, DiagnosisRecord, SiteRef, WeeklyRecord } from './jobs.js';
 import type { UsageRecord, UsageStore } from './runner.js';
 import { weekRange } from './week.js';
 
@@ -247,25 +242,34 @@ export class PrismaAiStore implements AiStore, UsageStore {
     return n > 0;
   }
 
+  async weeklyReportRef(tenantId: string, siteId: string, weekStart: string) {
+    return this.prisma.client.weeklyReport.findFirst({
+      where: { tenantId, siteId, weekStart: new Date(`${weekStart}T00:00:00Z`) },
+      select: { id: true, status: true },
+    });
+  }
+
   async saveWeeklyReport(
     tenantId: string,
     siteId: string,
     weekStart: string,
-    o: WeeklyReportOutput,
-    model: string,
+    r: WeeklyRecord,
   ): Promise<string | null> {
+    const o = r.status === 'ok' ? r.output : null;
     const rows = await this.prisma.client.weeklyReport.createManyAndReturn({
       data: [
         {
           tenantId,
           siteId,
           weekStart: new Date(`${weekStart}T00:00:00Z`),
-          summary: o.summary,
-          highlights: o.highlights,
-          risks: o.risks,
-          actions: o.actions,
-          equipment: o.equipment,
-          model,
+          status: r.status,
+          failureReason: r.status === 'ok' ? null : r.failureReason,
+          summary: o?.summary ?? '',
+          highlights: o?.highlights ?? [],
+          risks: o?.risks ?? [],
+          actions: o?.actions ?? [],
+          equipment: o?.equipment ?? [],
+          model: r.model,
         },
       ],
       skipDuplicates: true,
@@ -315,17 +319,21 @@ export class PrismaAiStore implements AiStore, UsageStore {
   }
 
   async record(row: UsageRecord): Promise<void> {
-    await this.prisma.client.aiUsage.create({
-      data: {
-        tenantId: row.tenantId,
-        task: row.task,
-        model: row.model,
-        inputTokens: row.inputTokens,
-        outputTokens: row.outputTokens,
-        cacheReadTokens: row.cacheReadTokens,
-        cacheWriteTokens: row.cacheWriteTokens,
-        costUsd: new Prisma.Decimal(row.costUsd.toFixed(6)),
-      },
+    await this.prisma.client.aiUsage.createMany({
+      skipDuplicates: true, // the unique jobKey: a retry after a recorded call records nothing new
+      data: [
+        {
+          tenantId: row.tenantId,
+          task: row.task,
+          model: row.model,
+          inputTokens: row.inputTokens,
+          outputTokens: row.outputTokens,
+          cacheReadTokens: row.cacheReadTokens,
+          cacheWriteTokens: row.cacheWriteTokens,
+          costUsd: new Prisma.Decimal(row.costUsd.toFixed(6)),
+          jobKey: row.jobKey ?? null,
+        },
+      ],
     });
   }
 }

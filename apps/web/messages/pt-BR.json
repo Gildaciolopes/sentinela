@@ -679,6 +679,7 @@
       "backToSite": "Unidade",
       "backToList": "Relatórios semanais",
       "weekOf": "Semana de {date}",
+      "unavailable": "Relatório indisponível nesta semana",
       "empty": "O primeiro relatório chega na próxima segunda-feira",
       "emptyBody": "Toda segunda-feira o Sentinela resume a semana de cada unidade.",
       "summary": "Resumo",

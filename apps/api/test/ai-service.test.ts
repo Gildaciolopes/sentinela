@@ -10,7 +10,11 @@ import { checkTenantScope } from '../src/db/tenant-scope.js';
 import { PolicyService } from '../src/policy/policy.service.js';
 import { buildAlarmMail, type AlarmMailInput } from '../src/alerts/templates.js';
 import { buildWeeklyMail } from '../src/ai/weekly-template.js';
-import { DiagnosisViewSchema } from '@sentinela/schemas';
+import {
+  DiagnosisViewSchema,
+  WeeklyReportListSchema,
+  WeeklyReportSchema,
+} from '@sentinela/schemas';
 import type { AiQueueProducer } from '../src/ai/queue.js';
 
 const DEVICES = [
@@ -40,6 +44,7 @@ interface RRow {
   tenantId: string;
   siteId: string;
   weekStart: Date;
+  status: 'ok' | 'failed' | 'refused' | 'budget_exceeded';
   summary: string;
   highlights: unknown;
   risks: unknown;
@@ -57,6 +62,7 @@ function fixture() {
       tenantId: 'fresh',
       siteId: 'centro',
       weekStart: new Date('2026-12-07T00:00:00Z'),
+      status: 'ok',
       summary: 'Semana boa.',
       highlights: [],
       risks: [],
@@ -66,11 +72,26 @@ function fixture() {
       createdAt: new Date('2026-12-14T11:00:00Z'),
     },
     {
+      id: 'r-failed',
+      tenantId: 'fresh',
+      siteId: 'centro',
+      weekStart: new Date('2026-11-30T00:00:00Z'),
+      status: 'budget_exceeded',
+      summary: '',
+      highlights: [],
+      risks: [],
+      actions: [],
+      equipment: [],
+      model: 'm',
+      createdAt: new Date('2026-12-07T11:00:00Z'),
+    },
+    {
       ...({} as RRow),
       id: 'r2',
       tenantId: 'fresh',
       siteId: 'fabrica',
       weekStart: new Date('2026-12-07T00:00:00Z'),
+      status: 'ok',
       summary: 'x',
       highlights: [],
       risks: [],
@@ -85,6 +106,7 @@ function fixture() {
       tenantId: 'polar',
       siteId: 'praia',
       weekStart: new Date('2026-12-07T00:00:00Z'),
+      status: 'ok',
       summary: 'x',
       highlights: [],
       risks: [],
@@ -204,8 +226,24 @@ const code = async (p: Promise<unknown>): Promise<number | string> => {
 describe('weekly reports are scoped like their site', () => {
   it('lists and reads within scope', async () => {
     const { service } = fixture();
-    expect((await service.listReports(owner, 'centro')).reports.map((r) => r.id)).toEqual(['r1']);
+    expect((await service.listReports(owner, 'centro')).reports.map((r) => r.id)).toEqual([
+      'r1',
+      'r-failed',
+    ]);
     expect((await service.getReport(admin, 'r1')).weekStart).toBe('2026-12-07');
+  });
+
+  it('a week without a report is listed and read with its status and no content', async () => {
+    const { service } = fixture();
+    const list = (await service.listReports(owner, 'centro')).reports;
+    expect(list.find((r) => r.id === 'r1')!.status).toBe('ok');
+    expect(list.find((r) => r.id === 'r-failed')).toMatchObject({
+      status: 'budget_exceeded',
+      summary: '',
+    });
+    const one = WeeklyReportSchema.parse(await service.getReport(owner, 'r-failed'));
+    expect(one).toMatchObject({ status: 'budget_exceeded', highlights: [], equipment: [] });
+    expect(WeeklyReportListSchema.parse({ reports: list }).reports).toHaveLength(2);
   });
 
   it('other tenant is 404 and an unassigned site is 403', async () => {

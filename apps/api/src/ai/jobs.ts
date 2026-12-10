@@ -27,6 +27,10 @@ export interface DiagnosisRecord {
   model: string;
 }
 
+export type WeeklyRecord =
+  | { status: 'ok'; output: WeeklyReportOutput; model: string }
+  | { status: Exclude<AiRowStatus, 'ok'>; failureReason: string | null; model: string };
+
 export interface SiteRef {
   id: string;
   tenantId: string;
@@ -44,14 +48,22 @@ export interface AiStore {
 
   allSites(): Promise<SiteRef[]>;
   weeklyReportExists(tenantId: string, siteId: string, weekStart: string): Promise<boolean>;
+  /** The stored row of (site, week), whatever its status. */
+  weeklyReportRef(
+    tenantId: string,
+    siteId: string,
+    weekStart: string,
+  ): Promise<{ id: string; status: AiRowStatus } | null>;
   weeklyContext(tenantId: string, siteId: string, weekStart: string): Promise<WeeklyCtx | null>;
-  /** Inserts the report unless (site, week) has one; returns its id when it was created. */
+  /**
+   * Inserts the row unless (site, week) has one; returns its id when it was created. A failed,
+   * refused or over-budget week is stored too (no output), so the dashboard can say so.
+   */
   saveWeeklyReport(
     tenantId: string,
     siteId: string,
     weekStart: string,
-    output: WeeklyReportOutput,
-    model: string,
+    record: WeeklyRecord,
   ): Promise<string | null>;
 
   question(
@@ -117,8 +129,12 @@ export class AiJobs {
     if (!DIAGNOSED_CODES.includes(ctx.trigger.code)) return 'skipped';
     const outcome = await attempt(
       () =>
-        this.runner.run(job.tenantId, 'diagnosis', (level) =>
-          diagnosisRequest(ctx.site, ctx.device, ctx.trigger, level),
+        this.runner.run(
+          job.tenantId,
+          'diagnosis',
+          (level) => diagnosisRequest(ctx.site, ctx.device, ctx.trigger, level),
+          new Date(),
+          `diagnose-${job.alarmId}`,
         ),
       finalAttempt,
     );
@@ -147,6 +163,7 @@ export class AiJobs {
           'question',
           (level) => questionRequest(ctx.site, ctx.device, q.question, now, level),
           now,
+          `question-${job.questionId}`,
         ),
       finalAttempt,
     );
@@ -166,25 +183,43 @@ export class AiJobs {
     return outcome.status;
   }
 
-  /** One site's report for the week; stored once (unique), then e-mailed. */
+  /**
+   * One site's report for the week; stored once (unique), then e-mailed. A job that finds the report
+   * already stored (a retry after the e-mail planning failed) plans the e-mails again: planning is
+   * idempotent, so every recipient gets exactly one.
+   */
   async weeklySite(job: WeeklySiteJob, finalAttempt: boolean): Promise<string> {
-    if (await this.store.weeklyReportExists(job.tenantId, job.siteId, job.weekStart)) {
+    const ref = await this.store.weeklyReportRef(job.tenantId, job.siteId, job.weekStart);
+    if (ref) {
+      if (ref.status === 'ok') await this.mail.plan(job.tenantId, job.siteId, ref.id);
       return 'exists';
     }
     const ctx = await this.store.weeklyContext(job.tenantId, job.siteId, job.weekStart);
     if (!ctx || ctx.devices.length === 0) return 'empty';
     const outcome = await attempt(
-      () => this.runner.run(job.tenantId, 'weekly_report', (level) => weeklyRequest(ctx, level)),
+      () =>
+        this.runner.run(
+          job.tenantId,
+          'weekly_report',
+          (level) => weeklyRequest(ctx, level),
+          new Date(),
+          `weekly-${job.siteId}-${job.weekStart}`,
+        ),
       finalAttempt,
     );
-    if (outcome.status !== 'ok') return outcome.status; // nothing to show; no row, next sweep may retry
-    const id = await this.store.saveWeeklyReport(
-      job.tenantId,
-      job.siteId,
-      job.weekStart,
-      outcome.output,
-      outcome.model,
-    );
+    if (outcome.status !== 'ok') {
+      await this.store.saveWeeklyReport(job.tenantId, job.siteId, job.weekStart, {
+        status: outcome.status,
+        failureReason: 'reason' in outcome ? outcome.reason : outcome.status,
+        model: this.model,
+      });
+      return outcome.status;
+    }
+    const id = await this.store.saveWeeklyReport(job.tenantId, job.siteId, job.weekStart, {
+      status: 'ok',
+      output: outcome.output,
+      model: outcome.model,
+    });
     if (!id) return 'exists';
     await this.mail.plan(job.tenantId, job.siteId, id);
     return 'ok';

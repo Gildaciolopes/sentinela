@@ -13,12 +13,15 @@ export interface UsageRecord extends AiTokenUsage {
   task: AiTask;
   model: string;
   costUsd: number;
+  /** The queue job's id: recording the same job twice stores one row. Absent for manual runs. */
+  jobKey?: string;
 }
 
 /** Usage storage; the Prisma implementation scopes every call to the tenant. */
 export interface UsageStore {
   /** Sum of `costUsd` of the tenant in the calendar month (UTC) of `now`. */
   monthSpendUsd(tenantId: string, now: Date): Promise<number>;
+  /** Idempotent per `jobKey`: a second record of the same job is ignored. */
   record(row: UsageRecord): Promise<void>;
 }
 
@@ -35,6 +38,10 @@ export type RequestFactory<T> = (level: number) => AiRequest<T> | null;
  * One AI call, end to end: budget gate, token budget (count_tokens, shrinking the context until it
  * fits), the call, usage and cost recorded. A transient provider error propagates as
  * AiRetryableError (BullMQ retries); everything else becomes an outcome the caller stores.
+ *
+ * The budget gate reads the month's recorded spend before the call, so calls running at the same
+ * time (worker concurrency) can each pass it: the budget may be overshot by up to `concurrency`
+ * calls (a few cents to a few dollars at most), never more.
  */
 export class AiRunner {
   constructor(
@@ -49,6 +56,7 @@ export class AiRunner {
     task: AiTask,
     factory: RequestFactory<T>,
     now: Date = new Date(),
+    jobKey?: string,
   ): Promise<RunOutcome<T>> {
     if ((await this.usage.monthSpendUsd(tenantId, now)) >= this.monthlyBudgetUsd) {
       return { status: 'budget_exceeded' };
@@ -58,8 +66,15 @@ export class AiRunner {
     if (!request) return { status: 'failed', reason: 'context_too_large' };
 
     const result = await this.client.parseStructured(task, request);
-    const costUsd = estimateCostUsd(result.model, result.usage);
-    await this.usage.record({ tenantId, task, model: result.model, ...result.usage, costUsd });
+    const costUsd = estimateCostUsd(result.model, result.usage, (m) => this.log.warn(m));
+    await this.usage.record({
+      tenantId,
+      task,
+      model: result.model,
+      ...result.usage,
+      costUsd,
+      ...(jobKey ? { jobKey } : {}),
+    });
     this.log.log(
       `${task}: ${result.model} in=${result.usage.inputTokens} out=${result.usage.outputTokens} ` +
         `cache_read=${result.usage.cacheReadTokens} cache_write=${result.usage.cacheWriteTokens} ` +

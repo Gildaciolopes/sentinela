@@ -604,18 +604,21 @@ model AiDiagnosis {
 
 /// The AI weekly report of one site: one row per (site, Monday of the reported week).
 model WeeklyReport {
-  id         String   @id @default(cuid())
-  tenantId   String
-  siteId     String
+  id            String   @id @default(cuid())
+  tenantId      String
+  siteId        String
   /// Monday of the reported week, in the site's time zone.
-  weekStart  DateTime @db.Date
-  summary    String
-  highlights Json
-  risks      Json
-  actions    Json
-  equipment  Json
-  model      String
-  createdAt  DateTime @default(now())
+  weekStart     DateTime @db.Date
+  /// `ok` carries the report; a failed, refused or over-budget week keeps a row without output.
+  status        AiStatus @default(ok)
+  failureReason String?
+  summary       String
+  highlights    Json
+  risks         Json
+  actions       Json
+  equipment     Json
+  model         String
+  createdAt     DateTime @default(now())
 
   site          Site           @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Cascade)
   notifications Notification[]
@@ -656,6 +659,8 @@ model AiUsage {
   cacheReadTokens  Int
   cacheWriteTokens Int
   costUsd          Decimal  @db.Decimal(12, 6)
+  /// BullMQ job id of the call: a retry after a recorded call cannot record it twice (NULL: manual runs).
+  jobKey           String?  @unique
   createdAt        DateTime @default(now())
 
   @@index([tenantId, createdAt])

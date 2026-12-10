@@ -110,8 +110,11 @@ machine raises it; Claude explains it seconds later.
 
 A heavy user (five times the workload above) on Opus 5.5 costs about US$ 3.90 per device-month.
 
-Levers that lower it further, in order: prompt caching of the stable system prompt and machine
-profile (cache reads are billed at a fraction of input), the Message Batches API for weekly
+The figures above assume no cache hits. Possible levers, none of them counted until measured:
+prompt caching of the stable system prompt and machine profile (cache reads are billed at a
+fraction of input; the system prompt is marked cacheable, but no evaluation run has shown cache
+reads above zero yet, and a prompt below the model's minimum cacheable size is never cached), the
+Message Batches API for weekly
 reports (asynchronous, 50% cheaper), and choosing the model per task after measuring quality on
 a fixed evaluation set (for example a smaller model for short summaries, the strongest model for
 diagnoses). Prices change; re-check the official pricing page before quoting a customer.

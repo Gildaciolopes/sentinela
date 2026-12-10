@@ -1,9 +1,11 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Queue } from 'bullmq';
+import { Redis } from 'ioredis';
 import { redisConnection } from '../common/redis-connection.js';
 import { CONFIG } from '../config.js';
 
 export const AI_QUEUE = 'ai';
+export const AI_MODE_KEY = 'sentinela:ai:mode';
 
 export interface DiagnoseJob {
   tenantId: string;
@@ -43,8 +45,11 @@ const keep = { removeOnComplete: { age: 86_400 }, removeOnFail: { age: 7 * 86_40
 export class AiQueueProducer implements OnModuleDestroy {
   private readonly logger = new Logger('AiQueue');
   readonly queue: Queue;
+  private readonly redisUrl: string;
+  private redis?: Redis;
 
   constructor(@Inject(CONFIG) config: { redisUrl: string }) {
+    this.redisUrl = config.redisUrl;
     this.queue = new Queue(AI_QUEUE, { connection: redisConnection(config.redisUrl) });
     this.queue.on('error', (e) => this.logger.error(`queue error: ${e.message}`));
   }
@@ -76,7 +81,26 @@ export class AiQueueProducer implements OnModuleDestroy {
     });
   }
 
+  /** The worker announces its AI mode; the platform endpoint (and the e2e suite) reads it back. */
+  async publishMode(mode: string): Promise<void> {
+    await this.connection().set(AI_MODE_KEY, mode);
+  }
+
+  /** The mode the worker last announced, or null when none has (worker never started). */
+  async readMode(): Promise<string | null> {
+    return this.connection().get(AI_MODE_KEY);
+  }
+
+  private connection(): Redis {
+    if (!this.redis) {
+      this.redis = new Redis(this.redisUrl, { maxRetriesPerRequest: 2 });
+      this.redis.on('error', () => undefined); // surfaced through the failed command instead
+    }
+    return this.redis;
+  }
+
   async onModuleDestroy(): Promise<void> {
+    this.redis?.disconnect();
     await this.queue.close();
   }
 }

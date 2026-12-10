@@ -165,6 +165,7 @@ export class PrismaMessageLoader implements MessageLoader {
       include: { site: { select: { name: true } } },
     });
     if (!report) return { skip: 'report-gone' };
+    if (report.status !== 'ok') return { skip: 'report-unavailable' };
     const who = await recipientAtSite(
       this.prisma,
       tenantId,

@@ -7,5 +7,6 @@ import { AiQueueProducer } from './queue.js';
 @Module({
   controllers: [AiController],
   providers: [AiService, AiQueueProducer],
+  exports: [AiQueueProducer],
 })
 export class AiModule {}
