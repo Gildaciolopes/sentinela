@@ -1,6 +1,6 @@
 # Sentinela
 
-![status](https://img.shields.io/badge/status-planning-lightgrey)
+![status](https://img.shields.io/badge/status-early%20development-yellow)
 [![license](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 Open-source monitoring for refrigeration in small businesses: cold-chain alerts (temperature,
@@ -15,7 +15,7 @@ diagnoses written by a language model.
 - **AI:** Claude runs in a backend worker, once per event (never per reading), to explain
   anomalies and write maintenance reports. Alarms never depend on it.
 
-> **Status: planning.** Nothing below works yet. The checklist is the source of truth: an item is
+> **Status: early development.** Only ticked items work, all of it without hardware. The checklist is the source of truth: an item is
 > ticked only when it has tests and CI is green. Hardware results are claimed only after they run
 > on hardware, with the date and devices written down.
 
@@ -34,7 +34,7 @@ diagnoses written by a language model.
 - [ ] Temperature log PDF for inspections
 - [ ] Public website (pt-BR first, English): landing page, loss calculator, waitlist and contact,
       stored in the platform's own database
-- [ ] Monorepo foundation: Docker Compose stack, Makefile, CI with service health and Playwright tests
+- [x] Monorepo foundation: Docker Compose stack, Makefile, CI with service health and Playwright tests
 - [ ] End-to-end alarm test in CI (simulator → Mosquitto → API → Mailpit → dashboard)
 
 **Phase 2: compressor health**
