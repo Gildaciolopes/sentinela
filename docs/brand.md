@@ -44,9 +44,11 @@ An owl that keeps watch at night, when refrigeration tends to fail and nobody is
 - Used with restraint: empty states, onboarding, the face of the help/AI assistant, the 404 page.
   Never inside data panels or next to an active alarm.
 - Must read well at 24 px, in both themes, and in one colour.
-- **Fallback:** if the owl does not look good and friendly at those sizes after a prototype, the
-  mascot becomes a snowflake in the same outline style. The owner approves the prototype before it
-  ships.
+- **Approved (prototype 4, `apps/web/design/owl-prototype.html`):** one outline drawn in
+  `currentColor`, stroke about 1.9 px at 24 px that grows gently with size; eyes as rings with
+  pupils; moods calm, curious (head tilted, one brow raised, a small "?"), surprised ("!") and
+  sleepy (closed eyes, "z"); folded wings only from 40 px, starting and ending on the body
+  outline. The snowflake fallback was not needed.
 
 ## Building blocks
 

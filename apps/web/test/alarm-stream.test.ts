@@ -10,6 +10,7 @@ import {
   mergeAlarmEvent,
   parseStreamEvent,
   pushToast,
+  resetDeltas,
   shouldResync,
   toastFor,
 } from '../src/lib/alarm-stream';
@@ -91,6 +92,17 @@ describe('applyCountEvent', () => {
     expect(s.delta.s1).toBe(0);
     s = applyCountEvent(s, ev('closed', alarm('old', { state: 'CLOSED', siteId: 's2' })));
     expect(s.delta.s2).toBe(-1);
+  });
+
+  it('resetDeltas clears the deltas, keeps what was seen and is a no-op when empty', () => {
+    const s = applyCountEvent(emptyCounts, ev('opened', alarm('a')));
+    expect(s.delta.s1).toBe(1);
+    const reset = resetDeltas(s);
+    expect(reset.delta).toEqual({});
+    expect(reset.seen).toEqual(s.seen);
+    // A repeat of an event already counted does not come back after the reset.
+    expect(applyCountEvent(reset, ev('opened', alarm('a')))).toBe(reset);
+    expect(resetDeltas(emptyCounts)).toBe(emptyCounts);
   });
 
   it('leaves acknowledgements alone', () => {

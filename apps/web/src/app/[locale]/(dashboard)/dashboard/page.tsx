@@ -1,8 +1,8 @@
-import { DeviceListSchema, SiteListSchema } from '@sentinela/schemas';
+import { DeviceListSchema, OverviewSchema, SiteListSchema } from '@sentinela/schemas';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 
-import { AlarmStreamProvider } from '@/components/alarm-stream';
 import { NewSite } from '@/components/new-site';
+import { OverviewBoard } from '@/components/overview-board';
 import { ForbiddenPanel, LoadError, TenantInactiveNotice } from '@/components/notices';
 import { Panel } from '@/components/panel';
 import { SiteCounts } from '@/components/site-counts';
@@ -17,6 +17,7 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
   const { locale } = await params;
   setRequestLocale(locale);
   const t = await getTranslations('Dashboard');
+  const to = await getTranslations('Overview');
   const me = await getMe(locale);
   if (!me) return <LoadError />;
   const can = new Set<string>(me.permissions);
@@ -59,7 +60,15 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
     }
   }
 
-  const page = (
+  // The owner's home: equipment by risk. Degrades to the plain site list when it cannot load.
+  let overview = null;
+  if (can.has('device:read')) {
+    const raw = await serverFetchRaw('/overview');
+    const parsed = raw.status === 200 ? OverviewSchema.safeParse(raw.body) : null;
+    overview = parsed?.success ? parsed.data : null;
+  }
+
+  const sitesPanel = (
     <Panel title={t('title')} titleId="sites-title" aside={<SiteCount n={sites.length} />}>
       {sites.length === 0 ? (
         <p className="px-5 py-6 text-sm text-muted-foreground">{t('empty')}</p>
@@ -99,7 +108,14 @@ export default async function DashboardPage({ params }: { params: Promise<{ loca
       {can.has('site:create') ? <NewSite /> : null}
     </Panel>
   );
-  return can.has('alarm:read') ? <AlarmStreamProvider>{page}</AlarmStreamProvider> : page;
+
+  return (
+    <div className="grid gap-6">
+      <h1 className="sr-only">{to('title')}</h1>
+      {overview ? <OverviewBoard initial={overview} locale={locale} now={Date.now()} /> : null}
+      {sitesPanel}
+    </div>
+  );
 }
 
 function SiteCount({ n }: { n: number }) {

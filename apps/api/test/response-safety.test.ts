@@ -7,6 +7,7 @@ import type { Actor } from '../src/auth/actor.js';
 import { DevicesController, PlatformDevicesController } from '../src/devices/devices.controller.js';
 import type { DevicesService } from '../src/devices/devices.service.js';
 import type { ClaimService } from '../src/devices/claim.service.js';
+import type { DashboardService } from '../src/devices/dashboard.service.js';
 
 const actor = {} as Actor;
 
@@ -45,7 +46,7 @@ describe('list responses survive one bad stored row', () => {
     const service = {
       list: () => Promise.resolve([{ id: 'broken' }]),
     } as unknown as DevicesService;
-    const controller = new DevicesController(service, {} as ClaimService);
+    const controller = new DevicesController(service, {} as ClaimService, {} as DashboardService);
     expect(await controller.list(actor, {})).toEqual({ devices: [] });
   });
 
@@ -53,7 +54,7 @@ describe('list responses survive one bad stored row', () => {
     const service = {
       readings: () => Promise.resolve([{ at: 'not-a-reading' }]),
     } as unknown as DevicesService;
-    const controller = new DevicesController(service, {} as ClaimService);
+    const controller = new DevicesController(service, {} as ClaimService, {} as DashboardService);
     expect(await controller.readings(actor, 'd1', {})).toEqual({ readings: [] });
   });
 });

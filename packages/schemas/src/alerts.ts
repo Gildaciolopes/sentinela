@@ -52,3 +52,7 @@ export const AlarmStreamEventSchema = z.object({
 });
 export type AlarmStreamEvent = z.infer<typeof AlarmStreamEventSchema>;
 export const AlarmWithAckListSchema = z.object({ alarms: z.array(AlarmWithAckSchema) });
+
+/** `GET /api/alarms/count?state=open`: how many alarms are open within the caller's scope. */
+export const AlarmCountSchema = z.object({ open: z.number().int().nonnegative() });
+export type AlarmCount = z.infer<typeof AlarmCountSchema>;

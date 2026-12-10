@@ -99,7 +99,8 @@
     "title": "Access denied",
     "site": "You do not have access to this site.",
     "generic": "You are not allowed to view this page.",
-    "back": "Back to the dashboard"
+    "back": "Back to the dashboard",
+    "device": "You do not have access to this device."
   },
   "NotFound": {
     "title": "Not found",
@@ -204,7 +205,8 @@
     "ackChannel": {
       "DASHBOARD": "dashboard",
       "EMAIL_LINK": "e-mail"
-    }
+    },
+    "closedAt": "Cleared"
   },
   "Live": {
     "connected": "Live",
@@ -237,5 +239,77 @@
     "invalid": "This link is invalid, expired or already used. Open the dashboard to see the alarm.",
     "tooManyTitle": "Too many attempts",
     "tooMany": "Too many attempts from your network. Wait a minute and open the link again."
+  },
+  "Nav": {
+    "label": "Main navigation",
+    "sites": "Sites",
+    "alarms": "Alarms",
+    "platform": "Platform"
+  },
+  "Risk": {
+    "alarm": "Alarm",
+    "alarmMinor": "Fault",
+    "offline": "Disconnected",
+    "near": "Near limit",
+    "ok": "Normal"
+  },
+  "Overview": {
+    "title": "Overview",
+    "siteAlarms": "{count, plural, =0 {no alarms} one {# open alarm} other {# open alarms}}",
+    "openSite": "Open site",
+    "noDevicesInSite": "No devices at this site yet.",
+    "noDevicesTitle": "No equipment yet",
+    "noDevicesBody": "Open a site and claim your first device with its ID and claim code. The owl will keep watch.",
+    "allClearTitle": "No open alarms",
+    "allClearBody": "All equipment is within its limits. The owl keeps watching.",
+    "noReading": "no reading yet",
+    "sparkLabel": "Last 6 hours, probe 1: from {min} to {max}.",
+    "sparkNone": "No readings in the last 6 hours."
+  },
+  "Device": {
+    "back": "Sites",
+    "reading": "Reading",
+    "probe": "Probe {n}",
+    "probes": "Probes",
+    "noProbeReading": "no reading",
+    "noReading": "no reading yet",
+    "chart": "Temperature",
+    "rangeLabel": "Period",
+    "range": {
+      "6h": "6 h",
+      "24h": "24 h",
+      "7d": "7 days"
+    },
+    "stat": {
+      "min": "min",
+      "avg": "avg",
+      "max": "max"
+    },
+    "chartSummary": "Probe {n}, last {range}: minimum {min}, average {avg}, maximum {max}, latest {last}.",
+    "chartNone": "No readings in this period.",
+    "chartError": "Could not load the chart right now.",
+    "chartLoading": "Loading...",
+    "limitHigh": "high limit {value}",
+    "limitLow": "low limit {value}",
+    "history": "Alarm history",
+    "historyNone": "No alarms recorded for this device.",
+    "historyLimited": "Showing the latest {count} alarms; older ones are not listed.",
+    "alarmsError": "Could not load the alarms right now."
+  },
+  "AlarmsPage": {
+    "title": "Alarms",
+    "tabs": "Alarm lists",
+    "tabActive": "Active",
+    "tabHistory": "History",
+    "filterSite": "Site",
+    "filterCode": "Type",
+    "allSites": "All sites",
+    "allCodes": "All types",
+    "noMatch": "No alarms match these filters.",
+    "emptyActiveTitle": "No open alarms",
+    "emptyActiveBody": "Everything is within its limits. The owl keeps watching.",
+    "emptyHistoryTitle": "No closed alarms yet",
+    "emptyHistoryBody": "Alarms that have cleared will be listed here.",
+    "loadError": "Could not load the alarms right now."
   }
 }

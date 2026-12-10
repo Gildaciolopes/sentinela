@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 
 import { Panel } from '@/components/panel';
+import { Link } from '@/i18n/navigation';
 import { formatTemp, relativeAgo } from '@/lib/devices';
 import { cn } from '@/lib/utils';
 
@@ -37,7 +38,15 @@ export async function DevicesPanel({
                 className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-5 py-4"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-base font-medium">{d.name}</p>
+                  <p className="truncate text-base font-medium">
+                    <Link
+                      href={`/dashboard/devices/${d.id}`}
+                      data-testid={`device-link-${d.id}`}
+                      className="underline-offset-4 hover:underline"
+                    >
+                      {d.name}
+                    </Link>
+                  </p>
                   <p className="font-mono text-xs text-muted-foreground">{d.deviceId}</p>
                   <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                     <span

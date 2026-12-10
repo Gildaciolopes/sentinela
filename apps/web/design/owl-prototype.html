@@ -1,0 +1,315 @@
+<title>Coruja Vigia</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  /* Layout: instrument spec sheet — 1px rules, mono labels, one hero specimen, then size and context grids. */
+  :root {
+    --bg: oklch(98.4% 0.004 230);
+    --panel: oklch(100% 0 0);
+    --fg: oklch(22% 0.012 240);
+    --muted: oklch(48% 0.012 240);
+    --rule: oklch(88% 0.008 235);
+    --accent: oklch(52% 0.11 220);
+    --tile-light-bg: oklch(98.4% 0.004 230);
+    --tile-light-fg: oklch(22% 0.012 240);
+    --tile-dark-bg: oklch(19% 0.01 245);
+    --tile-dark-fg: oklch(93% 0.008 230);
+    --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: oklch(17% 0.01 245); --panel: oklch(21% 0.01 245); --fg: oklch(93% 0.008 230);
+      --muted: oklch(70% 0.012 235); --rule: oklch(31% 0.012 240); --accent: oklch(80% 0.11 210);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: oklch(17% 0.01 245); --panel: oklch(21% 0.01 245); --fg: oklch(93% 0.008 230);
+    --muted: oklch(70% 0.012 235); --rule: oklch(31% 0.012 240); --accent: oklch(80% 0.11 210);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--fg); font-family: var(--font-sans); font-size: 15px; line-height: 1.55;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 32px 64px;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 28px; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 24px; border-bottom: 1px solid var(--rule); padding-bottom: 14px; }
+  .brand { font-family: var(--font-mono); font-size: 12px; letter-spacing: .22em; text-transform: uppercase; }
+  .meta { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.1; margin: 0; text-wrap: balance; font-weight: 600; }
+  h2 { font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: .18em; text-transform: uppercase; margin: 0; color: var(--muted); }
+  p { margin: 0; max-width: 65ch; }
+  .lead { color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 4px; }
+  .panel > .head { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--rule); }
+  .panel > .body { padding: 20px 16px; }
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; }
+  .hero .stage { display: grid; place-items: center; min-height: 300px; border-right: 1px solid var(--rule); color: var(--fg); }
+  .hero .stage svg { width: min(220px, 60vw); height: auto; }
+  .hero .controls { padding: 20px 16px; display: grid; gap: 16px; align-content: start; }
+  .moods { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    font: inherit; font-family: var(--font-mono); font-size: 13px; letter-spacing: .04em; color: var(--fg); background: transparent;
+    border: 1px solid var(--rule); border-radius: 4px; padding: 7px 12px; cursor: pointer;
+  }
+  button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .spec { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 13px; }
+  .spec dt { font-family: var(--font-mono); color: var(--muted); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+  .spec dd { margin: 0; }
+  .sizes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-around; gap: 18px; padding: 24px 16px; }
+  .tile.light { background: var(--tile-light-bg); color: var(--tile-light-fg); }
+  .tile.dark { background: var(--tile-dark-bg); color: var(--tile-dark-fg); }
+  .tile figure { margin: 0; display: grid; justify-items: center; gap: 8px; }
+  .tile figcaption { font-family: var(--font-mono); font-size: 11px; opacity: .72; }
+  .tile + .tile { border-left: 1px solid var(--rule); }
+  .uses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .use { display: grid; gap: 10px; align-content: start; padding: 18px 16px; min-width: 0; }
+  .use .icon { color: var(--fg); }
+  .use strong { font-weight: 600; }
+  .use small { color: var(--muted); font-size: 13px; }
+  .chat { display: flex; gap: 10px; align-items: flex-start; }
+  .bubble { border: 1px solid var(--rule); border-radius: 4px; padding: 8px 10px; font-size: 13px; }
+  .code404 { font-family: var(--font-mono); font-size: 34px; letter-spacing: .08em; }
+  .compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compare .col { display: grid; justify-items: center; gap: 12px; padding: 24px 16px; }
+  .compare .col + .col { border-left: 1px solid var(--rule); }
+  .compare svg { width: 120px; height: auto; }
+  .ask { border-left: 2px solid var(--accent); padding: 4px 0 4px 14px; }
+  @media (max-width: 760px) {
+    .hero, .sizes, .compare { grid-template-columns: minmax(0, 1fr); }
+    .hero .stage { border-right: 0; border-bottom: 1px solid var(--rule); min-height: 240px; }
+    .tile + .tile, .compare .col + .col { border-left: 0; border-top: 1px solid var(--rule); }
+    .uses { grid-template-columns: minmax(0, 1fr); }
+  }
+  .owl .lid { transform-box: fill-box; transform-origin: center; }
+  .owl.blink .lid { animation: blink 180ms ease-in-out; }
+  @keyframes blink { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.08); } }
+  .owl .glyph { transform-box: fill-box; transform-origin: center; }
+  .owl .bob { animation: bob 2.4s ease-in-out infinite; }
+  .owl .pop { animation: pop 420ms cubic-bezier(.3, 1.6, .5, 1) both; }
+  .owl .drift { animation: drift 3.2s ease-in-out infinite; }
+  @keyframes bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-0.7px) rotate(8deg); } }
+  @keyframes pop { from { transform: scale(0.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes drift { 0%, 100% { transform: translate(0, 0); opacity: 1; } 50% { transform: translate(0.6px, -0.8px); opacity: .55; } }
+  @media (prefers-reduced-motion: reduce) { .owl.blink .lid, .owl .bob, .owl .pop, .owl .drift { animation: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="brand">Sentinela · mascote</span>
+    <span class="meta">Protótipo 3 · para aprovação</span>
+  </header>
+
+  <section style="display:grid;gap:10px">
+    <h1>Coruja vigia</h1>
+    <p class="lead">Contorno único, uma cor, olhos vazados. Ela pisca, acompanha o ponteiro e tem quatro humores. Aparece só em estados vazios, onboarding, assistente de ajuda e página 404, nunca ao lado de um alarme ativo.</p>
+  </section>
+
+  <section class="panel hero" aria-label="Espécime">
+    <div class="stage" id="stage"></div>
+    <div class="controls">
+      <h2>Humor</h2>
+      <div class="moods" role="group" aria-label="Humor da coruja">
+        <button type="button" id="mood-calm" data-mood="calm" aria-pressed="true">Calma</button>
+        <button type="button" id="mood-curious" data-mood="curious" aria-pressed="false">Curiosa</button>
+        <button type="button" id="mood-surprised" data-mood="surprised" aria-pressed="false">Surpresa</button>
+        <button type="button" id="mood-sleepy" data-mood="sleepy" aria-pressed="false">Sonolenta</button>
+      </div>
+      <dl class="spec">
+        <dt>Grade</dt><dd>24 × 24, traço de 1,9 px em 24 px que engrossa pouco nos tamanhos grandes</dd>
+        <dt>Cor</dt><dd><code>currentColor</code>: herda o texto, funciona nos dois temas</dd>
+        <dt>Piscar</dt><dd>a cada 3 a 6 s, 180 ms; desligado com movimento reduzido</dd>
+        <dt>Olhar</dt><dd>pupilas seguem o ponteiro até 0,9 px; curiosa, olha para o “?”</dd>
+        <dt>Sinais</dt><dd>“?” curiosa, “!” surpresa, “z” sonolenta, no mesmo traço</dd>
+        <dt>Detalhe</dt><dd>asas dobradas só a partir de 40 px</dd>
+        <dt>Uso</dt><dd>estados vazios, onboarding, ajuda, 404</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Tamanhos">
+    <div class="head"><h2>Legibilidade por tamanho</h2><span class="meta">claro · escuro</span></div>
+    <div class="sizes">
+      <div class="tile light" id="tile-light"></div>
+      <div class="tile dark" id="tile-dark"></div>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:12px" aria-label="Contextos">
+    <h2>Onde ela aparece</h2>
+    <div class="uses">
+      <div class="panel use">
+        <span class="icon" data-owl="calm" data-size="40"></span>
+        <strong>Nenhum alarme aberto</strong>
+        <small>Todas as câmaras dentro dos limites. A coruja continua vigiando.</small>
+      </div>
+      <div class="panel use">
+        <div class="chat"><span class="icon" data-owl="curious" data-size="32"></span><div class="bubble">Posso explicar o que significa "falha na sonda"?</div></div>
+        <strong>Assistente de ajuda</strong>
+        <small>O rosto do assistente, em tamanho de avatar.</small>
+      </div>
+      <div class="panel use">
+        <span class="code404">404</span>
+        <span class="icon" data-owl="surprised" data-size="40"></span>
+        <small>Esta página não existe. Volte para as unidades.</small>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Asas">
+    <div class="head"><h2>Asas</h2><span class="meta">só a partir de 40 px</span></div>
+    <div class="compare">
+      <div class="col"><span id="wing-a"></span><span class="meta">Asa dobrada (padrão)</span></div>
+      <div class="col"><span id="wing-d"></span><span class="meta">Asa dobrada + peito</span></div>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Reserva">
+    <div class="head"><h2>Reserva no mesmo estilo</h2><span class="meta">se a coruja não agradar</span></div>
+    <div class="compare">
+      <div class="col"><span id="cmp-owl"></span><span class="meta">Coruja vigia</span></div>
+      <div class="col"><span id="cmp-flake"></span><span class="meta">Floco de neve</span></div>
+    </div>
+  </section>
+
+  <section class="ask">
+    <p><strong>Para aprovar:</strong> asa dobrada sozinha ou com a marca no peito? E a coruja fica bonita a 24 px nos dois temas? Se não, o mascote vira o floco de neve.</p>
+  </section>
+</div>
+
+<script>
+(function () {
+  const STROKE = 'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
+  /** Stroke in viewBox units so the drawn line is ~1.9 px at 24 px and grows gently with size. */
+  const strokeFor = (size) => ((1.6 + size * 0.012) * 27) / size;
+  const BODY = 'M7 3.6 L8.7 6.3 Q12 5.1 15.3 6.3 L17 3.6 Q19.6 7.2 19.6 12.6 Q19.6 20.4 12 20.4 Q4.4 20.4 4.4 12.6 Q4.4 7.2 7 3.6 Z';
+  const BEAK = 'M11.1 13.9 L12 15.1 L12.9 13.9';
+  const FEET = 'M10 20.4 v1.2 M14 20.4 v1.2';
+  const EYES = [{ x: 9.2, y: 11 }, { x: 14.8, y: 11 }];
+
+  function eyes(mood, look) {
+    // Curious eyes glance up toward the question mark; surprised pupils shrink.
+    const base = mood === 'curious' ? { x: 0.55, y: -0.55 } : { x: 0, y: 0 };
+    const lx = base.x + (look ? look.x : 0), ly = base.y + (look ? look.y : 0);
+    return EYES.map((e, i) => {
+      if (mood === 'sleepy') {
+        return `<path ${STROKE} d="M${e.x - 2} ${e.y + 0.3} Q${e.x} ${e.y + 1.9} ${e.x + 2} ${e.y + 0.3}"/>`;
+      }
+      const r = mood === 'surprised' ? 2.9 : 2.5;
+      const pr = mood === 'surprised' ? 0.7 : 1.05;
+      const brow = mood === 'curious' && i === 1
+        ? `<path ${STROKE} d="M${e.x - 2} ${e.y - 3.7} Q${e.x + 0.2} ${e.y - 5} ${e.x + 2.2} ${e.y - 4}"/>` : '';
+      return `${brow}<g class="lid"><circle ${STROKE} cx="${e.x}" cy="${e.y}" r="${r}"/>` +
+        `<circle cx="${(e.x + lx).toFixed(2)}" cy="${(e.y + ly).toFixed(2)}" r="${pr}" fill="currentColor"/></g>`;
+    }).join('');
+  }
+
+  /** Mood glyph in the top-right corner, drawn with the same stroke. */
+  function glyph(mood) {
+    if (mood === 'curious') {
+      return `<g class="glyph bob"><path ${STROKE} d="M21.3 -0.9 Q21.3 -2.9 23.3 -2.9 Q25.3 -2.9 25.3 -1 Q25.3 0.3 23.9 0.9 Q23.3 1.2 23.3 2.1"/>` +
+        `<circle cx="23.3" cy="3.9" r="0.95" fill="currentColor"/></g>`;
+    }
+    if (mood === 'surprised') {
+      return `<g class="glyph pop"><path ${STROKE} d="M23.3 -2.8 V1.6"/><circle cx="23.3" cy="3.8" r="0.95" fill="currentColor"/></g>`;
+    }
+    if (mood === 'sleepy') {
+      return `<g class="glyph drift"><path ${STROKE} d="M20.6 1.4 H23 L20.6 4 H23"/>` +
+        `<path ${STROKE} d="M23.8 -2.6 H25.6 L23.8 -0.6 H25.6"/></g>`;
+    }
+    return '';
+  }
+
+  /** Extra feathers only where there is room for them (40 px and up). */
+  function detail(size, chest) {
+    if (size < 40) return '';
+    // Folded wings: start at the shoulder, follow the body and close near the feet.
+    const wings = `<path ${STROKE} d="M4.41 13.2 Q7.5 14.2 8 16.8 Q8.2 18.3 6.96 19.02"/>` +
+      `<path ${STROKE} d="M19.59 13.2 Q16.5 14.2 16 16.8 Q15.8 18.3 17.04 19.02"/>`;
+    return chest ? wings + `<path ${STROKE} d="M11 17.4 L12 18.3 L13 17.4"/>` : wings;
+  }
+
+  function owl(mood, size, look, chest) {
+    const tilt = mood === 'curious' ? 'rotate(-8 12 13)' : '';
+    return `<svg class="owl" viewBox="-1 -4 28 27" width="${size}" height="${size}" role="img" aria-label="Coruja vigia" style="stroke-width:${strokeFor(size).toFixed(3)}">` +
+      `<g transform="${tilt}"><path ${STROKE} d="${BODY}"/>${detail(size, chest)}${eyes(mood, look)}<path ${STROKE} d="${BEAK}"/>` +
+      `<path ${STROKE} d="${FEET}"/></g>${glyph(mood)}</svg>`;
+  }
+
+  function flake(size) {
+    let arms = '';
+    for (let k = 0; k < 6; k += 1) {
+      arms += `<g transform="rotate(${k * 60} 12 12)"><path ${STROKE} d="M12 12 V3.4 M12 6.6 L9.9 4.8 M12 6.6 L14.1 4.8 M12 9.4 L10.6 8.2 M12 9.4 L13.4 8.2"/></g>`;
+    }
+    return `<svg viewBox="-1 -1 26 26" width="${size}" height="${size}" role="img" aria-label="Floco de neve" style="stroke-width:${strokeFor(size).toFixed(3)}">${arms}</svg>`;
+  }
+
+  const LABEL = { calm: 'calma', curious: 'curiosa', surprised: 'surpresa', sleepy: 'sonolenta' };
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let mood = 'calm';
+  let look = { x: 0, y: 0 };
+  const stage = document.getElementById('stage');
+
+  function renderStage() { stage.innerHTML = owl(mood, 220, reduced.matches ? null : look); }
+
+  function renderStatic() {
+    for (const id of ['tile-light', 'tile-dark']) {
+      document.getElementById(id).innerHTML = [24, 32, 48, 96]
+        .map((s) => `<figure>${owl('calm', s)}<figcaption>${s} px</figcaption></figure>`).join('') +
+        ['curious', 'surprised', 'sleepy']
+          .map((m) => `<figure>${owl(m, 24)}<figcaption>${LABEL[m]} 24</figcaption></figure>`).join('') +
+        `<figure>${flake(24)}<figcaption>reserva 24 px</figcaption></figure>`;
+    }
+    document.querySelectorAll('[data-owl]').forEach((el) => {
+      el.innerHTML = owl(el.dataset.owl, Number(el.dataset.size));
+    });
+    document.getElementById('cmp-owl').innerHTML = owl('calm', 120);
+    document.getElementById('wing-a').innerHTML = owl('calm', 120);
+    document.getElementById('wing-d').innerHTML = owl('calm', 120, null, true);
+    document.getElementById('cmp-flake').innerHTML = flake(120);
+  }
+
+  document.querySelectorAll('[data-mood]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      mood = btn.dataset.mood;
+      document.querySelectorAll('[data-mood]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      renderStage();
+    });
+  });
+
+  window.addEventListener('pointermove', (ev) => {
+    if (reduced.matches) return;
+    const box = stage.getBoundingClientRect();
+    const dx = ev.clientX - (box.left + box.width / 2);
+    const dy = ev.clientY - (box.top + box.height / 2);
+    const len = Math.hypot(dx, dy) || 1;
+    const k = Math.min(1, len / 300) * 0.9;
+    look = { x: (dx / len) * k, y: (dy / len) * k };
+    renderStage();
+  });
+
+  function scheduleBlink() {
+    const wait = 3000 + Math.random() * 3000;
+    setTimeout(() => {
+      if (!reduced.matches && mood !== 'sleepy') {
+        document.querySelectorAll('.owl').forEach((svg) => {
+          svg.classList.remove('blink');
+          void svg.getBoundingClientRect();
+          svg.classList.add('blink');
+        });
+      }
+      scheduleBlink();
+    }, wait);
+  }
+
+  renderStage();
+  renderStatic();
+  scheduleBlink();
+})();
+</script>

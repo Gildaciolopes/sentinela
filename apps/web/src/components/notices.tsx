@@ -5,7 +5,11 @@ import { Link } from '@/i18n/navigation';
 import { cn } from '@/lib/utils';
 
 /** Rendered (status 200) instead of data when the API answers 403 FORBIDDEN. */
-export async function ForbiddenPanel({ kind = 'generic' }: { kind?: 'site' | 'generic' }) {
+export async function ForbiddenPanel({
+  kind = 'generic',
+}: {
+  kind?: 'site' | 'device' | 'generic';
+}) {
   const t = await getTranslations('Forbidden');
   return (
     <section

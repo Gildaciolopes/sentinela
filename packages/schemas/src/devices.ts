@@ -93,6 +93,9 @@ export const AlarmQuerySchema = z.object({
     .transform((s) => s.toUpperCase() as AlarmState)
     .optional(),
   siteId: id.optional(),
+  /** One device's alarms; the device must be in the caller's scope (404 / 403 otherwise). */
+  deviceId: id.optional(),
+  code: AlarmCodeSchema.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
 });
 export type AlarmQuery = z.infer<typeof AlarmQuerySchema>;
