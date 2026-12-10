@@ -29,6 +29,8 @@ diagnoses written by a language model.
 - [ ] Alerts: deduplicated e-mail (SMTP; Mailpit in development) and dashboard
 - [ ] Dashboard (Next.js, Tailwind CSS, shadcn/ui)
 - [ ] Temperature log PDF for inspections
+- [ ] Public website (pt-BR first, English): landing page, loss calculator, waitlist and contact,
+      stored in the platform's own database
 - [ ] Docker Compose stack + Makefile, CI with end-to-end tests
 
 **Phase 2: compressor health**
@@ -37,6 +39,10 @@ diagnoses written by a language model.
 
 **Phase 3: AI diagnosis**
 - [ ] Diagnosis per anomaly event, weekly report, questions about a machine (Claude, in a worker)
+
+**Billing (built and tested against the gateway sandbox; live only with customers)**
+- [ ] Plans and subscriptions through a payment-provider adapter (Asaas first: Pix, boleto, card),
+      webhook handling with idempotency, plan limits enforced by the API
 
 **Phase 4: hardware**
 - [ ] ESP32-S3 firmware (Wi-Fi + BLE provisioning), bench tests, pilots
@@ -47,8 +53,8 @@ hosted offering, native iOS (Swift) and Android (Kotlin) apps.
 ## Repository layout
 
 ```
-apps/web/          Next.js dashboard and website
-apps/api/          NestJS API and BullMQ workers (alerts, AI, reports)
+apps/web/          Next.js dashboard and public website (landing page, waitlist)
+apps/api/          NestJS API and BullMQ workers (alerts, AI, reports, billing webhooks)
 apps/ios/          native iOS app (later)
 apps/android/      native Android app (later)
 core/              portable C++17: protocol, state machines, anomaly detector
