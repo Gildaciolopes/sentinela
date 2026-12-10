@@ -29,6 +29,16 @@ MaybeTransition PowerAlarm::on_input(bool on_battery, std::uint32_t now_ms) noex
   return std::nullopt;
 }
 
+MaybeTransition PowerAlarm::set_config(const PowerConfig& cfg) noexcept {
+  MaybeTransition clear;
+  if (state_ == State::loss_alarm) {
+    clear = make(AlarmKind::clear);
+  }
+  cfg_ = cfg;
+  state_ = State::mains;
+  return clear;
+}
+
 MaybeTransition PowerAlarm::poll(std::uint32_t now_ms) noexcept { return check_timer(now_ms); }
 
 MaybeTransition PowerAlarm::check_timer(std::uint32_t now_ms) noexcept {

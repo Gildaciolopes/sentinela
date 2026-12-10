@@ -19,6 +19,9 @@ inline constexpr std::size_t kHelloSize = 12;
 inline constexpr std::size_t kTelemetrySize = 26;
 inline constexpr std::size_t kAlarmEventSize = 24;
 inline constexpr std::size_t kAckSize = 8;
+inline constexpr std::size_t kConfigProbeSize = 11;
+inline constexpr std::size_t kConfigSize = 56;
+inline constexpr std::size_t kConfigResultSize = 8;
 
 enum class DecodeStatus : std::uint8_t { ok, bad_length, unknown_type };
 
@@ -74,17 +77,73 @@ struct Ack {
   std::uint32_t event_id = 0;
 };
 
+/// One probe block of CONFIG (centi-degrees Celsius, seconds). Bit 0 of `flags`: low limit enabled.
+struct ConfigProbe {
+  std::uint8_t flags = 0;
+  std::int16_t high_c = 800;
+  std::int16_t low_c = 0;
+  std::uint16_t hysteresis_c = 100;
+  std::uint16_t raise_delay_s = 900;
+  std::uint16_t clear_delay_s = 60;
+};
+inline constexpr std::uint8_t kConfigFlagLowEnabled = 0x01;
+
+/// CONFIG (server -> device): the whole alarm configuration, versioned.
+struct ConfigMessage {
+  std::uint32_t config_version = 0;
+  ConfigProbe probe[kMaxProbes];
+  std::uint16_t door_max_open_s = 300;
+  std::uint16_t power_loss_delay_s = 30;
+  std::uint16_t fault_delay_s = 120;
+  std::uint16_t telemetry_interval_s = 60;
+};
+
+enum class ConfigResultCode : std::uint8_t { applied = 0, rejected = 1, stale = 2 };
+
+/// CONFIG_RESULT (device -> server): the answer to one CONFIG.
+struct ConfigResult {
+  std::uint32_t config_version = 0;
+  std::uint8_t result = 0;  // ConfigResultCode
+  std::uint8_t reserved[3] = {0, 0, 0};
+};
+
+/// The first rule a CONFIG breaks (see docs/protocol.md), or none.
+enum class ConfigError : std::uint8_t {
+  none,
+  bad_version,        // config_version == 0
+  bad_flags,          // a reserved flag bit is set
+  high_range,         // high outside -5500..12500
+  hysteresis_range,   // hysteresis outside 1..2000
+  raise_delay_range,  // raise delay outside 1..43200
+  clear_delay_range,  // clear delay outside 1..43200
+  low_inconsistent,   // low enabled and low >= high - 2 * hysteresis
+  door_range,         // door max open outside 1..7200
+  power_range,        // power loss delay outside 1..3600
+  fault_range,        // fault delay outside 10..3600
+  telemetry_range,    // telemetry interval outside 5..3600
+};
+
+const char* config_error_name(ConfigError e) noexcept;
+
+/// Validates a CONFIG and returns the first violated rule. Only the first `probe_count` probe
+/// blocks are checked (the others are ignored by the protocol); probe_count is clamped to 4.
+ConfigError validate(const ConfigMessage& m, std::size_t probe_count = kMaxProbes) noexcept;
+
 /// Encoders write the payload (not the frame) and return its size, or 0 if `cap` is too small.
 std::size_t encode(const Hello& m, std::uint8_t* out, std::size_t cap) noexcept;
 std::size_t encode(const Telemetry& m, std::uint8_t* out, std::size_t cap) noexcept;
 std::size_t encode(const AlarmEvent& m, std::uint8_t* out, std::size_t cap) noexcept;
 std::size_t encode(const Ack& m, std::uint8_t* out, std::size_t cap) noexcept;
+std::size_t encode(const ConfigMessage& m, std::uint8_t* out, std::size_t cap) noexcept;
+std::size_t encode(const ConfigResult& m, std::uint8_t* out, std::size_t cap) noexcept;
 
 /// Decoders read a payload; bad_length unless `len` is exactly the message size.
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, Hello& out) noexcept;
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, Telemetry& out) noexcept;
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, AlarmEvent& out) noexcept;
 DecodeStatus decode(const std::uint8_t* p, std::size_t len, Ack& out) noexcept;
+DecodeStatus decode(const std::uint8_t* p, std::size_t len, ConfigMessage& out) noexcept;
+DecodeStatus decode(const std::uint8_t* p, std::size_t len, ConfigResult& out) noexcept;
 
 /// Checks that the payload length of a known TYPE matches; unknown types return unknown_type.
 DecodeStatus check_payload_length(const Frame& frame) noexcept;

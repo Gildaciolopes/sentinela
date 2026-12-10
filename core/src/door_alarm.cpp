@@ -32,6 +32,21 @@ MaybeTransition DoorAlarm::on_input(bool open, std::uint32_t now_ms) noexcept {
   return std::nullopt;
 }
 
+MaybeTransition DoorAlarm::set_config(const DoorConfig& cfg, std::uint32_t now_ms) noexcept {
+  MaybeTransition clear;
+  if (state_ == State::open_alarm) {
+    AlarmTransition t;
+    t.code = AlarmCode::door_open;
+    t.kind = AlarmKind::clear;
+    t.value = minutes_open(now_ms);
+    t.threshold = static_cast<std::int16_t>(cfg_.max_open_ms / kMsPerMinute);
+    clear = t;
+  }
+  cfg_ = cfg;
+  state_ = State::closed;
+  return clear;
+}
+
 MaybeTransition DoorAlarm::poll(std::uint32_t now_ms) noexcept { return check_timer(now_ms); }
 
 MaybeTransition DoorAlarm::check_timer(std::uint32_t now_ms) noexcept {

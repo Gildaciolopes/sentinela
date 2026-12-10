@@ -50,7 +50,9 @@ NORMAL ──t > high──▶ HIGH_PENDING ──held raise_delay──▶ HIGH
 - An invalid reading (`-32768`, or outside −55.00…+125.00 °C) is ignored by this machine: timers
   keep running on the last valid reading. Probe health is a separate machine.
 - A configuration change resets the machine to `NORMAL`; if an alarm was raised, a clear event
-  is emitted first.
+  is emitted first. Remote configuration (`CONFIG`, see protocol.md) applies the same rule to the
+  temperature, door and power machines of every changed setting: clear first, then reset. The probe
+  health machine only takes the new fault delay (its state is kept; the timer restarts).
 
 ## Probe health (one per probe)
 
@@ -72,6 +74,10 @@ Configuration: `max_open` [5 min]. A device without a door sensor disables this 
 | `OPEN` | timer ≥ `max_open` | `OPEN_ALARM` | raise `DOOR_OPEN` (value = minutes open, threshold = `max_open` in minutes) |
 | `OPEN_ALARM` | closed | `CLOSED` | clear `DOOR_OPEN` (value = minutes open) |
 
+A changed `max_open` (remote configuration) resets the machine to `CLOSED`, clearing a raised
+`DOOR_OPEN` first, like the temperature machine; an open door starts its timer again at the next
+reading.
+
 ## Power
 
 Configuration: `loss_delay` [30 s].
@@ -82,6 +88,9 @@ Configuration: `loss_delay` [30 s].
 | `LOSS_PENDING` | mains back | `MAINS` | — |
 | `LOSS_PENDING` | timer ≥ `loss_delay` | `LOSS_ALARM` | raise `POWER_LOSS` |
 | `LOSS_ALARM` | mains back | `MAINS` | clear `POWER_LOSS` |
+
+A changed `loss_delay` (remote configuration) resets the machine to `MAINS`, clearing a raised
+`POWER_LOSS` first; a battery input starts its timer again at the next reading.
 
 Repeating the current input (open while open, battery while on battery) changes nothing.
 

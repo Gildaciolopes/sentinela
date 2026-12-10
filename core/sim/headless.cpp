@@ -18,7 +18,7 @@ struct PendingAck {
 }  // namespace
 
 void run_headless(const Scenario& scenario, std::uint32_t boot_id, std::uint32_t epoch_start_s,
-                  const FrameLog& log) {
+                  const FrameLog& log, const std::vector<InboundFrame>& inbound) {
   constexpr std::uint32_t kStepMs = 1000;
   constexpr std::uint32_t kAckDelayMs = 100;
   std::vector<PendingAck> acks;
@@ -59,6 +59,12 @@ void run_headless(const Scenario& scenario, std::uint32_t boot_id, std::uint32_t
         runner.receive(frame.data(), frame.size(), t);
       } else {
         ++i;
+      }
+    }
+    for (const InboundFrame& in : inbound) {
+      if (in.at_ms <= t && in.at_ms + kStepMs > t) {
+        log(t, false, in.frame.data(), in.frame.size());
+        runner.receive(in.frame.data(), in.frame.size(), t);
       }
     }
     runner.advance_to(t);

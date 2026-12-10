@@ -188,3 +188,36 @@ TEST(CApi, FormatFrameReturnsZeroForGarbage) {
   EXPECT_EQ(sentinela_format_frame(junk, sizeof junk, buf, sizeof buf), 0U);
   EXPECT_STREQ(buf, "");
 }
+
+TEST(CApi, RemoteConfigIsAppliedFromInboundBytes) {
+  Sink sink;
+  const sentinela_config c = small_config();
+  sentinela_device* d = sentinela_device_create(&c, write_cb, &sink);
+  ASSERT_NE(d, nullptr);
+  EXPECT_EQ(sentinela_device_config_version(d), 0U);
+  EXPECT_EQ(sentinela_device_config_version(nullptr), 0U);
+  sentinela_device_on_connect(d, 0);
+
+  sentinela::ConfigMessage m;
+  m.config_version = 4;
+  m.probe[0].high_c = 1000;
+  std::uint8_t payload[sentinela::kConfigSize];
+  ASSERT_EQ(sentinela::encode(m, payload, sizeof payload), sentinela::kConfigSize);
+  std::vector<std::uint8_t> f(sentinela::kMaxFrame);
+  f.resize(sentinela::encode_frame(sentinela::kTypeConfig, 0, payload, sizeof payload, f.data(),
+                                   f.size()));
+  ASSERT_EQ(sentinela_device_on_bytes(d, f.data(), f.size(), 100), SENTINELA_OK);
+  EXPECT_EQ(sentinela_device_config_version(d), 4U);
+  sentinela_stats s;
+  ASSERT_EQ(sentinela_device_get_stats(d, &s), SENTINELA_OK);
+  EXPECT_EQ(s.configs_applied, 1U);
+  EXPECT_EQ(s.configs_rejected, 0U);
+  EXPECT_EQ(s.configs_stale, 0U);
+
+  char line[256];
+  const auto& last = sink.frames.back();
+  EXPECT_GT(sentinela_format_frame(last.data(), last.size(), line, sizeof line), 0U);
+  EXPECT_STREQ(line, "CONFIG_RESULT seq=1 version=4 applied");
+  sentinela_device_destroy(d);
+  EXPECT_EQ(sentinela_device_config_version(d), 0U);  // destroyed handle
+}

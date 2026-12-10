@@ -95,6 +95,10 @@ int main(void) {
   CHECK(st.acks_applied == 1U);
   CHECK(st.outbox_depth == 0U);
 
+  CHECK(sentinela_device_config_version(dev) == 0U);
+  CHECK(sentinela_device_config_version(NULL) == 0U);
+  CHECK(st.configs_applied == 0U && st.configs_rejected == 0U && st.configs_stale == 0U);
+
   /* NULL safety */
   CHECK(sentinela_device_poll(NULL, 0) == SENTINELA_ERR_NULL);
   CHECK(sentinela_device_on_readings(dev, NULL, 0) == SENTINELA_ERR_NULL);

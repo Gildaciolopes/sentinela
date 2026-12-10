@@ -139,3 +139,45 @@ TEST(Format, TruncatesButReportsFullLength) {
   EXPECT_STREQ(small, "ACK seq");
   EXPECT_EQ(format_frame(f.data(), f.size(), nullptr, 0), n);
 }
+
+TEST(Format, Config) {
+  ConfigMessage c;
+  c.config_version = 7;
+  c.probe[0] = {0, 500, 0, 100, 600, 60};
+  c.probe[1] = {1, -1500, -2500, 200, 900, 120};
+  c.door_max_open_s = 180;
+  c.power_loss_delay_s = 45;
+  c.fault_delay_s = 90;
+  c.telemetry_interval_s = 30;
+  EXPECT_EQ(line(frame_of(kTypeConfig, 20, c)),
+            "CONFIG seq=20 version=7 p0=5.00C/--/1.00C/600/60 p1=-15.00C/-25.00C/2.00C/900/120 "
+            "p2=8.00C/--/1.00C/900/60 p3=8.00C/--/1.00C/900/60 door=180s power=45s fault=90s "
+            "telemetry=30s");
+}
+
+TEST(Format, ConfigWorstCaseFitsTheLineBuffer) {
+  ConfigMessage c;
+  c.config_version = 0xFFFFFFFFU;
+  for (auto& p : c.probe) {
+    p = {1, -5500, -32768, 65535, 65535, 65535};
+  }
+  c.door_max_open_s = c.power_loss_delay_s = c.fault_delay_s = c.telemetry_interval_s = 65535;
+  const auto f = frame_of(kTypeConfig, 255, c);
+  char buf[kMaxFormattedLine];
+  const std::size_t n = format_frame(f.data(), f.size(), buf, sizeof buf);
+  EXPECT_GT(n, 0U);
+  EXPECT_LT(n, kMaxFormattedLine);
+}
+
+TEST(Format, ConfigResult) {
+  ConfigResult r;
+  r.config_version = 7;
+  r.result = 0;
+  EXPECT_EQ(line(frame_of(kTypeConfigResult, 21, r)), "CONFIG_RESULT seq=21 version=7 applied");
+  r.result = 1;
+  EXPECT_EQ(line(frame_of(kTypeConfigResult, 22, r)), "CONFIG_RESULT seq=22 version=7 rejected");
+  r.result = 2;
+  EXPECT_EQ(line(frame_of(kTypeConfigResult, 23, r)), "CONFIG_RESULT seq=23 version=7 stale");
+  r.result = 9;
+  EXPECT_EQ(line(frame_of(kTypeConfigResult, 24, r)), "CONFIG_RESULT seq=24 version=7 ?");
+}
