@@ -26,11 +26,12 @@ diagnoses written by a language model.
       injected clock, host tests with fault injection
 - [x] Device simulator publishing over MQTT (the core running on the host), scenario results
       simulated
-- [ ] Multi-tenant accounts: tenants with several sites, one owner per tenant, admins scoped to
-      assigned sites, employees as contacts without login (alerts and one-click acknowledgement),
-      shared permission matrix, isolation proven by API and Playwright tests
+- [x] Multi-tenant accounts: tenants with several sites, owners, admins scoped to assigned sites,
+      employees as contacts without login, invitations by e-mail, shared permission matrix,
+      isolation proven by API and Playwright tests
 - [ ] API: sites, devices, readings, alarms; device claim
-- [ ] Alerts: deduplicated e-mail (SMTP; Mailpit in development) and dashboard
+- [ ] Alerts: deduplicated e-mail (SMTP; Mailpit in development) and dashboard, one-click
+      acknowledgement links for employees
 - [ ] Dashboard (Next.js, Tailwind CSS, shadcn/ui)
 - [ ] Temperature log PDF for inspections
 - [ ] Public website (pt-BR first, English): landing page, loss calculator, waitlist and contact,
