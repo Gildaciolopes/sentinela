@@ -162,7 +162,14 @@ services:
       # Off unless asked: a key alone never turns `live` on. CI and `make e2e` use `fixture`.
       AI_MODE: ${AI_MODE:-off}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
+      # Smallest model per task; an unusable answer is retried once on the next model up
+      # (haiku -> sonnet -> opus). Every model must be in the price table (apps/api/src/ai/prices.ts).
+      AI_MODEL_DIAGNOSIS: ${AI_MODEL_DIAGNOSIS:-claude-haiku-5-5}
+      AI_MODEL_QUESTION: ${AI_MODEL_QUESTION:-claude-haiku-5-5}
+      AI_MODEL_HELP: ${AI_MODEL_HELP:-claude-haiku-5-5}
+      AI_MODEL_WEEKLY_REPORT: ${AI_MODEL_WEEKLY_REPORT:-claude-sonnet-5-5}
+      AI_ESCALATION: ${AI_ESCALATION:-on}
+      AI_WEEKLY_BATCH: ${AI_WEEKLY_BATCH:-on}
       AI_TENANT_MONTHLY_BUDGET_USD: ${AI_TENANT_MONTHLY_BUDGET_USD:-5}
       # Billing (F10): `fake` (default) never contacts anyone; `asaas` talks to the Asaas sandbox and
       # needs ASAAS_API_KEY (only in .env, never committed). A key alone never selects it. The

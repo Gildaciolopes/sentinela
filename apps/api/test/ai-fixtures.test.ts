@@ -143,11 +143,11 @@ describe('FixtureAiClient', () => {
 
 describe('client selection by AI_MODE', () => {
   it('off has no client, fixture replays, live needs the SDK client', () => {
-    expect(createAiClient('off', 'claude-opus-5-5')).toBeNull();
-    expect(createAiClient('fixture', 'claude-opus-5-5')?.mode).toBe('fixture');
+    expect(createAiClient('off')).toBeNull();
+    expect(createAiClient('fixture')?.mode).toBe('fixture');
     process.env['ANTHROPIC_API_KEY'] = 'sk-test-not-real';
     try {
-      expect(createAiClient('live', 'claude-opus-5-5')).toBeInstanceOf(AnthropicAiClient);
+      expect(createAiClient('live')).toBeInstanceOf(AnthropicAiClient);
     } finally {
       delete process.env['ANTHROPIC_API_KEY'];
     }

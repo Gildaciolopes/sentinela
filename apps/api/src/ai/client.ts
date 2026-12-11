@@ -54,12 +54,15 @@ export interface AiResult<T> {
   fixtureFallback?: boolean;
 }
 
+/**
+ * The model is chosen per call by the runner (routing and escalation), not by the client. The
+ * tokenizers differ between models, so the token count is always asked for the model that will run.
+ */
 export interface AiClient {
   readonly mode: AiMode;
-  readonly model: string;
-  /** Input tokens the request would use (count_tokens). */
-  countTokens(request: AiRequest<unknown>): Promise<number>;
-  parseStructured<T>(task: AiTask, request: AiRequest<T>): Promise<AiResult<T>>;
+  /** Input tokens the request would use on `model` (count_tokens). */
+  countTokens(request: AiRequest<unknown>, model: string): Promise<number>;
+  parseStructured<T>(task: AiTask, request: AiRequest<T>, model: string): Promise<AiResult<T>>;
 }
 
 /** A failure worth retrying with backoff (rate limit, connection, 5xx). */
@@ -82,4 +85,43 @@ export class AiFatalError extends Error {
     super(message);
     this.name = 'AiFatalError';
   }
+}
+
+/** One request of a Message Batch: `customId` is opaque (never a name or other personal data). */
+export interface BatchRequestItem {
+  customId: string;
+  request: AiRequest<unknown>;
+}
+
+export type BatchProviderStatus = 'in_progress' | 'canceling' | 'ended';
+
+/**
+ * One result of an ended batch. A `succeeded` result carries the model's text (the JSON of the
+ * structured output) and usage; the caller parses it with the request's schema. The other kinds
+ * have no answer.
+ */
+export type BatchResult =
+  | {
+      customId: string;
+      type: 'succeeded';
+      text: string;
+      usage: AiTokenUsage;
+      model: string;
+      stopReason: AiStopReason;
+    }
+  | { customId: string; type: 'errored' | 'expired' | 'canceled' };
+
+/** The Message Batches API (50% of the standard price, up to 24 hours): weekly reports only. */
+export interface AiBatchClient {
+  /** Submits all items as ONE batch on `model`. */
+  submit(
+    task: AiTask,
+    model: string,
+    items: BatchRequestItem[],
+  ): Promise<{ providerBatchId: string }>;
+  retrieve(providerBatchId: string): Promise<{ status: BatchProviderStatus }>;
+  /** The results of an ended batch, streamed. */
+  results(providerBatchId: string): AsyncIterable<BatchResult>;
+  /** Asks the provider to cancel; best effort. */
+  cancel(providerBatchId: string): Promise<void>;
 }

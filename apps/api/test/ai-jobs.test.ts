@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DiagnosisOutput, QuestionOutput, WeeklyReportOutput } from '@sentinela/schemas';
 import { AiFatalError, AiRetryableError } from '../src/ai/client.js';
 import { AiJobs, type WeeklyMailPlanner } from '../src/ai/jobs.js';
+import { DEFAULT_TASK_MODELS } from '../src/ai/routing.js';
 import { AiRunner } from '../src/ai/runner.js';
 import { weekRange, weekWindow } from '../src/ai/week.js';
 import { MemoryAiStore, MemoryUsage, okResult, ScriptedClient } from './ai-fakes.js';
@@ -40,9 +41,15 @@ function setup(budget = 5) {
       return Promise.resolve(2);
     },
   };
-  const jobs = new AiJobs(store, new AiRunner(client, usage, budget, quiet), client.model, mail, {
-    enqueueWeekly: (j) => (queued.push(j), Promise.resolve()),
-  });
+  const jobs = new AiJobs(
+    store,
+    new AiRunner(client, usage, budget, quiet),
+    DEFAULT_TASK_MODELS,
+    mail,
+    {
+      enqueueWeekly: (j) => (queued.push(j), Promise.resolve()),
+    },
+  );
   return { client, store, usage, jobs, planned, queued };
 }
 
@@ -104,16 +111,40 @@ describe('diagnose', () => {
 
   it('a transient error is rethrown for the queue to retry, and stored as failed on the last attempt', async () => {
     const { client, store, jobs } = setup();
-    client.results = [new AiRetryableError('overloaded', 529)];
+    // 529 is tried once more on the next model up; when that fails too, the queue retries.
+    client.results = [
+      new AiRetryableError('overloaded', 529),
+      new AiRetryableError('overloaded', 529),
+    ];
     await expect(jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, false)).rejects.toBeInstanceOf(
       AiRetryableError,
     );
     expect(store.diagnoses.size).toBe(0);
-    client.results = [new AiRetryableError('overloaded', 529)];
+    client.results = [
+      new AiRetryableError('overloaded', 529),
+      new AiRetryableError('overloaded', 529),
+    ];
     expect(await jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, true)).toBe('failed');
     expect(store.diagnoses.get('t1/a1')).toMatchObject({
       status: 'failed',
       failureReason: 'provider_unavailable',
+      model: 'claude-haiku-5-5',
+      escalated: false,
+    });
+  });
+
+  it('stores the model that gave the final answer and whether it was escalated', async () => {
+    const { client, store, jobs } = setup();
+    client.results = [
+      okResult(null, { model: 'claude-haiku-5-5' }),
+      okResult(DIAG, { model: 'claude-sonnet-5-5' }),
+    ];
+    expect(await jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, false)).toBe('ok');
+    expect(store.diagnoses.get('t1/a1')).toMatchObject({
+      status: 'ok',
+      output: DIAG,
+      model: 'claude-sonnet-5-5',
+      escalated: true,
     });
   });
 
@@ -159,7 +190,7 @@ describe('answer-question', () => {
   it('a failure ends the question failed with a reason', async () => {
     const { client, store, jobs } = setup();
     store.questions.set('q1', { ...q });
-    client.results = [okResult(null)];
+    client.results = [okResult(null), okResult(null)]; // the escalated call fails too
     await jobs.answer({ tenantId: 't1', questionId: 'q1' }, false);
     expect(store.finished[0]).toMatchObject({ status: 'failed', reason: 'unparseable_output' });
   });
@@ -248,10 +279,14 @@ describe('weekly report', () => {
       failureReason: 'model_refused',
     });
     const b = setup();
-    b.client.results = [new AiRetryableError('overloaded', 529)];
+    const down = () => [
+      new AiRetryableError('overloaded', 529),
+      new AiRetryableError('overloaded', 529),
+    ];
+    b.client.results = down();
     await expect(b.jobs.weeklySite(job, false)).rejects.toBeInstanceOf(AiRetryableError);
     expect(b.store.unavailable.size).toBe(0); // the queue retries first
-    b.client.results = [new AiRetryableError('overloaded', 529)];
+    b.client.results = down();
     expect(await b.jobs.weeklySite(job, true)).toBe('failed');
     expect(b.store.unavailable.get('t1/s1/2026-11-30')).toEqual({
       status: 'failed',
@@ -279,7 +314,7 @@ describe('weekly report', () => {
     const jobs = new AiJobs(
       store,
       new AiRunner(client, new MemoryUsage(), 5, quiet),
-      client.model,
+      DEFAULT_TASK_MODELS,
       mail,
       {
         enqueueWeekly: () => Promise.resolve(),
@@ -297,12 +332,15 @@ describe('weekly report', () => {
 
   it('records usage once per job id, even when the job runs twice', async () => {
     const { client, usage, jobs } = setup();
-    client.results = [okResult(DIAG), okResult(DIAG)];
+    client.results = [okResult(DIAG), okResult(DIAG), okResult(DIAG)];
     await jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, false);
     await jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, false);
     expect(client.calls).toHaveLength(2);
     expect(usage.rows).toHaveLength(1);
-    expect(usage.rows[0]!.jobKey).toBe('diagnose-a1');
+    expect(usage.rows[0]!.jobKey).toBe('diagnose-a1#0');
+    // A real retry (the next BullMQ attempt) is a second billed call: recorded.
+    await jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, false, 1);
+    expect(usage.rows.map((r) => r.jobKey)).toEqual(['diagnose-a1#0', 'diagnose-a1#1']);
   });
 
   it('the sweep queues one job per eligible site without a report', async () => {

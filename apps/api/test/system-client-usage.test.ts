@@ -34,6 +34,7 @@ const SYSTEM_SERVICE_ALLOWED = new Map([
   ],
   ['alarms/ack-links.service.ts', 'public token-based acknowledgement lookup'],
   ['alerts/sweep-directory.ts', 'worker sweeps look for work across tenants'],
+  ['ai/ai-batch-directory.ts', 'AiBatch is platform-level: one batch holds several tenants'],
   ['ingest/device-directory.ts', 'a device id in an MQTT topic is not tenant-scoped until mapped'],
 ]);
 

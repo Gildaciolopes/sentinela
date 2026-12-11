@@ -29,6 +29,7 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'WeeklyReport',
   'AiQuestion',
   'AiUsage',
+  'AiBatchItem',
   'Subscription',
   'SiteAllocation',
   'Invoice',

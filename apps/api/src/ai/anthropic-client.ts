@@ -16,7 +16,10 @@ import {
 
 export const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
-/** Models with server-side refusal fallback: the whole opus 5 family (others reject a fallback list). */
+/**
+ * Models with server-side refusal fallback: the whole opus 5 family only. Others reject a fallback
+ * list, and Haiku 5.5 has none (a refusal there is final: the runner records it, no escalation).
+ */
 export const supportsFallback = (model: string): boolean => model.startsWith('claude-opus-5');
 
 /** The few SDK members used; narrow so a test can fake them without the network. */
@@ -37,7 +40,9 @@ export interface ParsedLike {
   };
 }
 
-const systemBlocks = (text: string): { type: 'text'; text: string; cache_control: object }[] => [
+export const systemBlocks = (
+  text: string,
+): { type: 'text'; text: string; cache_control: object }[] => [
   { type: 'text', text, cache_control: { type: 'ephemeral' } },
 ];
 
@@ -82,7 +87,7 @@ export function classifyAiError(error: unknown): AiRetryableError | AiFatalError
   return new AiFatalError(message);
 }
 
-function usageOf(u: ParsedLike['usage']): AiTokenUsage {
+export function usageOf(u: ParsedLike['usage']): AiTokenUsage {
   return {
     inputTokens: u.input_tokens,
     outputTokens: u.output_tokens,
@@ -91,7 +96,7 @@ function usageOf(u: ParsedLike['usage']): AiTokenUsage {
   };
 }
 
-const stopOf = (reason: string | null): AiStopReason =>
+export const stopOf = (reason: string | null): AiStopReason =>
   reason === 'end_turn' || reason === 'max_tokens' || reason === 'refusal' ? reason : 'other';
 
 function defaultSdk(): SdkLike {
@@ -108,15 +113,12 @@ function defaultSdk(): SdkLike {
 export class AnthropicAiClient implements AiClient {
   readonly mode: AiMode = 'live';
 
-  constructor(
-    readonly model: string,
-    private readonly sdk: SdkLike = defaultSdk(),
-  ) {}
+  constructor(private readonly sdk: SdkLike = defaultSdk()) {}
 
-  async countTokens(request: AiRequest<unknown>): Promise<number> {
+  async countTokens(request: AiRequest<unknown>, model: string): Promise<number> {
     try {
       const r = await this.sdk.messages.countTokens({
-        model: this.model,
+        model,
         system: systemBlocks(request.system),
         messages: [{ role: 'user', content: request.user }],
       });
@@ -126,10 +128,14 @@ export class AnthropicAiClient implements AiClient {
     }
   }
 
-  async parseStructured<T>(task: AiTask, request: AiRequest<T>): Promise<AiResult<T>> {
+  async parseStructured<T>(
+    task: AiTask,
+    request: AiRequest<T>,
+    model: string,
+  ): Promise<AiResult<T>> {
     let response: ParsedLike;
     try {
-      response = await this.sdk.beta.messages.parse(buildParams(this.model, task, request));
+      response = await this.sdk.beta.messages.parse(buildParams(model, task, request));
     } catch (error) {
       throw classifyAiError(error);
     }

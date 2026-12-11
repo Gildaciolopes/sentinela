@@ -60,6 +60,7 @@ model Site {
   alarmEvents   AlarmEvent[]
   alarms        Alarm[]
   weeklyReports WeeklyReport[]
+  aiBatchItems  AiBatchItem[]
   allocation    SiteAllocation?
 
   @@unique([tenantId, id])
@@ -601,7 +602,10 @@ model AiDiagnosis {
   recommendedAction String?
   confidence        Float?
   evidence          String[]
+  /// The model that produced the final answer (the last one called when there is none).
   model             String
+  /// True when that was the second call, on the next model up after the first was unusable.
+  escalated         Boolean  @default(false)
   createdAt         DateTime @default(now())
 
   alarm Alarm @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
@@ -626,7 +630,10 @@ model WeeklyReport {
   risks         Json
   actions       Json
   equipment     Json
+  /// The model that produced the final answer (the last one called when there is none).
   model         String
+  /// True when that was the second call, on the next model up after the first was unusable.
+  escalated     Boolean  @default(false)
   createdAt     DateTime @default(now())
 
   site          Site           @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Cascade)
@@ -668,6 +675,10 @@ model AiUsage {
   cacheReadTokens  Int
   cacheWriteTokens Int
   costUsd          Decimal  @db.Decimal(12, 6)
+  /// True for the second call of a task (made on the next model up after the first was unusable).
+  escalated        Boolean  @default(false)
+  /// True for a call made through the Message Batches API (billed at 50%; costUsd is already discounted).
+  batch            Boolean  @default(false)
   /// BullMQ job id of the call: a retry after a recorded call cannot record it twice (NULL: manual runs).
   jobKey           String?  @unique
   createdAt        DateTime @default(now())
@@ -852,4 +863,48 @@ model BillingHelp {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, userId, createdAt])
+}
+
+/// One Message Batch submitted to the provider (platform-level: it holds requests of several
+/// tenants; reached only through the system client). No tenant name or content lives here.
+model AiBatch {
+  id              String      @id @default(cuid())
+  /// Null while the batch is being submitted; unique once the provider has answered.
+  providerBatchId String?     @unique
+  task            String
+  /// Monday of the reported week, `YYYY-MM-DD`.
+  week            String
+  /// submitting | in_progress | canceling (past 24 h, waiting for the provider to end it) | ended (results being stored) | processed | expired | failed
+  status          String
+  submittedAt     DateTime    @default(now())
+  endedAt         DateTime?
+  /// When the cancel was requested (24 h without ending); the provider gets one more hour to end.
+  canceledAt      DateTime?
+  requestCount    Int
+  error           String?
+  items           AiBatchItem[]
+
+  @@index([status])
+}
+
+/// One request of a batch: the weekly report of one site and week. `id` is the request's custom_id
+/// (never a name or other personal data). Tenant-owned: read and written with the tenant's scope.
+model AiBatchItem {
+  id        String   @id @default(cuid())
+  tenantId  String
+  batchId   String
+  siteId    String
+  weekStart DateTime @db.Date
+  /// submitted | stored | fallback (a normal call takes over)
+  state     String   @default("submitted")
+  /// Polls in a row that threw while storing this item; 3 give up on it and a normal call takes over.
+  failures  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  batch AiBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  site  Site    @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([siteId, weekStart])
+  @@index([batchId])
+  @@index([tenantId, siteId, weekStart])
 }

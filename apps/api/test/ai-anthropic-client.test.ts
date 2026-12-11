@@ -98,7 +98,7 @@ describe('request shape', () => {
 describe('AnthropicAiClient', () => {
   it('returns the parsed output and the usage, with cache tokens', async () => {
     const { sdk, calls } = fakeSdk(() => Promise.resolve(message()));
-    const r = await new AnthropicAiClient('claude-opus-5-5', sdk).parseStructured('question', req);
+    const r = await new AnthropicAiClient(sdk).parseStructured('question', req, 'claude-opus-5-5');
     expect(r).toEqual({
       output: { answer: 'ok' },
       usage: { inputTokens: 100, outputTokens: 50, cacheReadTokens: 80, cacheWriteTokens: 20 },
@@ -110,32 +110,50 @@ describe('AnthropicAiClient', () => {
 
   it('a null parsed_output is a failure (no output), not an exception', async () => {
     const { sdk } = fakeSdk(() => Promise.resolve(message({ parsed_output: null })));
-    const r = await new AnthropicAiClient('claude-opus-5-5', sdk).parseStructured('question', req);
+    const r = await new AnthropicAiClient(sdk).parseStructured('question', req, 'claude-opus-5-5');
     expect(r.output).toBeNull();
     expect(r.stopReason).toBe('end_turn');
   });
 
   it('an output that does not match the schema is a failure', async () => {
     const { sdk } = fakeSdk(() => Promise.resolve(message({ parsed_output: { wrong: 1 } })));
-    const r = await new AnthropicAiClient('claude-opus-5-5', sdk).parseStructured('question', req);
+    const r = await new AnthropicAiClient(sdk).parseStructured('question', req, 'claude-opus-5-5');
     expect(r.output).toBeNull();
   });
 
   it('reports refusals and truncation through the stop reason, without output', async () => {
     for (const stop of ['refusal', 'max_tokens'] as const) {
       const { sdk } = fakeSdk(() => Promise.resolve(message({ stop_reason: stop })));
-      const r = await new AnthropicAiClient('claude-opus-5-5', sdk).parseStructured(
+      const r = await new AnthropicAiClient(sdk).parseStructured(
         'diagnosis',
         req,
+        'claude-opus-5-5',
       );
       expect(r.output).toBeNull();
       expect(r.stopReason).toBe(stop);
     }
   });
 
+  it('calls the model it is given per call, for every routed model', async () => {
+    for (const model of ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']) {
+      const { sdk, calls, counts } = fakeSdk(() => Promise.resolve(message()));
+      const client = new AnthropicAiClient(sdk);
+      await client.parseStructured('diagnosis', req, model);
+      await client.countTokens(req, model);
+      expect(calls[0]).toMatchObject({ model });
+      expect(counts[0]).toMatchObject({ model });
+      const cfg = (calls[0] as Record<string, unknown>)['output_config'] as {
+        effort: string;
+        format: { type: string };
+      };
+      // structured output and effort are sent to every routed model
+      expect(cfg).toMatchObject({ effort: 'medium', format: { type: 'json_schema' } });
+    }
+  });
+
   it('counts tokens with the same system and messages', async () => {
     const { sdk, counts } = fakeSdk(() => Promise.resolve(message()));
-    expect(await new AnthropicAiClient('claude-opus-5-5', sdk).countTokens(req)).toBe(1234);
+    expect(await new AnthropicAiClient(sdk).countTokens(req, 'claude-opus-5-5')).toBe(1234);
     expect(counts[0]).toMatchObject({
       model: 'claude-opus-5-5',
       messages: [{ role: 'user', content: 'volatile data' }],
@@ -164,11 +182,11 @@ describe('error classification', () => {
   it('wraps SDK errors thrown by the call', async () => {
     const { sdk } = fakeSdk(() => Promise.reject(gen(429)));
     await expect(
-      new AnthropicAiClient('claude-opus-5-5', sdk).parseStructured('question', req),
+      new AnthropicAiClient(sdk).parseStructured('question', req, 'claude-opus-5-5'),
     ).rejects.toBeInstanceOf(AiRetryableError);
     const bad = fakeSdk(() => Promise.reject(gen(400)));
     await expect(
-      new AnthropicAiClient('claude-opus-5-5', bad.sdk).parseStructured('question', req),
+      new AnthropicAiClient(bad.sdk).parseStructured('question', req, 'claude-opus-5-5'),
     ).rejects.toBeInstanceOf(AiFatalError);
   });
 });

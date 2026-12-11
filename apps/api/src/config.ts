@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AI_ROUTING_ENV_SHAPE, routingFromParsed, type ModelRouting } from './ai/routing.js';
 import { loadBillingConfig, type BillingConfig } from './billing/billing-config.js';
 
 const ConfigSchema = z.object({
@@ -179,9 +180,12 @@ const WorkerConfigSchema = z.object({
   ),
   /** Worker only: never reaches the API process, a device or a browser. Never logged. */
   ANTHROPIC_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
-  AI_MODEL: z.preprocess(
+  /** Per-task models and escalation (`AI_MODEL_DIAGNOSIS`, ... `AI_ESCALATION`): see ai/routing.ts. */
+  ...AI_ROUTING_ENV_SHAPE,
+  /** `on` (default): weekly reports go through the Message Batches API (50% price); `off`: one normal call per site. */
+  AI_WEEKLY_BATCH: z.preprocess(
     (v) => (v === '' ? undefined : v),
-    z.string().min(1).default('claude-opus-5-5'),
+    z.enum(['on', 'off']).default('on'),
   ),
   /** Per-tenant monthly AI budget in USD; over it, new calls are refused (alarms are unaffected). */
   AI_TENANT_MONTHLY_BUDGET_USD: z.coerce.number().min(0).max(100_000).default(5),
@@ -205,16 +209,34 @@ export interface WorkerConfig extends DbConfig, MailConfig {
   readonly mailRatePerMinute: number;
   readonly mailDailyCap: number;
   readonly aiMode: 'live' | 'fixture' | 'off';
-  readonly aiModel: string;
+  /** The model of each AI task; every one is in the price table (checked at load). */
+  readonly aiModels: ModelRouting['models'];
+  /** False: an unusable answer is never retried on a bigger model. */
+  readonly aiEscalation: boolean;
+  /** False: weekly reports are one normal call per site (no Message Batch). Live mode only. */
+  readonly aiWeeklyBatch: boolean;
   readonly aiTenantMonthlyBudgetUsd: number;
   readonly billing: BillingConfig;
 }
 
-export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
+/**
+ * `warn` receives the one-line warnings (the process entry passes a logger; the module's second
+ * load stays silent, so a removed setting is reported once).
+ */
+export function loadWorkerConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  warn: (message: string) => void = () => undefined,
+): WorkerConfig {
   const parsed = WorkerConfigSchema.safeParse(env);
   if (!parsed.success) throw new Error(describeIssues(parsed.error));
   const d = parsed.data;
   const aiMode = d.AI_MODE ?? 'off';
+  const routing = routingFromParsed(d);
+  if (env['AI_MODEL']) {
+    warn(
+      'AI_MODEL is ignored: set AI_MODEL_DIAGNOSIS, AI_MODEL_QUESTION, AI_MODEL_HELP and AI_MODEL_WEEKLY_REPORT instead',
+    );
+  }
   if (aiMode === 'live' && !d.ANTHROPIC_API_KEY) {
     throw new Error('Invalid configuration: ANTHROPIC_API_KEY: required when AI_MODE is live');
   }
@@ -240,7 +262,9 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     mailRatePerMinute: d.MAIL_RATE_PER_MINUTE,
     mailDailyCap: d.MAIL_DAILY_CAP,
     aiMode,
-    aiModel: d.AI_MODEL,
+    aiModels: routing.models,
+    aiEscalation: routing.escalation,
+    aiWeeklyBatch: d.AI_WEEKLY_BATCH === 'on',
     aiTenantMonthlyBudgetUsd: d.AI_TENANT_MONTHLY_BUDGET_USD,
     billing: loadBillingConfig(env),
   };

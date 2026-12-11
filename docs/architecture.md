@@ -494,7 +494,8 @@ model through the `AiClient` port and stores the result:
   minute 5) queues a `weekly-site` job for every site whose local time is Monday 08:00 to 11:59 and
   that has no report for the previous Monday-to-Sunday week; the unique key and the job id dedupe.
   The report is e-mailed (notification kind `WEEKLY`, DIGEST priority and soft cap) to the owners and
-  the admins assigned to the site; employees get no weekly report.
+  the admins assigned to the site; employees get no weekly report. In live mode the sweep does not
+  queue a job per site: see "Weekly reports through Message Batches" below.
 - `AiQuestion`: `POST /api/devices/:id/questions` (`device:read` plus device scope, 10 per hour per
   user and 60 per hour per tenant) stores it `pending` and answers 202 `{ id }`; the API only
   enqueues. `GET /api/questions/:id` is for the asker or the tenant's OWNER; the other tenant is 404.
@@ -504,14 +505,100 @@ model through the `AiClient` port and stores the result:
   job that finds its report already stored plans the e-mails again (idempotent), so a failure
   between saving and queueing loses nothing.
 - `AiUsage` per call (tenant, task, model, input, output, cache read and write tokens, estimated
-  cost, and a unique `jobKey`, the queue job id, so a retry after a recorded call records nothing
-  twice). `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM) aggregates it per tenant and task.
+  cost, `escalated`, `batch`, and a unique `jobKey`, the queue job id, so a retry after a recorded call
+  records nothing twice: the key is `<jobKey>#<attempt>` with the BullMQ attempt number, so a retried job that
+  repeats a billed call records it, while an exact replay of one attempt records nothing twice; the
+  escalated call of an attempt uses `<jobKey>#<attempt>:escalated`).
+  `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM) aggregates it per tenant and task
+  (`rows`, with `escalatedCalls` and `batchCalls`), per model (`byModel`) and the month's
+  `escalations` and `batchCalls`.
+  `AiDiagnosis` and `WeeklyReport` rows carry the `model` that produced the final answer and
+  `escalated`.
+
+**Model routing and escalation.** Each task runs on the smallest model that fits, set per task:
+
+| Task | Variable | Default | Effort |
+|---|---|---|---|
+| diagnosis | `AI_MODEL_DIAGNOSIS` | `claude-haiku-5-5` | medium |
+| question | `AI_MODEL_QUESTION` | `claude-haiku-5-5` | low |
+| help | `AI_MODEL_HELP` | `claude-haiku-5-5` | low |
+| weekly report | `AI_MODEL_WEEKLY_REPORT` | `claude-sonnet-5-5` | medium |
+
+`AI_MODEL` (one model for everything) no longer exists; if it is still set the worker logs one
+warning and ignores it. Every configured model must be in the price table or the worker refuses to
+start, so an unpriced model never passes the budget. Escalation (`AI_ESCALATION`, default `on`,
+`off` disables it) happens at most once per call, one step up: haiku-5-5 to sonnet-5-5, sonnet-5-5 to
+opus-5-5; opus has no next step. It is triggered by an output that fails schema parsing, by
+`stop_reason: max_tokens`, or by a 5xx (overloaded included) that persists after the client's own
+retry. It is never triggered by a `refusal` (stored as `refused`: Haiku 5.5 has no server-side
+fallback, and only `claude-opus-5-*` sends the fallback beta) nor by `budget_exceeded`. The
+escalated call re-runs `count_tokens` for the bigger model (the tokenizers differ) and the budget
+gate again, and sends the same request; both calls are recorded with their own model, tokens and
+cost. A parsed answer that contradicts the facts it was given is unusable too (next paragraph).
+
+**Fact checks.** In live mode every parsed answer goes through a deterministic validator
+(`src/ai/fact-checks.ts`) against the context the model was given. The checks only read structured
+output fields, never the free text, and are conservative: the diagnosis urgency cannot be `low`
+while a temperature or power-loss alarm of the same probe is still open; in a weekly report every
+equipment line and every risk names a device of the site (case, accent and spacing insensitive), a
+device appears once, there are no more lines than devices, and a `high` or `critical` risk needs a
+fact behind it (an alarm in the week, or a daily reading beyond the limits in force); a question
+or help answer lists `usedData` only when the context had data. A failing check makes the answer
+unusable: the runner escalates once (same path as a schema failure). On the FINAL model (the
+escalated call, or when no escalation is possible: `AI_ESCALATION=off`, an Opus primary) the checks
+are advisory: a schema-valid answer is never failed. It is kept and stored with status `ok`, the reason
+`fact_check:<code>` in `failureReason`, and a warning in the log. A weekly risk with an empty
+equipment name (or "local", "geral", "todos os equipamentos", "site") is a site-wide risk and passes the
+name check; the weekly prompt and its examples say to use an empty name for it. The context has no
+battery or data-gap facts, so `urgent_risk_without_facts` counts alarms (which include offline and
+probe-fault codes) and readings beyond the limits. The schema has no structured field for
+temperatures, durations, prices or ids, so those are not checked (that would mean parsing free text).
+Fixture replay never runs them, and a failed check is never an alarm input: alarms do not depend on
+the AI.
+
+**Weekly reports through Message Batches.** With `AI_WEEKLY_BATCH=on` (default, live mode only) the
+hourly sweep builds each due site's request exactly as a normal call would (same prompt, schema,
+model and effort, the `count_tokens` shrink, the per-tenant budget gate; a tenant over budget gets
+its `budget_exceeded` row and no request) and submits them as ONE Message Batch per reported week
+through `messages.batches.create`. The request params are the normal ones without the server-side
+fallback parameter (not accepted on batches) and with the plain JSON-schema output format. `custom_id`
+is the id of an `AiBatchItem` row, never a name. `AiBatch` is platform-level (id, `providerBatchId`
+unique, task, week, status, submittedAt, endedAt, requestCount, error; reached only through the system
+client, see `ai/ai-batch-directory.ts`); `AiBatchItem` is tenant-owned (site, week, state
+`submitted`, `stored` or `fallback`). A repeatable job (`batch-poll`, every 10 minutes) retrieves the
+open batches. When one has `ended` its results are streamed: a `succeeded` result is parsed with the
+schema and the fact checks, stored and e-mailed (once per site and week: the report row is unique and
+the notification rows are idempotent). An `errored`, `expired` or `canceled` result, a missing result,
+hands that site to the normal `weekly-site` job on the routed model. Unparseable or cut-off text, or a
+failed fact check, is a model-quality failure: the fallback job carries `escalate` and starts on the
+next model up with ONE call (with escalation off, or no bigger model, it is the usual single call). A
+`refusal` is final: stored as `refused`, no fallback. A batch not ended 24 hours after its submission
+is cancelled and then polled until the provider reports it `ended` (at most one more hour; after that
+every unstored item falls back), so every `succeeded` result, which the provider bills, is stored
+like a normal end. Each item is stored in isolation: a throw is counted on the item, the third in a
+row gives up on it (normal fallback) without blocking the others, and an `ended` batch whose items
+are not all resolved 24 hours after ending is force-resolved the same way. The batch and item rows are
+persisted before `messages.batches.create` is called; if the worker dies in between, the row has no
+provider id and after 30 minutes its sites fall back. The provider has no client idempotency key and the
+batch listing is not part of the documented surface this uses, so such an orphan batch cannot be
+found: residual risk, one batch billed at 50% and ignored. A batch whose submission failed falls back
+the same way. The batch request shape (`output_config.format` json_schema) was confirmed with a live
+probe on `claude-haiku-5-5`: the batch succeeded and returned valid JSON. The batch budget gate runs when
+requests are built, before any of the batch is billed, so the budget can be overshot by up to one
+batch at 50% of the price (like the runner's concurrency overshoot, bounded and documented). `AI_WEEKLY_BATCH=off`
+restores one normal call per site (batches already in flight are still collected). Batch calls are
+billed by the provider at 50% of the standard price on every token kind (input, output, cache write
+and cache read), so `prices.ts` halves them and `AiUsage.batch` marks them; the budget gate counts
+the discounted cost. Batches finish within 24 hours (most within an hour), so a report can arrive
+later than the per-site path would deliver it. Cache hits inside a concurrent batch are best effort.
 
 **Budget.** `AI_TENANT_MONTHLY_BUDGET_USD` (default 5): before each call the worker sums the
 tenant's `AiUsage.costUsd` of the calendar month (UTC); at or over the budget the result is stored as
 `budget_exceeded` and no call is made. Cost comes from one price table (`src/ai/prices.ts`, kept in
 sync with `docs/feasibility.md`): Opus 5.5 4/20 USD per MTok, cache read 0.20, cache write 1.25x
-input; Sonnet 5.5 2/10; Haiku 5.5 0.10/0.50. It is an estimate from the usage the API reports, not an
+input; Sonnet 5.5 2/10, cache read 0.20; Haiku 5.5 0.10/0.50, cache read 0.01 (Haiku 5.5 costs
+0.50/2.50 above 100K-token prompts; the task budgets are at most 12K tokens, so the base rate always
+applies, asserted by a test). It is an estimate from the usage the API reports, not an
 invoice, and a refused attempt on the fallback chain is billed by the API but not counted. A model
 missing from the table (a new release) is estimated at the most expensive entry and logged as a
 warning, so it can never slip past the budget; a dated alias (`claude-opus-5-5-2026...`) matches its
@@ -528,19 +615,22 @@ the triggering event; weekly reports use the week's data of every device of the 
 over it the oldest aggregates, events and alarms are dropped level by level and recounted, and a
 context that never fits is stored as `failed` (`context_too_large`). The system prompt is the
 stable instruction block (domain knowledge of refrigeration failures, output rules, pt-BR style,
-confidence and urgency guide) with `cache_control`; every date, name, id and number of a device goes
-in the user message, after it. No cache saving is claimed: it counts only once an eval run shows
-cache reads above zero (a prompt under the model's minimum cacheable size is never cached). Names of
+confidence and urgency guide, and two or three short hand-authored synthetic worked examples per task,
+validated against the task's schema in a test) with `cache_control`; every date, name, id and number
+of a device goes in the user message, after it. The block is byte-stable (a test builds it twice) and
+at least 512 tokens per task, the cache minimum of Haiku 5.5, Sonnet 5.5 and Opus 5.5. No cache
+saving is claimed: it counts only once an eval run shows cache reads above zero. Names of
 sites and equipment and the question are user-controlled: before they enter a prompt, control
 characters and newlines become spaces, double quotes become single quotes, and a name is cut at 80
 characters (`src/ai/sanitize.ts`).
 
-**Model call.** `AnthropicAiClient` calls `client.beta.messages.parse` with
+**Model call.** `AnthropicAiClient` takes the model per call (the runner decides it) and calls
+`client.beta.messages.parse` with
 `output_config: { effort, format: zodOutputFormat(schema) }` (effort `medium` for diagnoses and weekly
 reports, `low` for questions), `max_tokens` 16000, no `thinking`, sampling parameters, tools or
 prefill, and, on `claude-opus-5-*`, `betas: ['server-side-fallback-2026-07-01']` with
 `fallbacks: 'default'`. `stop_reason` `refusal` or `max_tokens`, or a null `parsed_output`, becomes a
-stored failure. SDK errors are classified most specific first: rate limit, connection and 5xx are
+stored failure (after the one escalation described above, except `refusal`). SDK errors are classified most specific first: rate limit, connection and 5xx are
 retried by BullMQ (3 attempts, exponential backoff), bad request and authentication fail at once.
 
 **Fixtures and CI.** `AI_MODE=live|fixture|off`, default `off`: a key alone never turns the paid API
@@ -552,7 +642,7 @@ unless it is `fixture`.
 task plus a hash of a small id-free summary of the context; a context without its own fixture gets the
 task's generic one, flagged in the result. The fixtures are marked `"recorded": false` while
 hand-authored; `pnpm --filter @sentinela/api ai:record` (owner, needs a key) rewrites them with
-`"recorded": true`, the model and the measured usage; like `ai:eval` it first prints the token count
+`"recorded": true`, the model (each case on the model routed to its task, no escalation) and the measured usage; like `ai:eval` it first prints the token count
 and estimated cost per case and in total and exits, and only `--yes` makes the calls. CI never
 calls the API.
 
@@ -560,8 +650,11 @@ calls the API.
 (`apps/api/eval/cases`), counts tokens, prints the estimated cost per case and in total, and stops;
 with `--yes` it runs them live, checks structure and a rubric (urgency fits the severity, the action
 names the equipment or probe, confidence in range, pt-BR), prints the measured cost and writes
-`apps/api/eval/results/<date>.md`. Neither script runs in CI. `docs/feasibility.md` is updated only
-from a measured run the owner approves.
+`apps/api/eval/results/<date>.md`. `--task <name>` keeps one task's cases; `--models haiku,sonnet,opus`
+(aliases or priced ids) runs the same cases on several models and prints a comparison table (pass or
+fail per case, tokens, cost, latency) to choose a task's model from measurements; without it each case
+runs once on its task's routed model. The estimate and the `--yes` gate always apply. Neither script
+runs in CI. `docs/feasibility.md` is updated only from a measured run the owner approves.
 
 ## Billing
 

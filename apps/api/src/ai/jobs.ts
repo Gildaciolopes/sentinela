@@ -10,7 +10,7 @@ import {
   type SiteCtx,
   type WeeklyCtx,
 } from './context.js';
-import { AiFatalError, AiRetryableError } from './client.js';
+import { AiFatalError, AiRetryableError, type AiTask } from './client.js';
 import {
   DIAGNOSED_CODES,
   type DiagnoseJob,
@@ -18,8 +18,10 @@ import {
   type QuestionJob,
   type WeeklySiteJob,
 } from './queue.js';
+import { checkDiagnosis, checkHelp, checkQuestion, checkWeekly } from './fact-checks.js';
 import { fatalReason, type AiRunner, type RunOutcome } from './runner.js';
 import { weekWindow } from './week.js';
+import type { WeeklyBatch } from './weekly-batch.js';
 
 export type AiRowStatus = 'ok' | 'failed' | 'refused' | 'budget_exceeded';
 
@@ -27,12 +29,27 @@ export interface DiagnosisRecord {
   status: AiRowStatus;
   failureReason: string | null;
   output: DiagnosisOutput | null;
+  /** The model that produced the final answer (the last one called when there is none). */
   model: string;
+  /** True when that was the second, escalated call. */
+  escalated: boolean;
 }
 
 export type WeeklyRecord =
-  | { status: 'ok'; output: WeeklyReportOutput; model: string }
-  | { status: Exclude<AiRowStatus, 'ok'>; failureReason: string | null; model: string };
+  | {
+      status: 'ok';
+      output: WeeklyReportOutput;
+      model: string;
+      escalated: boolean;
+      /** A fact check that failed on the final model: the answer was kept (stored as the reason). */
+      factCheckWarning?: string;
+    }
+  | {
+      status: Exclude<AiRowStatus, 'ok'>;
+      failureReason: string | null;
+      model: string;
+      escalated: boolean;
+    };
 
 export interface SiteRef {
   id: string;
@@ -117,19 +134,33 @@ export interface JobQueue {
 async function attempt<T>(
   run: () => Promise<RunOutcome<T>>,
   finalAttempt: boolean,
+  model: string,
 ): Promise<RunOutcome<T>> {
   try {
     return await run();
   } catch (error) {
     if (error instanceof AiRetryableError) {
-      if (finalAttempt) return { status: 'failed', reason: 'provider_unavailable' };
+      if (finalAttempt) {
+        return { status: 'failed', reason: 'provider_unavailable', model, escalated: false };
+      }
       throw error; // BullMQ retries with backoff
     }
     return {
       status: 'failed',
       reason: error instanceof AiFatalError ? fatalReason(error) : 'error',
+      model,
+      escalated: false,
     };
   }
+}
+
+export interface AiJobsOptions {
+  /** Run the deterministic fact checks (fact-checks.ts) on parsed answers. Live mode only. */
+  factChecks?: boolean;
+  /** The batch flow: polled every 10 minutes, and used by the weekly sweep unless `batchSubmit` is false. */
+  batch?: WeeklyBatch;
+  /** `AI_WEEKLY_BATCH=off`: the sweep queues one normal job per site; in-flight batches are still polled. */
+  batchSubmit?: boolean;
 }
 
 /** The handlers of the `ai` queue. Pure over their ports, so the tests need no Redis or database. */
@@ -137,13 +168,15 @@ export class AiJobs {
   constructor(
     private readonly store: AiStore & HelpStore,
     private readonly runner: AiRunner,
-    private readonly model: string,
+    /** The routed model of each task: stored on a row whose call never reached an answer. */
+    private readonly models: Readonly<Record<AiTask, string>>,
     private readonly mail: WeeklyMailPlanner,
     private readonly queue: JobQueue,
+    private readonly options: AiJobsOptions = {},
   ) {}
 
   /** Diagnosis of one alarm. Returns what happened, for logs and tests. */
-  async diagnose(job: DiagnoseJob, finalAttempt: boolean): Promise<string> {
+  async diagnose(job: DiagnoseJob, finalAttempt: boolean, attemptsMade = 0): Promise<string> {
     const ctx = await this.store.diagnosisContext(job.tenantId, job.alarmId);
     if (!ctx) return 'gone';
     if (!DIAGNOSED_CODES.includes(ctx.trigger.code)) return 'skipped';
@@ -155,20 +188,34 @@ export class AiJobs {
           (level) => diagnosisRequest(ctx.site, ctx.device, ctx.trigger, level),
           new Date(),
           `diagnose-${job.alarmId}`,
+          this.options.factChecks ? (o) => checkDiagnosis(o, ctx.trigger, ctx.device) : undefined,
+          { attempt: attemptsMade },
         ),
       finalAttempt,
+      this.models.diagnosis,
     );
     const created = await this.store.saveDiagnosis(job.tenantId, job.alarmId, {
       status: outcome.status,
-      failureReason: 'reason' in outcome ? outcome.reason : null,
+      failureReason:
+        'reason' in outcome
+          ? outcome.reason
+          : outcome.status === 'ok'
+            ? (outcome.factCheckWarning ?? null)
+            : null,
       output: outcome.status === 'ok' ? outcome.output : null,
-      model: outcome.status === 'ok' ? outcome.model : this.model,
+      model: 'model' in outcome ? outcome.model : this.models.diagnosis,
+      escalated: 'escalated' in outcome ? outcome.escalated : false,
     });
     return created ? outcome.status : 'exists';
   }
 
   /** Answers one question; the row says pending until this finishes. */
-  async answer(job: QuestionJob, finalAttempt: boolean, now = new Date()): Promise<string> {
+  async answer(
+    job: QuestionJob,
+    finalAttempt: boolean,
+    now = new Date(),
+    attemptsMade = 0,
+  ): Promise<string> {
     const q = await this.store.question(job.tenantId, job.questionId);
     if (!q || q.status !== 'pending') return 'noop';
     const ctx = await this.store.questionContext(job.tenantId, q.deviceId);
@@ -184,8 +231,11 @@ export class AiJobs {
           (level) => questionRequest(ctx.site, ctx.device, q.question, now, level),
           now,
           `question-${job.questionId}`,
+          this.options.factChecks ? (o) => checkQuestion(o, ctx.site, ctx.device) : undefined,
+          { attempt: attemptsMade },
         ),
       finalAttempt,
+      this.models.question,
     );
     if (outcome.status === 'ok') {
       await this.store.finishQuestion(job.tenantId, q.id, 'answered', outcome.output, null, now);
@@ -204,21 +254,29 @@ export class AiJobs {
   }
 
   /** Answers one checkout help question; the row says pending until this finishes. */
-  async help(job: HelpJob, finalAttempt: boolean, now = new Date()): Promise<string> {
+  async help(
+    job: HelpJob,
+    finalAttempt: boolean,
+    now = new Date(),
+    attemptsMade = 0,
+  ): Promise<string> {
     const q = await this.store.helpRequest(job.tenantId, job.helpId);
     if (!q || q.status !== 'pending') return 'noop';
     const pricing = await this.store.helpPricing();
-    const ctx: HelpCtx = { ...pricing, quote: q.quote };
+    const helpCtx: HelpCtx = { ...pricing, quote: q.quote };
     const outcome = await attempt(
       () =>
         this.runner.run(
           job.tenantId,
           'help',
-          (level) => (level === 0 ? helpRequest(ctx, q.question) : null),
+          (level) => (level === 0 ? helpRequest(helpCtx, q.question) : null),
           now,
           `help-${job.helpId}`,
+          this.options.factChecks ? (o) => checkHelp(o, helpCtx) : undefined,
+          { attempt: attemptsMade },
         ),
       finalAttempt,
+      this.models.help,
     );
     if (outcome.status === 'ok') {
       await this.store.finishHelp(job.tenantId, q.id, 'answered', outcome.output, null, now);
@@ -241,7 +299,7 @@ export class AiJobs {
    * already stored (a retry after the e-mail planning failed) plans the e-mails again: planning is
    * idempotent, so every recipient gets exactly one.
    */
-  async weeklySite(job: WeeklySiteJob, finalAttempt: boolean): Promise<string> {
+  async weeklySite(job: WeeklySiteJob, finalAttempt: boolean, attemptsMade = 0): Promise<string> {
     const ref = await this.store.weeklyReportRef(job.tenantId, job.siteId, job.weekStart);
     if (ref) {
       if (ref.status === 'ok') await this.mail.plan(job.tenantId, job.siteId, ref.id);
@@ -257,14 +315,18 @@ export class AiJobs {
           (level) => weeklyRequest(ctx, level),
           new Date(),
           `weekly-${job.siteId}-${job.weekStart}`,
+          this.options.factChecks ? (o) => checkWeekly(o, ctx) : undefined,
+          { attempt: attemptsMade, startEscalated: job.escalate === true },
         ),
       finalAttempt,
+      this.models.weekly_report,
     );
     if (outcome.status !== 'ok') {
       await this.store.saveWeeklyReport(job.tenantId, job.siteId, job.weekStart, {
         status: outcome.status,
         failureReason: 'reason' in outcome ? outcome.reason : outcome.status,
-        model: this.model,
+        model: 'model' in outcome ? outcome.model : this.models.weekly_report,
+        escalated: 'escalated' in outcome ? outcome.escalated : false,
       });
       return outcome.status;
     }
@@ -272,19 +334,29 @@ export class AiJobs {
       status: 'ok',
       output: outcome.output,
       model: outcome.model,
+      escalated: outcome.escalated,
+      ...(outcome.factCheckWarning ? { factCheckWarning: outcome.factCheckWarning } : {}),
     });
     if (!id) return 'exists';
     await this.mail.plan(job.tenantId, job.siteId, id);
     return 'ok';
   }
 
-  /** Hourly: queue a report job for every site that is inside its Monday window and has none yet. */
+  /**
+   * Hourly: for every site that is inside its Monday window and has no report yet, queue a report
+   * job, or (batch mode) submit them all as one Message Batch. Returns how many were handed on.
+   */
   async weeklySweep(now: Date): Promise<number> {
     let queued = 0;
+    const due: { site: SiteRef; weekStart: string }[] = [];
     for (const site of await this.store.allSites()) {
       const w = weekWindow(now, site.timezone);
       if (!w.eligible) continue;
       if (await this.store.weeklyReportExists(site.tenantId, site.id, w.weekStart)) continue;
+      if (this.options.batch && this.options.batchSubmit !== false) {
+        due.push({ site, weekStart: w.weekStart });
+        continue;
+      }
       await this.queue.enqueueWeekly({
         tenantId: site.tenantId,
         siteId: site.id,
@@ -292,6 +364,14 @@ export class AiJobs {
       });
       queued += 1;
     }
+    if (this.options.batch && this.options.batchSubmit !== false && due.length > 0) {
+      queued = await this.options.batch.submit(due, now);
+    }
     return queued;
+  }
+
+  /** Every 10 minutes: store the results of ended batches (and give up on stale ones). */
+  async pollBatches(now: Date): Promise<number> {
+    return this.options.batch ? this.options.batch.poll(now) : 0;
   }
 }

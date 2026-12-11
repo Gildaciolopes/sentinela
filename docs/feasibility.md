@@ -110,6 +110,16 @@ machine raises it; Claude explains it seconds later.
 
 A heavy user (five times the workload above) on Opus 5.5 costs about US$ 3.90 per device-month.
 
+**With per-task routing (estimated, not measured).** The worker sends diagnoses and questions to
+Haiku 5.5 and the weekly report to Sonnet 5.5 (`AI_MODEL_*`, see `docs/architecture.md`). Per call the
+estimate is `input_tokens / 1e6 x input_price + output_tokens / 1e6 x output_price`, summed over the
+workload table above with no cache hits and no escalation: 4 diagnoses x (3,000 x 0.10 + 1,500 x 0.50)
++ 4 weekly reports x (6,000 x 2.00 + 2,000 x 10.00) + 10 questions x (4,000 x 0.10 + 1,000 x 0.50),
+all divided by 1e6, is about US$ 0.14 per device-month. These are assumptions, not a run: Haiku 5.5's
+newer tokenizer counts the same text as about 30% more tokens, each escalated call adds one more call
+at the next model's price, and quality on these tasks has to be confirmed with `ai:eval --models`
+before this figure is relied on.
+
 The figures above assume no cache hits. Possible levers, none of them counted until measured:
 prompt caching of the stable system prompt and machine profile (cache reads are billed at a
 fraction of input; the system prompt is marked cacheable, but no evaluation run has shown cache

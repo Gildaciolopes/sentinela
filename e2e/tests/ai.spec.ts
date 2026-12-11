@@ -144,7 +144,13 @@ test('the platform sees AI usage per tenant without any content', async () => {
   const month = new Date().toISOString().slice(0, 7);
   const res = await platform.get(`/api/platform/ai-usage?month=${month}`);
   expect(res.status()).toBe(200);
-  const { rows } = (await res.json()) as { rows: { task: string; calls: number }[] };
+  const { rows, byModel, escalations } = (await res.json()) as {
+    rows: { task: string; calls: number }[];
+    byModel: { model: string; calls: number }[];
+    escalations: number;
+  };
   expect(rows.some((r) => r.task === 'diagnosis' && r.calls >= 1)).toBe(true);
+  expect(byModel.reduce((n, m) => n + m.calls, 0)).toBeGreaterThanOrEqual(1);
+  expect(escalations).toBeGreaterThanOrEqual(0);
   expect((await freshOwner.get(`/api/platform/ai-usage?month=${month}`)).status()).toBe(403);
 });

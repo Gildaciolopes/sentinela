@@ -24,6 +24,11 @@ export interface WeeklySiteJob {
   siteId: string;
   /** Monday of the reported week, `YYYY-MM-DD` in the site's zone. */
   weekStart: string;
+  /**
+   * Set by the batch fallback when the batch answer was unusable: the job starts on the next model
+   * up (one call). Without escalation it is the usual single call on the routed model.
+   */
+  escalate?: boolean;
 }
 
 /** Alarm codes that get a diagnosis. */

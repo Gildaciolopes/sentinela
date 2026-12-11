@@ -148,7 +148,14 @@ describe('loadWorkerConfig', () => {
       mailRatePerMinute: 20,
       mailDailyCap: 450,
       aiMode: 'off',
-      aiModel: 'claude-opus-5-5',
+      aiModels: {
+        diagnosis: 'claude-haiku-5-5',
+        question: 'claude-haiku-5-5',
+        help: 'claude-haiku-5-5',
+        weekly_report: 'claude-sonnet-5-5',
+      },
+      aiEscalation: true,
+      aiWeeklyBatch: true,
       aiTenantMonthlyBudgetUsd: 5,
       billing: { provider: 'fake', asaasBaseUrl: SANDBOX, production: false },
     });
@@ -166,10 +173,53 @@ describe('loadWorkerConfig', () => {
     expect(
       loadWorkerConfig({
         ...worker,
-        AI_MODEL: 'claude-sonnet-5-5',
         AI_TENANT_MONTHLY_BUDGET_USD: '12.5',
       }),
-    ).toMatchObject({ aiModel: 'claude-sonnet-5-5', aiTenantMonthlyBudgetUsd: 12.5 });
+    ).toMatchObject({ aiTenantMonthlyBudgetUsd: 12.5 });
+  });
+
+  it('AI routing: a model per task, escalation on by default, every model must be priced', () => {
+    expect(
+      loadWorkerConfig({
+        ...worker,
+        AI_MODEL_DIAGNOSIS: 'claude-sonnet-5-5',
+        AI_MODEL_QUESTION: 'claude-opus-5-5',
+        AI_MODEL_HELP: '',
+        AI_MODEL_WEEKLY_REPORT: 'claude-opus-5-5',
+        AI_ESCALATION: 'off',
+      }),
+    ).toMatchObject({
+      aiModels: {
+        diagnosis: 'claude-sonnet-5-5',
+        question: 'claude-opus-5-5',
+        help: 'claude-haiku-5-5', // empty means the default
+        weekly_report: 'claude-opus-5-5',
+      },
+      aiEscalation: false,
+    });
+    expect(loadWorkerConfig({ ...worker, AI_ESCALATION: '' }).aiEscalation).toBe(true);
+    expect(() => loadWorkerConfig({ ...worker, AI_ESCALATION: 'maybe' })).toThrow(/AI_ESCALATION/);
+    expect(loadWorkerConfig({ ...worker, AI_WEEKLY_BATCH: 'off' }).aiWeeklyBatch).toBe(false);
+    expect(loadWorkerConfig({ ...worker, AI_WEEKLY_BATCH: '' }).aiWeeklyBatch).toBe(true);
+    expect(() => loadWorkerConfig({ ...worker, AI_WEEKLY_BATCH: 'maybe' })).toThrow(
+      /AI_WEEKLY_BATCH/,
+    );
+    // an unpriced model could never be held to the budget: the config refuses it
+    expect(() => loadWorkerConfig({ ...worker, AI_MODEL_HELP: 'claude-mystery-9' })).toThrow(
+      /AI_MODEL_HELP.*price table/,
+    );
+  });
+
+  it('AI_MODEL is gone: if it is still set, one warning says it is ignored', () => {
+    const warnings: string[] = [];
+    const cfg = loadWorkerConfig({ ...worker, AI_MODEL: 'claude-opus-5-5' }, (m) =>
+      warnings.push(m),
+    );
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/AI_MODEL is ignored/);
+    expect(cfg.aiModels.diagnosis).toBe('claude-haiku-5-5');
+    loadWorkerConfig(worker, (m) => warnings.push(m));
+    expect(warnings).toHaveLength(1); // not set: silent
   });
 
   it('reads the alert settings', () => {
