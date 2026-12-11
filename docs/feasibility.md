@@ -110,24 +110,25 @@ machine raises it; Claude explains it seconds later.
 
 A heavy user (five times the workload above) on Opus 5.5 costs about US$ 3.90 per device-month.
 
-**With per-task routing (estimated, not measured).** The worker sends diagnoses and questions to
-Haiku 5.5 and the weekly report to Sonnet 5.5 (`AI_MODEL_*`, see `docs/architecture.md`). Per call the
-estimate is `input_tokens / 1e6 x input_price + output_tokens / 1e6 x output_price`, summed over the
-workload table above with no cache hits and no escalation: 4 diagnoses x (3,000 x 0.10 + 1,500 x 0.50)
-+ 4 weekly reports x (6,000 x 2.00 + 2,000 x 10.00) + 10 questions x (4,000 x 0.10 + 1,000 x 0.50),
-all divided by 1e6, is about US$ 0.14 per device-month. These are assumptions, not a run: Haiku 5.5's
-newer tokenizer counts the same text as about 30% more tokens, each escalated call adds one more call
-at the next model's price, and quality on these tasks has to be confirmed with `ai:eval --models`
-before this figure is relied on.
+**With per-task routing (measured on 2026-12-11).** The worker sends diagnoses and questions to
+Haiku 5.5 and the weekly report to Sonnet 5.5 (`AI_MODEL_*`, see `docs/architecture.md`). A live
+`ai:eval --models haiku,sonnet,opus` run over the 8 evaluation cases
+([apps/api/eval/results/2026-12-11.md](../apps/api/eval/results/2026-12-11.md)) passed 8/8 cases on
+Haiku, 8/8 on Sonnet and 7/8 on Opus (one failed check on the freezing case), for US$ 0.30 in
+total. Measured per call, with the system prompt written to the cache (no cache hit, the
+pessimistic case for calls that are hours apart): a Haiku diagnosis cost up to US$ 0.0017, a Haiku
+answer to a question about US$ 0.0006 and a Sonnet weekly report about US$ 0.016 (US$ 0.008 through
+the Message Batches API, which the worker uses by default). Scaled to the workload counts above
+(4 diagnoses, 4 weekly reports, 10 questions), that is about **US$ 0.04 per device-month** with
+batches and US$ 0.08 without, against the US$ 0.78 of everything on Opus 5.5. Limits: the 8 cases
+are synthetic contexts, real contexts may be longer, and each escalated call adds one call at the
+next model's price. Re-run the eval after changing prompts or models.
 
-The figures above assume no cache hits. Possible levers, none of them counted until measured:
-prompt caching of the stable system prompt and machine profile (cache reads are billed at a
-fraction of input; the system prompt is marked cacheable, but no evaluation run has shown cache
-reads above zero yet, and a prompt below the model's minimum cacheable size is never cached), the
-Message Batches API for weekly
-reports (asynchronous, 50% cheaper), and choosing the model per task after measuring quality on
-a fixed evaluation set (for example a smaller model for short summaries, the strongest model for
-diagnoses). Prices change; re-check the official pricing page before quoting a customer.
+The model table above assumes no cache hits. In the eval run, calls within a few minutes of each
+other read the cached system prompt (about 4,200 tokens for diagnoses), so bursts of alarms cost
+less than the figures above. Per-task models and batches for weekly reports are already counted
+in the measured figure. Prices change; re-check the official pricing page before quoting a
+customer.
 
 **Conclusion:** even at the most capable model the AI costs a few reais per device per month,
 small next to any plausible subscription (vendors of comparable compressor monitoring quote

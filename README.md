@@ -51,8 +51,10 @@ diagnoses written by a language model.
 
 **Phase 3: AI diagnosis**
 - [x] Diagnosis per anomaly event, weekly report, questions about a machine (Claude, in a worker);
-      tested in CI with hand-authored fixtures. The live evaluation and the measured cost are still to
-      be run.
+      Haiku for diagnoses and questions, Sonnet for weekly reports (batched). CI replays responses
+      recorded from the live API on 2026-12-11; a live eval of 8 synthetic cases the same day passed
+      8/8 on Haiku and Sonnet and measured about US$ 0.04 per device-month (see
+      [eval results](apps/api/eval/results/2026-12-11.md) and [feasibility](docs/feasibility.md)).
 
 **Billing (built for the gateway sandbox; live only with customers)**
 - [x] One subscription per tenant priced by device count (volume tiers) with a per-site breakdown,

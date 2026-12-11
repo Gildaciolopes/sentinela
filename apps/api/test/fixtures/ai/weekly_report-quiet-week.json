@@ -1,37 +1,37 @@
 {
-  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones.",
-  "recorded": false,
+  "recorded": true,
   "task": "weekly_report",
   "case": "quiet-week",
   "contextSummary": "weekly;devices=1",
-  "model": "claude-opus-5-5",
+  "model": "claude-sonnet-5-5",
   "usage": {
-    "inputTokens": 5200,
-    "outputTokens": 3100,
-    "cacheReadTokens": 2900,
-    "cacheWriteTokens": 0
+    "inputTokens": 634,
+    "outputTokens": 460,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 4343
   },
   "response": {
-    "summary": "Semana tranquila no local: o equipamento ficou dentro da faixa na maior parte do tempo, com um alarme curto que se normalizou sozinho.",
+    "summary": "Semana tranquila para o Freezer 2. A temperatura ficou dentro dos limites todos os dias. Houve apenas um alarme de porta aberta, de 12 minutos, já encerrado.",
     "highlights": [
-      "Temperatura estável durante a semana",
-      "Nenhum alarme ficou aberto sem resolução"
+      "Freezer 2 com máximas de -18,5 °C todos os dias, abaixo do limite de -15 °C.",
+      "Mínimas de -20,5 °C, dentro da faixa permitida (mínimo de -25 °C).",
+      "Leituras completas em todos os 7 dias (1440 por dia), sem falhas de conexão."
     ],
     "risks": [
       {
-        "equipment": "Equipamento principal",
-        "risk": "Um alarme de porta aberta na semana sugere checar a vedação.",
+        "equipment": "Freezer 2",
+        "risk": "Um alarme de porta aberta em 05/12, das 07:00 às 07:12 (12 minutos). Os dados diários não mostram aumento de temperatura, então o alimento não deve ter sido afetado. O alarme segue sem reconhecimento.",
         "urgency": "low"
       }
     ],
     "actions": [
-      "Conferir a borracha de vedação da porta",
-      "Manter o condensador limpo antes do verão"
+      "Reconhecer o alarme de porta aberta de 05/12 no Sentinela.",
+      "Se a porta voltar a ficar aberta, conferir se está bem fechada e se a borracha de vedação está em bom estado."
     ],
     "equipment": [
       {
-        "name": "Equipamento principal",
-        "line": "Dentro da faixa, 1 alarme curto de porta"
+        "name": "Freezer 2",
+        "line": "Estável entre -20,5 e -18,5 °C; uma porta aberta por 12 minutos em 05/12, já encerrada."
       }
     ]
   }

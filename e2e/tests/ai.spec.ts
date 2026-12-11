@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import {
   AlarmWithAckListSchema,
@@ -92,8 +93,15 @@ test('an ANOMALY alarm gets a diagnosis within 30 s, shown in the alarm detail',
   const diagnosis = DiagnosisViewSchema.parse(body.diagnosis);
   expect(diagnosis.status).toBe('ok');
   if (diagnosis.status === 'ok') {
-    expect(diagnosis.causeCategory).toBe('fan_or_bearing');
-    expect(diagnosis.urgency).toBe('medium');
+    // The worker replays the recorded fixture, so the alarm shows exactly its response.
+    const fixture = JSON.parse(
+      readFileSync(
+        new URL('../../apps/api/test/fixtures/ai/diagnosis-anomaly-bearing.json', import.meta.url),
+        'utf8',
+      ),
+    ) as { response: { causeCategory: string; urgency: string } };
+    expect(diagnosis.causeCategory).toBe(fixture.response.causeCategory);
+    expect(diagnosis.urgency).toBe(fixture.response.urgency);
     expect(diagnosis.confidence).toBeGreaterThan(0);
     expect(diagnosis.confidence).toBeLessThanOrEqual(1);
     expect(diagnosis.recommendedAction.length).toBeGreaterThan(10);

@@ -640,8 +640,8 @@ on, `live` must be set explicitly (and without a key it is a startup error). `ma
 unless it is `fixture`.
 `fixture` (CI and the e2e stack) replays `apps/api/test/fixtures/ai/<task>-<case>.json`, chosen by the
 task plus a hash of a small id-free summary of the context; a context without its own fixture gets the
-task's generic one, flagged in the result. The fixtures are marked `"recorded": false` while
-hand-authored; `pnpm --filter @sentinela/api ai:record` (owner, needs a key) rewrites them with
+task's generic one, flagged in the result. The generic fixtures are hand-authored
+(`"recorded": false`); the named cases were recorded from the live API on 2026-12-11; `pnpm --filter @sentinela/api ai:record` (owner, needs a key) rewrites them with
 `"recorded": true`, the model (each case on the model routed to its task, no escalation) and the measured usage; like `ai:eval` it first prints the token count
 and estimated cost per case and in total and exits, and only `--yes` makes the calls. CI never
 calls the API.
