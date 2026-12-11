@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <ostream>
@@ -21,18 +22,22 @@ struct Options {
   std::string score_list;
   long rate = 0;  // 0 = channel default
   long learn_windows = 600;
+  bool have_k = false;
+  float k = 0.0F;
   bool json = false;
 };
 
 void usage(std::ostream& os) {
   os << "usage: sentinela-anomaly --channel sound|vibration --learn LEARN_LIST --score SCORE_LIST\n"
-        "                         [--rate N] [--learn-windows L] [--json]\n"
+        "                         [--rate N] [--learn-windows L] [--k K] [--json]\n"
         "  --channel C         sound (16 kHz, 32 mel bands) or vibration (1.6 kHz, 32 linear bands)\n"
         "  --learn LIST        text file with one normal-sound WAV path per line ('#' comments)\n"
         "  --score LIST        text file with the WAV paths to score\n"
         "  --rate N            expected WAV sample rate in Hz (default 16000 / 1600); a file with\n"
         "                      another rate is an error\n"
         "  --learn-windows L   detector learning windows (default 600); calibration uses L / 2\n"
+        "  --k K               threshold multiplier: threshold = max(T_min, mean + K * std) of the\n"
+        "                      calibration scores (0.5..10, default 4, the device default)\n"
         "  --json              one JSON object per line instead of key=value lines\n"
         "exit: 0 ok, 1 usage, 2 unreadable/unsupported file or rate mismatch, 3 < 2 learning windows\n";
 }
@@ -47,6 +52,19 @@ bool parse_long(const std::string& s, long lo, long hi, long& out) {
     return false;
   }
   out = v;
+  return true;
+}
+
+bool parse_float(const std::string& s, double lo, double hi, float& out) {
+  if (s.empty()) {
+    return false;
+  }
+  char* end = nullptr;
+  const double v = std::strtod(s.c_str(), &end);
+  if (*end != '\0' || !std::isfinite(v) || v < lo || v > hi) {
+    return false;
+  }
+  out = static_cast<float>(v);
   return true;
 }
 
@@ -89,6 +107,13 @@ bool parse_args(const std::vector<std::string>& args, Options& o, std::string& e
         error = "--learn-windows must be an integer >= 2";
         return false;
       }
+    } else if (a == "--k") {
+      if (!value(v)) return false;
+      if (!parse_float(v, 0.5, 10.0, o.k)) {
+        error = "--k must be a number from 0.5 to 10";
+        return false;
+      }
+      o.have_k = true;
     } else if (a == "--json") {
       o.json = true;
     } else {
@@ -193,6 +218,9 @@ int run_anomaly_cli(const std::vector<std::string>& args, std::ostream& out, std
     cfg.f_hi_hz = cfg.sample_rate_hz / 2.0F;  // lower rates: the top band stops at Nyquist
   }
   cfg.learn_windows = static_cast<std::uint32_t>(o.learn_windows);
+  if (o.have_k) {
+    cfg.k = o.k;
+  }
   {
     AnomalyDetector probe(cfg);
     if (!probe.ok()) {

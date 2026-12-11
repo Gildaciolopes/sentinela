@@ -42,6 +42,7 @@ def run(
     score: list[Path],
     learn_windows: int | None = None,
     rate: int | None = None,
+    k: float | None = None,
 ) -> tuple[list[ClipScore], Baseline]:
     """Learn from `learn` WAV files, then score `score` WAV files (absolute paths are used)."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -63,6 +64,8 @@ def run(
             cmd += ["--learn-windows", str(learn_windows)]
         if rate is not None:
             cmd += ["--rate", str(rate)]
+        if k is not None:
+            cmd += ["--k", str(k)]
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"sentinela-anomaly exit {proc.returncode}: {proc.stderr.strip()}")
