@@ -145,14 +145,20 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
           return;
         }
         if (job.name === 'diagnose') {
-          this.logger.log(`diagnose ${await jobs.diagnose(job.data as DiagnoseJob, final)}`);
+          this.logger.log(
+            `diagnose ${await jobs.diagnose(job.data as DiagnoseJob, final, job.attemptsMade)}`,
+          );
         } else if (job.name === 'answer-question') {
-          this.logger.log(`question ${await jobs.answer(job.data as QuestionJob, final)}`);
+          this.logger.log(
+            `question ${await jobs.answer(job.data as QuestionJob, final, new Date(), job.attemptsMade)}`,
+          );
         } else if (job.name === 'answer-help') {
-          this.logger.log(`help ${await jobs.help(job.data as HelpJob, final)}`);
+          this.logger.log(
+            `help ${await jobs.help(job.data as HelpJob, final, new Date(), job.attemptsMade)}`,
+          );
         } else if (job.name === 'weekly-site') {
           this.logger.log(
-            `weekly report ${await jobs.weeklySite(job.data as WeeklySiteJob, final)}`,
+            `weekly report ${await jobs.weeklySite(job.data as WeeklySiteJob, final, job.attemptsMade)}`,
           );
         } else if (job.name === 'weekly-sweep') {
           const queued = await jobs.weeklySweep(new Date());

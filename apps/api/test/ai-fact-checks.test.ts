@@ -140,6 +140,14 @@ describe('checkWeekly', () => {
     ).toBe('unknown_risk_equipment');
   });
 
+  it('a site-wide risk (empty name, "local", "geral", "todos os equipamentos", "site") is allowed', () => {
+    for (const name of ['', '  ', 'Local', 'GERAL', 'Todos os equipamentos', 'site']) {
+      expect(
+        checkWeekly(out({ risks: [{ equipment: name, risk: 'x', urgency: 'medium' }] }), ctx),
+      ).toBeNull();
+    }
+  });
+
   it('a high or critical risk needs a fact: an alarm in the week or a reading beyond the limits', () => {
     const urgent = out({
       equipment: [{ name: 'Freezer 2', line: 'x' }],
@@ -226,16 +234,23 @@ describe('a failing check escalates once, then fails with reason fact_check', ()
     expect(planned).toHaveLength(1);
   });
 
-  it('the escalated answer fails too: stored as failed/fact_check, no e-mail, no third call', async () => {
+  it('the escalated answer fails too: advisory, the valid answer is kept with a warning and e-mailed', async () => {
     const { client, store, jobs, planned } = setup();
     client.results = [okResult(bad, { model: SONNET }), okResult(bad, { model: OPUS })];
-    expect(await jobs.weeklySite(job, false)).toBe('failed');
-    expect(client.calls).toHaveLength(2);
-    expect(store.unavailable.get('t1/s1/2026-12-07')).toEqual({
-      status: 'failed',
-      failureReason: FACT_CHECK_REASON,
-    });
-    expect(planned).toHaveLength(0);
+    expect(await jobs.weeklySite(job, false)).toBe('ok');
+    expect(client.calls).toHaveLength(2); // no third call
+    expect(store.reports.get('t1/s1/2026-12-07')).toEqual(bad);
+    expect(store.warnings.get('t1/s1/2026-12-07')).toBe(`${FACT_CHECK_REASON}:unknown_equipment`);
+    expect(store.unavailable.size).toBe(0);
+    expect(planned).toHaveLength(1);
+  });
+
+  it('a fallback job flagged escalate starts on the bigger model: one call', async () => {
+    const { client, store, jobs } = setup();
+    client.results = [okResult(good, { model: OPUS })];
+    expect(await jobs.weeklySite({ ...job, escalate: true }, false)).toBe('ok');
+    expect(client.calls.map((c) => c.model)).toEqual([OPUS]);
+    expect(store.reports.get('t1/s1/2026-12-07')).toEqual(good);
   });
 
   it('diagnosis: a "low" urgency with the alarm still open is escalated', async () => {
@@ -285,8 +300,8 @@ describe('a failing check escalates once, then fails with reason fact_check', ()
       { factChecks: true },
     );
     client.results = [okResult(bad, { model: SONNET })];
-    expect(await jobs.weeklySite(job, false)).toBe('failed');
+    expect(await jobs.weeklySite(job, false)).toBe('ok'); // advisory on the final model
     expect(client.calls).toHaveLength(1);
-    expect(store.unavailable.get('t1/s1/2026-12-07')?.failureReason).toBe(FACT_CHECK_REASON);
+    expect(store.warnings.get('t1/s1/2026-12-07')).toMatch(FACT_CHECK_REASON);
   });
 });

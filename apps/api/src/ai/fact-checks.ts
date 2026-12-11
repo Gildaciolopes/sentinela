@@ -7,8 +7,9 @@ import { promptText } from './sanitize.js';
  * (context.ts). They are conservative on purpose: only the structured fields of the output schema
  * are compared (a name, an urgency, a list length), never the free text, so a check that fails
  * means the answer contradicts the facts, not that it was worded differently. A failing check
- * makes the answer unusable: the runner escalates once, and a second failure is stored as
- * `failed` with reason `fact_check`. They never run in fixture mode (recorded answers are not
+ * makes the answer unusable: the runner escalates once. On the FINAL model (no escalation
+ * possible, or the second call) the check is advisory: the schema-valid answer is kept and stored
+ * with a `fact_check:<reason>` warning, never failed. They never run in fixture mode (recorded answers are not
  * written against live facts).
  *
  * A check returns null when the answer is consistent with the facts, else a short reason code
@@ -16,12 +17,21 @@ import { promptText } from './sanitize.js';
  */
 export type FactCheck<T> = (output: T) => string | null;
 
-/** Stored as the failure reason when the answer to the escalated call fails a fact check too. */
+/** Prefix of the warning stored with an answer that failed a fact check on the final model. */
 export const FACT_CHECK_REASON = 'fact_check';
 
 /** Names compare case-, accent- and space-insensitively (the prompt shows the sanitised name). */
 const norm = (s: string): string =>
   promptText(s, 400).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** Names a model may give a risk that concerns the whole site, not one device (compared normalised). */
+const SITE_WIDE_NAMES: ReadonlySet<string> = new Set([
+  '',
+  'local',
+  'todos os equipamentos',
+  'geral',
+  'site',
+]);
 
 /** True when the written name is one of the known names (equal, or one contains the other). */
 function knownName(written: string, known: readonly string[]): boolean {
@@ -57,7 +67,9 @@ export function checkDiagnosis(
 /**
  * Weekly report: every equipment line and every risk names a device of the site, a device appears
  * at most once, there are no more lines than devices, and a `high` or `critical` risk needs a
- * fact behind it (an alarm in the week, or a daily reading beyond the limits in force).
+ * fact behind it (an alarm in the week, or a daily reading beyond the limits in force). Alarm codes
+ * already include `DEVICE_SILENT` (offline) and `PROBE_FAULT`; the context carries no battery or
+ * data-gap facts, so there is nothing more to accept. A site-wide risk has an empty equipment name.
  */
 export function checkWeekly(output: WeeklyReportOutput, ctx: WeeklyCtx): string | null {
   const names = ctx.devices.map((d) => d.name);
@@ -70,8 +82,8 @@ export function checkWeekly(output: WeeklyReportOutput, ctx: WeeklyCtx): string 
     seen.add(key);
   }
   for (const r of output.risks) {
-    // An empty name is a site-wide risk.
-    if (r.equipment.trim() !== '' && !knownName(r.equipment, names))
+    // A site-wide risk (empty name, or "local", "geral"...) names no device.
+    if (!SITE_WIDE_NAMES.has(norm(r.equipment).trim()) && !knownName(r.equipment, names))
       return 'unknown_risk_equipment';
   }
   if (output.risks.some((r) => r.urgency === 'high' || r.urgency === 'critical')) {

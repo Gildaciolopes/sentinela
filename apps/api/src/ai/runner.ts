@@ -38,10 +38,36 @@ export interface UsageStore {
  * is none); `escalated` says whether that was the second call of the task.
  */
 export type RunOutcome<T> =
-  | { status: 'ok'; output: T; model: string; escalated: boolean; fixtureFallback: boolean }
+  | {
+      status: 'ok';
+      output: T;
+      model: string;
+      escalated: boolean;
+      fixtureFallback: boolean;
+      /**
+       * Set when the answer failed a deterministic fact check on the FINAL model (no bigger one to
+       * try): the schema-valid answer is kept, the reason is for the stored row and the log.
+       */
+      factCheckWarning?: string;
+    }
   | { status: 'failed'; reason: string; model: string; escalated: boolean }
   | { status: 'refused'; reason: string; model: string; escalated: boolean }
   | { status: 'budget_exceeded' };
+
+export interface RunOptions {
+  /**
+   * The BullMQ attempt number (`attemptsMade`, 0 for the first). Usage rows are keyed by job and
+   * attempt: a retry after a 5xx records the repeated billed call, an exact replay of the same
+   * attempt (a crash after recording) records nothing twice.
+   */
+  attempt?: number;
+  /**
+   * Start on the next model up (one call, no further escalation): a batch answer was unusable, so
+   * the primary model would only repeat it. Without escalation (off, or no bigger model) it is
+   * today's single normal call on the primary model.
+   */
+  startEscalated?: boolean;
+}
 
 /** Builds the request for a shrink level (0 = fullest); null once there is nothing left to drop. */
 export type RequestFactory<T> = (level: number) => AiRequest<T> | null;
@@ -69,7 +95,8 @@ const isServerError = (e: AiRetryableError): boolean => e.status !== undefined &
  * is unusable (schema parse failure, `max_tokens`) or the provider keeps failing with a 5xx, ONE
  * more call goes to the next model up (haiku -> sonnet -> opus) with the same request, after the
  * token count and the budget gate are run again for that model. A refusal and an exhausted budget
- * never escalate. Both calls are recorded, each with its own model, tokens and cost. A transient
+ * never escalate. A fact check that fails on the final model (nothing bigger to try) is advisory:
+ * the answer is kept with a `factCheckWarning`. Both calls are recorded, each with its own model, tokens and cost. A transient
  * provider error that is not escalated propagates as AiRetryableError (BullMQ retries); everything
  * else becomes an outcome the caller stores.
  *
@@ -93,11 +120,22 @@ export class AiRunner {
     now: Date = new Date(),
     jobKey?: string,
     check?: FactCheck<T>,
+    options: RunOptions = {},
   ): Promise<RunOutcome<T>> {
     if (await this.overBudget(tenantId, now)) return { status: 'budget_exceeded' };
 
     const primary = this.routing.models[task];
-    const first = await this.call(tenantId, task, factory, primary, false, jobKey, check);
+    const key = jobKey ? `${jobKey}#${options.attempt ?? 0}` : undefined;
+    const direct = options.startEscalated && this.routing.escalation ? escalationOf(primary) : null;
+    if (direct) {
+      // The batch answer on the primary was unusable: ONE call on the next model, which is final.
+      const only = await this.call(tenantId, task, factory, direct, true, key, check);
+      if (only.kind === 'too_large') {
+        return { status: 'failed', reason: 'context_too_large', model: direct, escalated: true };
+      }
+      return this.finish(only, true);
+    }
+    const first = await this.call(tenantId, task, factory, primary, false, key, check);
     if (first.kind === 'too_large') {
       return { status: 'failed', reason: 'context_too_large', model: primary, escalated: false };
     }
@@ -120,7 +158,7 @@ export class AiRunner {
           : `failed (${first.error.message})`
       }; escalating once to ${next}`,
     );
-    const second = await this.call(tenantId, task, factory, next, true, jobKey, check);
+    const second = await this.call(tenantId, task, factory, next, true, key, check);
     // No room for the request on the bigger model: report what the first call gave.
     if (second.kind === 'too_large') return this.finish(first, false);
     return this.finish(second, true);
@@ -204,7 +242,6 @@ export class AiRunner {
     if (call.kind === 'too_large') throw new Error('unreachable: too_large is handled by run()');
     const result = call.result;
     const base = { model: result.model, escalated };
-    if (call.factFailure) return { status: 'failed', reason: FACT_CHECK_REASON, ...base };
     if (result.stopReason === 'refusal') {
       return { status: 'refused', reason: 'model_refused', ...base };
     }
@@ -212,10 +249,15 @@ export class AiRunner {
       return { status: 'failed', reason: 'max_tokens', ...base };
     }
     if (result.output === null) return { status: 'failed', reason: 'unparseable_output', ...base };
+    // A fact check that still fails on the final model is advisory: never fail a valid answer.
+    if (call.factFailure) {
+      this.log.warn(`fact check failed on the final answer (${call.factFailure}); keeping it`);
+    }
     return {
       status: 'ok',
       output: result.output,
       fixtureFallback: result.fixtureFallback === true,
+      ...(call.factFailure ? { factCheckWarning: `${FACT_CHECK_REASON}:${call.factFailure}` } : {}),
       ...base,
     };
   }

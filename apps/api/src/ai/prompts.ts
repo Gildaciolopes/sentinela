@@ -53,7 +53,7 @@ Você recebe o perfil de um equipamento, os limites configurados, agregados diá
 - A urgência deve ser coerente com o evento: temperatura alta em equipamento de alimentos perecíveis ou falta de energia prolongada tende a high ou critical; comportamento anormal do compressor sem temperatura fora da faixa tende a medium ou high; um evento isolado e curto que já voltou ao normal tende a low ou medium.`,
   weekly_report: `TAREFA: RELATÓRIO SEMANAL DE UM LOCAL
 Você recebe os dados da semana anterior de todos os equipamentos de um local: agregados, alarmes e anomalias. Escreva um relatório curto para o dono.
-- summary: 2 a 4 frases com o panorama da semana. highlights: até 8 pontos positivos ou notáveis. risks: equipamentos com risco, cada um com urgência. actions: ações recomendadas em ordem de prioridade. equipment: uma linha por equipamento, na ordem recebida.
+- summary: 2 a 4 frases com o panorama da semana. highlights: até 8 pontos positivos ou notáveis. risks: riscos, cada um com urgência; use o nome do equipamento, ou deixe o nome do equipamento vazio para um risco do local inteiro. actions: ações recomendadas em ordem de prioridade. equipment: uma linha por equipamento, na ordem recebida.
 - Se a semana foi tranquila, diga isso com poucas palavras; não invente problemas.`,
   question: `TAREFA: PERGUNTA SOBRE UM EQUIPAMENTO
 Você recebe os dados de um equipamento e uma pergunta do dono ou administrador. Responda apenas com base nesses dados.

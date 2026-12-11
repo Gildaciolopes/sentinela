@@ -36,7 +36,14 @@ export interface DiagnosisRecord {
 }
 
 export type WeeklyRecord =
-  | { status: 'ok'; output: WeeklyReportOutput; model: string; escalated: boolean }
+  | {
+      status: 'ok';
+      output: WeeklyReportOutput;
+      model: string;
+      escalated: boolean;
+      /** A fact check that failed on the final model: the answer was kept (stored as the reason). */
+      factCheckWarning?: string;
+    }
   | {
       status: Exclude<AiRowStatus, 'ok'>;
       failureReason: string | null;
@@ -169,7 +176,7 @@ export class AiJobs {
   ) {}
 
   /** Diagnosis of one alarm. Returns what happened, for logs and tests. */
-  async diagnose(job: DiagnoseJob, finalAttempt: boolean): Promise<string> {
+  async diagnose(job: DiagnoseJob, finalAttempt: boolean, attemptsMade = 0): Promise<string> {
     const ctx = await this.store.diagnosisContext(job.tenantId, job.alarmId);
     if (!ctx) return 'gone';
     if (!DIAGNOSED_CODES.includes(ctx.trigger.code)) return 'skipped';
@@ -182,13 +189,19 @@ export class AiJobs {
           new Date(),
           `diagnose-${job.alarmId}`,
           this.options.factChecks ? (o) => checkDiagnosis(o, ctx.trigger, ctx.device) : undefined,
+          { attempt: attemptsMade },
         ),
       finalAttempt,
       this.models.diagnosis,
     );
     const created = await this.store.saveDiagnosis(job.tenantId, job.alarmId, {
       status: outcome.status,
-      failureReason: 'reason' in outcome ? outcome.reason : null,
+      failureReason:
+        'reason' in outcome
+          ? outcome.reason
+          : outcome.status === 'ok'
+            ? (outcome.factCheckWarning ?? null)
+            : null,
       output: outcome.status === 'ok' ? outcome.output : null,
       model: 'model' in outcome ? outcome.model : this.models.diagnosis,
       escalated: 'escalated' in outcome ? outcome.escalated : false,
@@ -197,7 +210,12 @@ export class AiJobs {
   }
 
   /** Answers one question; the row says pending until this finishes. */
-  async answer(job: QuestionJob, finalAttempt: boolean, now = new Date()): Promise<string> {
+  async answer(
+    job: QuestionJob,
+    finalAttempt: boolean,
+    now = new Date(),
+    attemptsMade = 0,
+  ): Promise<string> {
     const q = await this.store.question(job.tenantId, job.questionId);
     if (!q || q.status !== 'pending') return 'noop';
     const ctx = await this.store.questionContext(job.tenantId, q.deviceId);
@@ -214,6 +232,7 @@ export class AiJobs {
           now,
           `question-${job.questionId}`,
           this.options.factChecks ? (o) => checkQuestion(o, ctx.site, ctx.device) : undefined,
+          { attempt: attemptsMade },
         ),
       finalAttempt,
       this.models.question,
@@ -235,7 +254,12 @@ export class AiJobs {
   }
 
   /** Answers one checkout help question; the row says pending until this finishes. */
-  async help(job: HelpJob, finalAttempt: boolean, now = new Date()): Promise<string> {
+  async help(
+    job: HelpJob,
+    finalAttempt: boolean,
+    now = new Date(),
+    attemptsMade = 0,
+  ): Promise<string> {
     const q = await this.store.helpRequest(job.tenantId, job.helpId);
     if (!q || q.status !== 'pending') return 'noop';
     const pricing = await this.store.helpPricing();
@@ -249,6 +273,7 @@ export class AiJobs {
           now,
           `help-${job.helpId}`,
           this.options.factChecks ? (o) => checkHelp(o, helpCtx) : undefined,
+          { attempt: attemptsMade },
         ),
       finalAttempt,
       this.models.help,
@@ -274,7 +299,7 @@ export class AiJobs {
    * already stored (a retry after the e-mail planning failed) plans the e-mails again: planning is
    * idempotent, so every recipient gets exactly one.
    */
-  async weeklySite(job: WeeklySiteJob, finalAttempt: boolean): Promise<string> {
+  async weeklySite(job: WeeklySiteJob, finalAttempt: boolean, attemptsMade = 0): Promise<string> {
     const ref = await this.store.weeklyReportRef(job.tenantId, job.siteId, job.weekStart);
     if (ref) {
       if (ref.status === 'ok') await this.mail.plan(job.tenantId, job.siteId, ref.id);
@@ -291,6 +316,7 @@ export class AiJobs {
           new Date(),
           `weekly-${job.siteId}-${job.weekStart}`,
           this.options.factChecks ? (o) => checkWeekly(o, ctx) : undefined,
+          { attempt: attemptsMade, startEscalated: job.escalate === true },
         ),
       finalAttempt,
       this.models.weekly_report,
@@ -309,6 +335,7 @@ export class AiJobs {
       output: outcome.output,
       model: outcome.model,
       escalated: outcome.escalated,
+      ...(outcome.factCheckWarning ? { factCheckWarning: outcome.factCheckWarning } : {}),
     });
     if (!id) return 'exists';
     await this.mail.plan(job.tenantId, job.siteId, id);

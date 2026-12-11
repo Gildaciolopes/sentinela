@@ -36,6 +36,9 @@ export interface BatchSdkLike {
  * parameter on batches; a refusal or unusable answer falls back to a normal call instead), and
  * the structured-output format is the plain `{type, schema}` JSON schema (the SDK's parse helper
  * does not run inside a batch: the worker parses the text of the result itself).
+ *
+ * Live probe (confirmed): a batch of this exact shape, with `output_config.format` as a json_schema
+ * on claude-haiku-5-5, succeeded and returned valid JSON of the schema.
  */
 export function buildBatchParams<T>(
   model: string,

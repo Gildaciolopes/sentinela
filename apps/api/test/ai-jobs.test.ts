@@ -332,12 +332,15 @@ describe('weekly report', () => {
 
   it('records usage once per job id, even when the job runs twice', async () => {
     const { client, usage, jobs } = setup();
-    client.results = [okResult(DIAG), okResult(DIAG)];
+    client.results = [okResult(DIAG), okResult(DIAG), okResult(DIAG)];
     await jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, false);
     await jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, false);
     expect(client.calls).toHaveLength(2);
     expect(usage.rows).toHaveLength(1);
-    expect(usage.rows[0]!.jobKey).toBe('diagnose-a1');
+    expect(usage.rows[0]!.jobKey).toBe('diagnose-a1#0');
+    // A real retry (the next BullMQ attempt) is a second billed call: recorded.
+    await jobs.diagnose({ tenantId: 't1', alarmId: 'a1' }, false, 1);
+    expect(usage.rows.map((r) => r.jobKey)).toEqual(['diagnose-a1#0', 'diagnose-a1#1']);
   });
 
   it('the sweep queues one job per eligible site without a report', async () => {

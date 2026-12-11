@@ -113,6 +113,30 @@ export const WEEKLY_EXAMPLES: readonly Example<WeeklyReportOutput>[] = [
       ],
     },
   },
+  {
+    facts: `Local com 2 equipamentos. "Câmara fria A" e "Balcão congelado B": temperaturas dentro dos limites, nenhum alarme. Os dois ficaram sem enviar leituras por 3 horas na terça-feira à noite (queda do Wi-Fi do local).`,
+    output: {
+      summary:
+        'Temperaturas dentro dos limites em toda a semana. Os dois equipamentos ficaram sem enviar leituras por 3 horas na terça à noite, o que aponta para o Wi-Fi do local.',
+      highlights: ['Sem alarmes de temperatura em nenhum equipamento.'],
+      risks: [
+        {
+          // Site-wide risk: the equipment name stays empty.
+          equipment: '',
+          risk: 'Os dois equipamentos perderam a conexão ao mesmo tempo por 3 horas. Nesse período um problema de temperatura passaria sem aviso.',
+          urgency: 'medium',
+        },
+      ],
+      actions: ['Verificar o roteador do local e a cobertura do Wi-Fi perto dos equipamentos.'],
+      equipment: [
+        { name: 'Câmara fria A', line: 'Estável, sem alarmes; 3 horas sem leituras na terça.' },
+        {
+          name: 'Balcão congelado B',
+          line: 'Estável, sem alarmes; 3 horas sem leituras na terça.',
+        },
+      ],
+    },
+  },
 ];
 
 export const QUESTION_EXAMPLES: readonly Example<QuestionOutput>[] = [

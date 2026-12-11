@@ -506,7 +506,9 @@ model through the `AiClient` port and stores the result:
   between saving and queueing loses nothing.
 - `AiUsage` per call (tenant, task, model, input, output, cache read and write tokens, estimated
   cost, `escalated`, `batch`, and a unique `jobKey`, the queue job id, so a retry after a recorded call
-  records nothing twice; the escalated call of a job uses `<jobKey>:escalated`).
+  records nothing twice: the key is `<jobKey>#<attempt>` with the BullMQ attempt number, so a retried job that
+  repeats a billed call records it, while an exact replay of one attempt records nothing twice; the
+  escalated call of an attempt uses `<jobKey>#<attempt>:escalated`).
   `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM) aggregates it per tenant and task
   (`rows`, with `escalatedCalls` and `batchCalls`), per model (`byModel`) and the month's
   `escalations` and `batchCalls`.
@@ -542,8 +544,14 @@ equipment line and every risk names a device of the site (case, accent and spaci
 device appears once, there are no more lines than devices, and a `high` or `critical` risk needs a
 fact behind it (an alarm in the week, or a daily reading beyond the limits in force); a question
 or help answer lists `usedData` only when the context had data. A failing check makes the answer
-unusable: the runner escalates once (same path as a schema failure); when the escalated answer fails
-too, the row is stored `failed` with reason `fact_check`. The schema has no structured field for
+unusable: the runner escalates once (same path as a schema failure). On the FINAL model (the
+escalated call, or when no escalation is possible: `AI_ESCALATION=off`, an Opus primary) the checks
+are advisory: a schema-valid answer is never failed. It is kept and stored with status `ok`, the reason
+`fact_check:<code>` in `failureReason`, and a warning in the log. A weekly risk with an empty
+equipment name (or "local", "geral", "todos os equipamentos", "site") is a site-wide risk and passes the
+name check; the weekly prompt and its examples say to use an empty name for it. The context has no
+battery or data-gap facts, so `urgent_risk_without_facts` counts alarms (which include offline and
+probe-fault codes) and readings beyond the limits. The schema has no structured field for
 temperatures, durations, prices or ids, so those are not checked (that would mean parsing free text).
 Fixture replay never runs them, and a failed check is never an alarm input: alarms do not depend on
 the AI.
@@ -561,10 +569,23 @@ client, see `ai/ai-batch-directory.ts`); `AiBatchItem` is tenant-owned (site, we
 open batches. When one has `ended` its results are streamed: a `succeeded` result is parsed with the
 schema and the fact checks, stored and e-mailed (once per site and week: the report row is unique and
 the notification rows are idempotent). An `errored`, `expired` or `canceled` result, a missing result,
-unparseable or refused or cut-off text, or a failed fact check hands that site to the normal
-`weekly-site` job instead: ONE ordinary call through the runner, with its escalation. A batch not
-ended 24 hours after its submission is cancelled (best effort) and every site falls back the same
-way; so does a batch whose submission failed or never got a provider id. `AI_WEEKLY_BATCH=off`
+hands that site to the normal `weekly-site` job on the routed model. Unparseable or cut-off text, or a
+failed fact check, is a model-quality failure: the fallback job carries `escalate` and starts on the
+next model up with ONE call (with escalation off, or no bigger model, it is the usual single call). A
+`refusal` is final: stored as `refused`, no fallback. A batch not ended 24 hours after its submission
+is cancelled and then polled until the provider reports it `ended` (at most one more hour; after that
+every unstored item falls back), so every `succeeded` result, which the provider bills, is stored
+like a normal end. Each item is stored in isolation: a throw is counted on the item, the third in a
+row gives up on it (normal fallback) without blocking the others, and an `ended` batch whose items
+are not all resolved 24 hours after ending is force-resolved the same way. The batch and item rows are
+persisted before `messages.batches.create` is called; if the worker dies in between, the row has no
+provider id and after 30 minutes its sites fall back. The provider has no client idempotency key and the
+batch listing is not part of the documented surface this uses, so such an orphan batch cannot be
+found: residual risk, one batch billed at 50% and ignored. A batch whose submission failed falls back
+the same way. The batch request shape (`output_config.format` json_schema) was confirmed with a live
+probe on `claude-haiku-5-5`: the batch succeeded and returned valid JSON. The batch budget gate runs when
+requests are built, before any of the batch is billed, so the budget can be overshot by up to one
+batch at 50% of the price (like the runner's concurrency overshoot, bounded and documented). `AI_WEEKLY_BATCH=off`
 restores one normal call per site (batches already in flight are still collected). Batch calls are
 billed by the provider at 50% of the standard price on every token kind (input, output, cache write
 and cache read), so `prices.ts` halves them and `AiUsage.batch` marks them; the budget gate counts

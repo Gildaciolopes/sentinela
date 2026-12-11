@@ -100,6 +100,8 @@ export class MemoryAiStore implements AiStore, HelpStore {
   reports = new Map<string, WeeklyReportOutput>();
   /** Weeks stored without output (failed, refused, over budget). */
   unavailable = new Map<string, { status: AiRowStatus; failureReason: string | null }>();
+  /** Fact-check warnings stored with an ok report (final model, advisory). */
+  warnings = new Map<string, string>();
   questions = new Map<string, { id: string; deviceId: string; question: string; status: string }>();
   finished: { id: string; status: string; answer: QuestionOutput | null; reason: string | null }[] =
     [];
@@ -157,8 +159,11 @@ export class MemoryAiStore implements AiStore, HelpStore {
   ): Promise<string | null> {
     const key = `${tenantId}/${siteId}/${weekStart}`;
     if (this.reports.has(key) || this.unavailable.has(key)) return Promise.resolve(null);
-    if (record.status === 'ok') this.reports.set(key, record.output);
-    else this.unavailable.set(key, { status: record.status, failureReason: record.failureReason });
+    if (record.status === 'ok') {
+      this.reports.set(key, record.output);
+      if (record.factCheckWarning) this.warnings.set(key, record.factCheckWarning);
+    } else
+      this.unavailable.set(key, { status: record.status, failureReason: record.failureReason });
     return Promise.resolve(`report-${key}`);
   }
   question(tenantId: string, id: string) {

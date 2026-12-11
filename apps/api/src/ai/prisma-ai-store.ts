@@ -266,7 +266,7 @@ export class PrismaAiStore implements AiStore, HelpStore, UsageStore, BatchItemS
           siteId,
           weekStart: new Date(`${weekStart}T00:00:00Z`),
           status: r.status,
-          failureReason: r.status === 'ok' ? null : r.failureReason,
+          failureReason: r.status === 'ok' ? (r.factCheckWarning ?? null) : r.failureReason,
           summary: o?.summary ?? '',
           highlights: o?.highlights ?? [],
           risks: o?.risks ?? [],
@@ -316,6 +316,18 @@ export class PrismaAiStore implements AiStore, HelpStore, UsageStore, BatchItemS
 
   async setBatchItemState(tenantId: string, id: string, state: BatchItemState): Promise<void> {
     await this.prisma.client.aiBatchItem.updateMany({ where: { id, tenantId }, data: { state } });
+  }
+
+  async recordBatchItemFailure(tenantId: string, id: string): Promise<number> {
+    await this.prisma.client.aiBatchItem.updateMany({
+      where: { id, tenantId },
+      data: { failures: { increment: 1 } },
+    });
+    const row = await this.prisma.client.aiBatchItem.findFirst({
+      where: { id, tenantId },
+      select: { failures: true },
+    });
+    return row?.failures ?? 0;
   }
 
   // --- Questions -------------------------------------------------------------------------------

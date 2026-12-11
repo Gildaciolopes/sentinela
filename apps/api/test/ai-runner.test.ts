@@ -91,7 +91,7 @@ describe('price table and cost math', () => {
     await runner.run('t1', 'question', factory(1), NOW, 'question-q1');
     await runner.run('t1', 'question', factory(1), NOW, 'question-q1');
     expect(store.rows).toHaveLength(1);
-    expect(store.rows[0]!.jobKey).toBe('question-q1');
+    expect(store.rows[0]!.jobKey).toBe('question-q1#0');
   });
 
   it('an unpriced model cannot bypass the budget', async () => {

@@ -874,10 +874,12 @@ model AiBatch {
   task            String
   /// Monday of the reported week, `YYYY-MM-DD`.
   week            String
-  /// submitting | in_progress | ended (results being stored) | processed | expired | failed
+  /// submitting | in_progress | canceling (past 24 h, waiting for the provider to end it) | ended (results being stored) | processed | expired | failed
   status          String
   submittedAt     DateTime    @default(now())
   endedAt         DateTime?
+  /// When the cancel was requested (24 h without ending); the provider gets one more hour to end.
+  canceledAt      DateTime?
   requestCount    Int
   error           String?
   items           AiBatchItem[]
@@ -895,6 +897,8 @@ model AiBatchItem {
   weekStart DateTime @db.Date
   /// submitted | stored | fallback (a normal call takes over)
   state     String   @default("submitted")
+  /// Polls in a row that threw while storing this item; 3 give up on it and a normal call takes over.
+  failures  Int      @default(0)
   createdAt DateTime @default(now())
 
   batch AiBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)

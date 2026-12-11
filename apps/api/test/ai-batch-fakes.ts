@@ -63,6 +63,7 @@ export class MemoryBatchState implements BatchDirectory, BatchItemStore {
       status: 'submitting',
       submittedAt: now,
       endedAt: null,
+      canceledAt: null,
       requestCount,
       error: null,
     });
@@ -86,10 +87,16 @@ export class MemoryBatchState implements BatchDirectory, BatchItemStore {
     if (error) b.error = error;
     return Promise.resolve();
   }
+  markCanceling(id: string, at: Date): Promise<void> {
+    const b = this.batches.get(id)!;
+    b.status = 'canceling';
+    b.canceledAt = at;
+    return Promise.resolve();
+  }
   open(): Promise<BatchRecord[]> {
     return Promise.resolve(
       [...this.batches.values()].filter((b) =>
-        ['submitting', 'in_progress', 'ended'].includes(b.status),
+        ['submitting', 'in_progress', 'canceling', 'ended'].includes(b.status),
       ),
     );
   }
@@ -114,11 +121,19 @@ export class MemoryBatchState implements BatchDirectory, BatchItemStore {
       siteId: r.siteId,
       weekStart: r.weekStart,
       state: 'submitted' as BatchItemState,
+      failures: 0,
     }));
     this.rows.push(...made);
     return Promise.resolve(
       made.map((m) => ({ id: m.id, siteId: m.siteId, weekStart: m.weekStart })),
     );
+  }
+  recordBatchItemFailure(tenantId: string, id: string): Promise<number> {
+    this.tenantCalls.push(tenantId);
+    const item = this.rows.find((i) => i.id === id && i.tenantId === tenantId);
+    if (!item) return Promise.resolve(0);
+    item.failures += 1;
+    return Promise.resolve(item.failures);
   }
   setBatchItemState(tenantId: string, id: string, state: BatchItemState): Promise<void> {
     this.tenantCalls.push(tenantId);

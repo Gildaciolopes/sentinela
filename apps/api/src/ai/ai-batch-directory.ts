@@ -39,9 +39,16 @@ export class AiBatchDirectory implements BatchDirectory {
     });
   }
 
+  async markCanceling(id: string, at: Date): Promise<void> {
+    await this.system.client.aiBatch.update({
+      where: { id },
+      data: { status: 'canceling', canceledAt: at },
+    });
+  }
+
   async open(): Promise<BatchRecord[]> {
     const rows = await this.system.client.aiBatch.findMany({
-      where: { status: { in: ['submitting', 'in_progress', 'ended'] } },
+      where: { status: { in: ['submitting', 'in_progress', 'canceling', 'ended'] } },
       orderBy: { submittedAt: 'asc' },
     });
     return rows.map((r) => ({
@@ -52,6 +59,7 @@ export class AiBatchDirectory implements BatchDirectory {
       status: r.status as BatchStatus,
       submittedAt: r.submittedAt,
       endedAt: r.endedAt,
+      canceledAt: r.canceledAt,
       requestCount: r.requestCount,
       error: r.error,
     }));
@@ -60,7 +68,14 @@ export class AiBatchDirectory implements BatchDirectory {
   async items(batchId: string): Promise<BatchItemRef[]> {
     const rows = await this.system.client.aiBatchItem.findMany({
       where: { batchId },
-      select: { id: true, tenantId: true, siteId: true, weekStart: true, state: true },
+      select: {
+        id: true,
+        tenantId: true,
+        siteId: true,
+        weekStart: true,
+        state: true,
+        failures: true,
+      },
       orderBy: { id: 'asc' },
     });
     return rows.map((r) => ({
@@ -69,6 +84,7 @@ export class AiBatchDirectory implements BatchDirectory {
       siteId: r.siteId,
       weekStart: r.weekStart.toISOString().slice(0, 10),
       state: r.state as BatchItemRef['state'],
+      failures: r.failures,
     }));
   }
 }

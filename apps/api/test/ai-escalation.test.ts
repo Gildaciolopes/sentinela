@@ -84,8 +84,8 @@ describe('escalation in the runner', () => {
     expect(client.calls[1]!.request).toEqual(client.calls[0]!.request); // the same request
     // both calls are recorded, each with its own model and the escalation flag
     expect(store.rows.map((x) => [x.model, x.escalated, x.jobKey])).toEqual([
-      [HAIKU, false, 'diagnose-a1'],
-      [SONNET, true, 'diagnose-a1:escalated'],
+      [HAIKU, false, 'diagnose-a1#0'],
+      [SONNET, true, 'diagnose-a1#0:escalated'],
     ]);
   });
 
@@ -181,6 +181,69 @@ describe('escalation in the runner', () => {
       AiRetryableError,
     );
     expect(store.rows).toHaveLength(0);
+  });
+
+  it('a 5xx on both calls, then a retried attempt: the repeated billed call is recorded', async () => {
+    const { client, store, runner } = setup();
+    // attempt 0: haiku answers unusably (billed), the escalated call hits a 5xx -> BullMQ retries
+    client.results = [bad(HAIKU), new AiRetryableError('boom', 503)];
+    await expect(runner.run('t1', 'diagnosis', factory, NOW, 'diagnose-a1')).rejects.toBeInstanceOf(
+      AiRetryableError,
+    );
+    expect(store.rows.map((x) => x.jobKey)).toEqual(['diagnose-a1#0']);
+    // attempt 1 repeats the haiku call: billed again, so recorded under its own key
+    client.results = [bad(HAIKU), good(SONNET)];
+    await runner.run('t1', 'diagnosis', factory, NOW, 'diagnose-a1', undefined, { attempt: 1 });
+    expect(store.rows.map((x) => x.jobKey)).toEqual([
+      'diagnose-a1#0',
+      'diagnose-a1#1',
+      'diagnose-a1#1:escalated',
+    ]);
+    // an exact replay of the same attempt records nothing twice
+    client.results = [bad(HAIKU), good(SONNET)];
+    await runner.run('t1', 'diagnosis', factory, NOW, 'diagnose-a1', undefined, { attempt: 1 });
+    expect(store.rows).toHaveLength(3);
+  });
+
+  it('startEscalated calls the next model once; without a next model or escalation it is the normal call', async () => {
+    const a = setup();
+    a.client.results = [good(OPUS)];
+    expect(
+      await a.runner.run('t1', 'weekly_report', factory, NOW, 'w1', undefined, {
+        startEscalated: true,
+      }),
+    ).toMatchObject({ status: 'ok', model: OPUS, escalated: true });
+    expect(a.client.calls.map((c) => c.model)).toEqual([OPUS]);
+    expect(a.store.rows[0]).toMatchObject({ escalated: true, jobKey: 'w1#0:escalated' });
+
+    // no further escalation after it: an unusable answer is final
+    const b = setup();
+    b.client.results = [bad(OPUS)];
+    expect(
+      await b.runner.run('t1', 'weekly_report', factory, NOW, undefined, undefined, {
+        startEscalated: true,
+      }),
+    ).toMatchObject({ status: 'failed', reason: 'unparseable_output' });
+    expect(b.client.calls).toHaveLength(1);
+
+    // escalation off: today's single normal call on the primary model
+    const off = setup({ ...DEFAULT_ROUTING, escalation: false });
+    off.client.results = [good(SONNET)];
+    await off.runner.run('t1', 'weekly_report', factory, NOW, undefined, undefined, {
+      startEscalated: true,
+    });
+    expect(off.client.calls.map((c) => c.model)).toEqual([SONNET]);
+
+    // opus primary: nothing above it, the normal call
+    const top = setup({
+      models: { ...DEFAULT_TASK_MODELS, weekly_report: OPUS },
+      escalation: true,
+    });
+    top.client.results = [good(OPUS)];
+    await top.runner.run('t1', 'weekly_report', factory, NOW, undefined, undefined, {
+      startEscalated: true,
+    });
+    expect(top.client.calls.map((c) => c.model)).toEqual([OPUS]);
   });
 
   it('the budget gate runs again before the escalated call', async () => {

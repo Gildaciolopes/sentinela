@@ -10,9 +10,15 @@ import type { AiRunner, UsageStore } from './runner.js';
 export const BATCH_MAX_AGE_MS = 24 * 3_600_000;
 /** A batch row that never got a provider id (the worker died while submitting) is stale after this. */
 export const BATCH_SUBMIT_GRACE_MS = 30 * 60_000;
+/** After a cancel, the provider gets this long to end the batch; then every unstored item falls back. */
+export const BATCH_CANCEL_GRACE_MS = 3_600_000;
+/** An ended batch whose items are not all resolved this long after ending is force-resolved. */
+export const BATCH_RESOLVE_MAX_MS = 24 * 3_600_000;
+/** Polls in a row that throw while storing one item before it is given up on (normal fallback). */
+export const ITEM_MAX_FAILURES = 3;
 
 export type BatchStatus =
-  'submitting' | 'in_progress' | 'ended' | 'processed' | 'expired' | 'failed';
+  'submitting' | 'in_progress' | 'canceling' | 'ended' | 'processed' | 'expired' | 'failed';
 export type BatchItemState = 'submitted' | 'stored' | 'fallback';
 
 export interface BatchRecord {
@@ -23,6 +29,8 @@ export interface BatchRecord {
   status: BatchStatus;
   submittedAt: Date;
   endedAt: Date | null;
+  /** When the cancel was requested (status `canceling`). */
+  canceledAt: Date | null;
   requestCount: number;
   error: string | null;
 }
@@ -33,6 +41,8 @@ export interface BatchItemRef {
   siteId: string;
   weekStart: string;
   state: BatchItemState;
+  /** Polls in a row that threw while storing this item. */
+  failures: number;
 }
 
 /** Platform-level batch rows (system client). */
@@ -45,7 +55,9 @@ export interface BatchDirectory {
     endedAt?: Date | null,
     error?: string | null,
   ): Promise<void>;
-  /** Batches that are not finished: submitting, in progress, or ended with results not stored yet. */
+  /** `canceling`: the 24 h passed, the cancel was asked, and the batch is polled until it ends. */
+  markCanceling(id: string, at: Date): Promise<void>;
+  /** Batches that are not finished: submitting, in progress, canceling, or ended with results not stored yet. */
   open(): Promise<BatchRecord[]>;
   /** Every item of a batch, across tenants (ids only). */
   items(batchId: string): Promise<BatchItemRef[]>;
@@ -60,6 +72,8 @@ export interface BatchItemStore {
     rows: { siteId: string; weekStart: string }[],
   ): Promise<{ id: string; siteId: string; weekStart: string }[]>;
   setBatchItemState(tenantId: string, id: string, state: BatchItemState): Promise<void>;
+  /** Counts one more failed attempt to store the item; returns the new count. */
+  recordBatchItemFailure(tenantId: string, id: string): Promise<number>;
 }
 
 /** Parses the text of a batch result with the weekly schema; null when it is not valid JSON of that shape. */
@@ -84,9 +98,12 @@ export interface WeeklyBatchOptions {
  * (same prompt, schema, model and effort; count_tokens shrink; budget gate), and all of them go
  * to the provider as ONE batch. The 10-minute poll stores the results of an ended batch and
  * e-mails them, once per site and week. Anything that is not a usable `succeeded` result (error,
- * expiry, cancellation, unparseable text, a fact check that fails) is handed to the normal
- * `weekly-site` job instead: ONE ordinary call through the runner, which may escalate. A batch not
- * ended after 24 hours is cancelled (best effort) and every site falls back the same way.
+ * expiry, cancellation) is handed to the normal `weekly-site` job on the routed model. A model
+ * quality failure (unparseable text, max_tokens, a failed fact check) hands it over flagged
+ * `escalate`, so it starts on the next model up with ONE call. A refusal is final: stored as
+ * refused. A batch not ended after 24 hours is cancelled and polled until the provider ends it
+ * (bounded: one more hour), so every billed `succeeded` result is stored; only items without a
+ * usable result fall back. Each item is stored in isolation.
  */
 export class WeeklyBatch {
   private readonly log: { log(m: string): void; warn(m: string): void };
@@ -145,6 +162,8 @@ export class WeeklyBatch {
     }
     if (ready.length === 0) return 0;
 
+    // The local rows (batch + one item per site, whose ids are the requests' custom_ids) are
+    // persisted BEFORE the provider is called, so a crash around `submit` leaves a trace to fall back.
     const batchId = await this.directory.create('weekly_report', weekStart, ready.length, now);
     const requests: BatchRequestItem[] = [];
     const tenants = [...new Set(ready.map((r) => r.site.tenantId))];
@@ -200,29 +219,70 @@ export class WeeklyBatch {
     const age = now.getTime() - batch.submittedAt.getTime();
     if (!batch.providerBatchId) {
       if (age < BATCH_SUBMIT_GRACE_MS) return false;
+      // The worker died around `client.submit`. The provider has no client idempotency key and its
+      // batch listing is not part of the supported surface used here, so a batch that was created
+      // but never attached cannot be found: its sites fall back (residual risk: one batch, at 50%
+      // of the price, that is billed and ignored; see docs/architecture.md).
       await this.directory.setStatus(batch.id, 'failed', now, 'submit_interrupted');
       await this.fallbackAll(batch.id);
       return true;
     }
     if (batch.status !== 'ended') {
       const { status } = await this.client.retrieve(batch.providerBatchId);
-      if (status !== 'ended') {
-        if (age <= BATCH_MAX_AGE_MS) return false;
-        // Past the provider's 24 hours: cancel (best effort) and fall back per site.
-        try {
-          await this.client.cancel(batch.providerBatchId);
-        } catch (error) {
-          this.log.warn(`weekly batch ${batch.id}: cancel failed (${(error as Error).message})`);
-        }
-        await this.directory.setStatus(batch.id, 'expired', now, 'not_ended_after_24h');
-        await this.fallbackAll(batch.id);
-        return true;
-      }
+      if (status !== 'ended') return this.waitOrCancel(batch, now, age);
       await this.directory.setStatus(batch.id, 'ended', now);
+      batch = { ...batch, status: 'ended', endedAt: now };
     }
-    await this.storeResults(batch);
-    await this.directory.setStatus(batch.id, 'processed');
-    return true;
+    return this.resolveEnded(batch, now);
+  }
+
+  /**
+   * Not ended at the provider. Past 24 hours: cancel once (best effort), then keep polling until
+   * the provider ends it, so every result that did succeed (and is billed) is stored; one hour after
+   * the cancel it is given up on and every unstored item falls back.
+   */
+  private async waitOrCancel(batch: BatchRecord, now: Date, age: number): Promise<boolean> {
+    if (batch.status === 'canceling') {
+      const since = now.getTime() - (batch.canceledAt ?? batch.submittedAt).getTime();
+      if (since < BATCH_CANCEL_GRACE_MS) return false;
+      await this.directory.setStatus(batch.id, 'expired', now, 'not_ended_after_cancel');
+      await this.fallbackAll(batch.id);
+      return true;
+    }
+    if (age <= BATCH_MAX_AGE_MS) return false;
+    try {
+      await this.client.cancel(batch.providerBatchId as string);
+    } catch (error) {
+      this.log.warn(`weekly batch ${batch.id}: cancel failed (${(error as Error).message})`);
+    }
+    await this.directory.markCanceling(batch.id, now);
+    return false;
+  }
+
+  /** An ended batch: store what succeeded; force-resolve what is still open 24 h after ending. */
+  private async resolveEnded(batch: BatchRecord, now: Date): Promise<boolean> {
+    let failure: unknown;
+    try {
+      await this.storeResults(batch);
+    } catch (error) {
+      failure = error; // the results stream failed: retried on the next poll
+    }
+    const pending = (await this.directory.items(batch.id)).filter((i) => i.state === 'submitted');
+    if (pending.length === 0) {
+      await this.directory.setStatus(batch.id, 'processed');
+      return true;
+    }
+    const endedAt = batch.endedAt ?? now;
+    if (now.getTime() - endedAt.getTime() > BATCH_RESOLVE_MAX_MS) {
+      this.log.warn(
+        `weekly batch ${batch.id}: ${pending.length} item(s) unresolved 24 h after ending; falling back`,
+      );
+      for (const item of pending) await this.fallback(item);
+      await this.directory.setStatus(batch.id, 'processed');
+      return true;
+    }
+    if (failure) throw failure;
+    return false;
   }
 
   private async storeResults(batch: BatchRecord): Promise<void> {
@@ -232,10 +292,31 @@ export class WeeklyBatch {
     for await (const r of this.client.results(batch.providerBatchId as string)) {
       results.set(r.customId, r);
     }
-    for (const item of pending) await this.storeItem(item, results.get(item.id));
+    for (const item of pending) {
+      // One item must never block the others: a throw is counted, and the third in a row gives up.
+      try {
+        await this.storeItem(item, results.get(item.id));
+      } catch (error) {
+        await this.itemFailed(item, error);
+      }
+    }
+  }
+
+  private async itemFailed(item: BatchItemRef, error: unknown): Promise<void> {
+    const message = error instanceof Error ? error.message : String(error);
+    try {
+      const failures = await this.items.recordBatchItemFailure(item.tenantId, item.id);
+      this.log.warn(`weekly batch item ${item.id}: storing failed (${message}) [${failures}]`);
+      if (failures >= ITEM_MAX_FAILURES) await this.fallback(item);
+    } catch (inner) {
+      this.log.warn(
+        `weekly batch item ${item.id}: could not record the failure (${(inner as Error).message})`,
+      );
+    }
   }
 
   private async storeItem(item: BatchItemRef, result: BatchResult | undefined): Promise<void> {
+    // Not a model-quality failure (error, expiry, cancellation, no result): the normal call.
     if (!result || result.type !== 'succeeded') return this.fallback(item);
 
     // The call happened and is billed, usable or not: record it first (idempotent per item).
@@ -260,14 +341,27 @@ export class WeeklyBatch {
       return this.items.setBatchItemState(item.tenantId, item.id, 'stored');
     }
 
+    // A refusal is final (a bigger model would not change it): stored, no fallback.
+    if (result.stopReason === 'refusal') {
+      await this.store.saveWeeklyReport(item.tenantId, item.siteId, item.weekStart, {
+        status: 'refused',
+        failureReason: 'model_refused',
+        model: result.model,
+        escalated: false,
+      });
+      return this.items.setBatchItemState(item.tenantId, item.id, 'stored');
+    }
+
+    // Unusable answers (cut off, unparseable, failed fact check) are a model-quality failure: the
+    // fallback job starts on the escalated model.
     const output = result.stopReason === 'end_turn' ? parseWeeklyText(result.text) : null;
-    if (!output) return this.fallback(item);
+    if (!output) return this.fallback(item, true);
     if (this.options.factChecks) {
       const ctx = await this.store.weeklyContext(item.tenantId, item.siteId, item.weekStart);
       const failure = ctx ? checkWeekly(output, ctx) : 'context_gone';
       if (failure) {
         this.log.warn(`weekly_report: batch answer failed a fact check (${failure})`);
-        return this.fallback(item);
+        return this.fallback(item, true);
       }
     }
     const id = await this.store.saveWeeklyReport(item.tenantId, item.siteId, item.weekStart, {
@@ -281,12 +375,17 @@ export class WeeklyBatch {
     await this.items.setBatchItemState(item.tenantId, item.id, 'stored');
   }
 
-  /** The normal `weekly-site` job takes over (idempotent job id; it runs the runner, with escalation). */
-  private async fallback(item: BatchItemRef): Promise<void> {
+  /**
+   * The normal `weekly-site` job takes over (idempotent job id). `escalate` starts it on the next
+   * model up (one call): the runner keeps today's single normal call when escalation is off or
+   * there is no bigger model.
+   */
+  private async fallback(item: BatchItemRef, escalate = false): Promise<void> {
     await this.queue.enqueueWeekly({
       tenantId: item.tenantId,
       siteId: item.siteId,
       weekStart: item.weekStart,
+      ...(escalate ? { escalate: true } : {}),
     });
     await this.items.setBatchItemState(item.tenantId, item.id, 'fallback');
   }

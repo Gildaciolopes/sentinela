@@ -10,7 +10,14 @@ import { AiJobs, type WeeklyMailPlanner } from '../src/ai/jobs.js';
 import { BATCH_DISCOUNT, estimateCostUsd } from '../src/ai/prices.js';
 import { DEFAULT_ROUTING, DEFAULT_TASK_MODELS } from '../src/ai/routing.js';
 import { AiRunner } from '../src/ai/runner.js';
-import { BATCH_MAX_AGE_MS, parseWeeklyText, WeeklyBatch } from '../src/ai/weekly-batch.js';
+import {
+  BATCH_CANCEL_GRACE_MS,
+  BATCH_MAX_AGE_MS,
+  BATCH_RESOLVE_MAX_MS,
+  ITEM_MAX_FAILURES,
+  parseWeeklyText,
+  WeeklyBatch,
+} from '../src/ai/weekly-batch.js';
 import { weeklyRequest } from '../src/ai/context.js';
 import { FakeBatchClient, MemoryBatchState } from './ai-batch-fakes.js';
 import { DEVICE, MemoryAiStore, MemoryUsage, ScriptedClient, usage } from './ai-fakes.js';
@@ -44,7 +51,7 @@ function setup(budget = 5) {
   const batchClient = new FakeBatchClient();
   const state = new MemoryBatchState();
   const planned: string[] = [];
-  const queued: { tenantId: string; siteId: string; weekStart: string }[] = [];
+  const queued: { tenantId: string; siteId: string; weekStart: string; escalate?: boolean }[] = [];
   const mail: WeeklyMailPlanner = {
     plan: (tenantId, siteId, reportId) => {
       planned.push(`${tenantId}/${siteId}/${reportId}`);
@@ -281,39 +288,158 @@ describe('weekly batch: poll', () => {
     expect(usageStore.rows).toHaveLength(1);
   });
 
-  it('a refusal or cut-off answer falls back', async () => {
-    const { batchClient, queued, batch, sites } = setup();
+  it('a cut-off answer falls back flagged to start on the escalated model', async () => {
+    const { batchClient, queued, usageStore, batch, sites } = setup();
     const b = batch();
     await b.submit(sites('a', 'b'), MONDAY);
     const [a, bb] = idsOf(batchClient);
     batchClient.status = 'ended';
     batchClient.resultList = [
       succeeded(a!, JSON.stringify(WEEKLY), { stopReason: 'max_tokens' }),
-      succeeded(bb!, '', { stopReason: 'refusal' }),
+      succeeded(bb!, 'not json'),
     ];
     await b.poll(MONDAY);
     expect(queued).toHaveLength(2);
+    expect(queued.every((q) => q.escalate === true)).toBe(true);
+    expect(usageStore.rows).toHaveLength(2); // both calls were billed
   });
 
-  it('a batch not ended after 24 hours is cancelled and every site falls back', async () => {
-    const { batchClient, state, queued, batch, sites } = setup();
+  it('a failed fact check falls back escalated', async () => {
+    const { batchClient, queued, batch, sites } = setup();
+    const b = batch();
+    await b.submit(sites('a'), MONDAY);
+    batchClient.status = 'ended';
+    const wrong = { ...WEEKLY, equipment: [{ name: 'Camara Inexistente 9', line: 'ok' }] };
+    batchClient.resultList = [succeeded(idsOf(batchClient)[0]!, JSON.stringify(wrong))];
+    await b.poll(MONDAY);
+    expect(queued).toEqual([expect.objectContaining({ siteId: 's-a', escalate: true })]);
+  });
+
+  it('a refusal is final: stored as refused, no fallback, no e-mail', async () => {
+    const { batchClient, queued, store, state, planned, usageStore, batch, sites } = setup();
+    const b = batch();
+    await b.submit(sites('a'), MONDAY);
+    batchClient.status = 'ended';
+    batchClient.resultList = [succeeded(idsOf(batchClient)[0]!, '', { stopReason: 'refusal' })];
+    await b.poll(MONDAY);
+    expect(queued).toHaveLength(0);
+    expect(planned).toHaveLength(0);
+    expect(store.reports.size).toBe(0);
+    expect(store.unavailable.get(`t-a/s-a/${WEEK}`)).toEqual({
+      status: 'refused',
+      failureReason: 'model_refused',
+    });
+    expect(state.rows[0]!.state).toBe('stored');
+    expect(usageStore.rows).toHaveLength(1);
+  });
+
+  it('errored, expired, canceled and missing results fall back on the primary model (not escalated)', async () => {
+    const { batchClient, queued, batch, sites } = setup();
+    const b = batch();
+    await b.submit(sites('a', 'b', 'c', 'd'), MONDAY);
+    const [a, bb, c] = idsOf(batchClient);
+    batchClient.status = 'ended';
+    batchClient.resultList = [
+      { customId: a!, type: 'errored' },
+      { customId: bb!, type: 'expired' },
+      { customId: c!, type: 'canceled' },
+    ];
+    await b.poll(MONDAY);
+    expect(queued).toHaveLength(4);
+    expect(queued.some((q) => q.escalate)).toBe(false);
+  });
+
+  it('past 24 hours: cancel, keep polling until it ends, store the succeeded results', async () => {
+    const { batchClient, state, queued, store, usageStore, batch, sites } = setup();
     const b = batch();
     await b.submit(sites('a', 'b'), MONDAY);
     // Just under 24 h: still waiting.
     expect(await b.poll(new Date(MONDAY.getTime() + BATCH_MAX_AGE_MS))).toBe(0);
     expect(batchClient.cancelled).toHaveLength(0);
-    // Past it: cancel (best effort) and fall back.
-    batchClient.failCancel = true; // a failing cancel must not stop the fallback
-    expect(await b.poll(new Date(MONDAY.getTime() + BATCH_MAX_AGE_MS + 1))).toBe(1);
+    // Past it: cancel (a failing cancel changes nothing) and keep waiting; nothing falls back yet.
+    batchClient.failCancel = true;
+    const t1 = new Date(MONDAY.getTime() + BATCH_MAX_AGE_MS + 1);
+    expect(await b.poll(t1)).toBe(0);
+    expect([...state.batches.values()][0]).toMatchObject({ status: 'canceling', canceledAt: t1 });
+    expect(queued).toHaveLength(0);
+    batchClient.failCancel = false;
+    // Still canceling within the grace: no second cancel, no fallback.
+    expect(await b.poll(new Date(t1.getTime() + 60_000))).toBe(0);
+    expect(batchClient.cancelled).toHaveLength(0);
+    // The provider ends it: a succeeded result is stored (and billed), the cancelled one falls back.
+    batchClient.status = 'ended';
+    const [a, bb] = idsOf(batchClient);
+    batchClient.resultList = [
+      succeeded(a!, JSON.stringify(WEEKLY)),
+      { customId: bb!, type: 'canceled' },
+    ];
+    expect(await b.poll(new Date(t1.getTime() + 120_000))).toBe(1);
+    expect(store.reports.size).toBe(1);
+    expect(usageStore.rows).toHaveLength(1);
+    expect(queued.map((q) => q.siteId)).toEqual(['s-b']);
+    expect([...state.batches.values()][0]!.status).toBe('processed');
+  });
+
+  it('a canceled batch that does not end within an hour is given up on: every item falls back', async () => {
+    const { batchClient, state, queued, batch, sites } = setup();
+    const b = batch();
+    await b.submit(sites('a', 'b'), MONDAY);
+    const t1 = new Date(MONDAY.getTime() + BATCH_MAX_AGE_MS + 1);
+    await b.poll(t1);
+    expect(batchClient.cancelled).toEqual(['msgbatch_1']);
+    expect(await b.poll(new Date(t1.getTime() + BATCH_CANCEL_GRACE_MS - 1))).toBe(0);
+    expect(await b.poll(new Date(t1.getTime() + BATCH_CANCEL_GRACE_MS))).toBe(1);
     expect([...state.batches.values()][0]).toMatchObject({
       status: 'expired',
-      error: 'not_ended_after_24h',
+      error: 'not_ended_after_cancel',
     });
     expect(queued.map((q) => q.siteId).sort()).toEqual(['s-a', 's-b']);
     expect(batchClient.resultsRead).toBe(0);
-    // Not processed again.
-    expect(await b.poll(new Date(MONDAY.getTime() + 2 * BATCH_MAX_AGE_MS))).toBe(0);
+    expect(await b.poll(new Date(t1.getTime() + 2 * BATCH_MAX_AGE_MS))).toBe(0);
     expect(queued).toHaveLength(2);
+  });
+
+  it('one item that keeps failing does not block the others; the third poll gives up on it', async () => {
+    const { batchClient, state, queued, store, batch, sites } = setup();
+    const b = batch();
+    await b.submit(sites('a', 'b'), MONDAY);
+    const [a, bb] = idsOf(batchClient);
+    batchClient.status = 'ended';
+    batchClient.resultList = [
+      succeeded(a!, JSON.stringify(WEEKLY)),
+      succeeded(bb!, JSON.stringify(WEEKLY)),
+    ];
+    const save = store.saveWeeklyReport.bind(store);
+    store.saveWeeklyReport = (tenantId, siteId, week, record) =>
+      siteId === 's-a'
+        ? Promise.reject(new Error('db down'))
+        : save(tenantId, siteId, week, record);
+    expect(await b.poll(MONDAY)).toBe(0); // b stored, a still open
+    expect(store.reports.has(`t-b/s-b/${WEEK}`)).toBe(true);
+    expect(state.rows.map((r) => [r.siteId, r.state, r.failures])).toEqual([
+      ['s-a', 'submitted', 1],
+      ['s-b', 'stored', 0],
+    ]);
+    expect(await b.poll(MONDAY)).toBe(0);
+    expect(queued).toHaveLength(0);
+    expect(ITEM_MAX_FAILURES).toBe(3);
+    expect(await b.poll(MONDAY)).toBe(1); // third in a row: fallback, batch processed
+    expect(queued.map((q) => q.siteId)).toEqual(['s-a']);
+    expect(state.rows[0]!.state).toBe('fallback');
+  });
+
+  it('an ended batch with open items is force-resolved 24 h after ending', async () => {
+    const { batchClient, state, queued, store, batch, sites } = setup();
+    const b = batch();
+    await b.submit(sites('a'), MONDAY);
+    batchClient.status = 'ended';
+    batchClient.resultList = [succeeded(idsOf(batchClient)[0]!, JSON.stringify(WEEKLY))];
+    store.saveWeeklyReport = () => Promise.reject(new Error('db down'));
+    expect(await b.poll(MONDAY)).toBe(0);
+    expect([...state.batches.values()][0]!.status).toBe('ended');
+    expect(await b.poll(new Date(MONDAY.getTime() + BATCH_RESOLVE_MAX_MS + 1))).toBe(1);
+    expect([...state.batches.values()][0]!.status).toBe('processed');
+    expect(queued.map((q) => q.siteId)).toEqual(['s-a']);
   });
 
   it('cancels with the provider id when the 24 hours pass', async () => {
