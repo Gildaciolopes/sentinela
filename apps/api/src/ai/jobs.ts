@@ -10,7 +10,7 @@ import {
   type SiteCtx,
   type WeeklyCtx,
 } from './context.js';
-import { AiFatalError, AiRetryableError } from './client.js';
+import { AiFatalError, AiRetryableError, type AiTask } from './client.js';
 import {
   DIAGNOSED_CODES,
   type DiagnoseJob,
@@ -27,12 +27,20 @@ export interface DiagnosisRecord {
   status: AiRowStatus;
   failureReason: string | null;
   output: DiagnosisOutput | null;
+  /** The model that produced the final answer (the last one called when there is none). */
   model: string;
+  /** True when that was the second, escalated call. */
+  escalated: boolean;
 }
 
 export type WeeklyRecord =
-  | { status: 'ok'; output: WeeklyReportOutput; model: string }
-  | { status: Exclude<AiRowStatus, 'ok'>; failureReason: string | null; model: string };
+  | { status: 'ok'; output: WeeklyReportOutput; model: string; escalated: boolean }
+  | {
+      status: Exclude<AiRowStatus, 'ok'>;
+      failureReason: string | null;
+      model: string;
+      escalated: boolean;
+    };
 
 export interface SiteRef {
   id: string;
@@ -117,17 +125,22 @@ export interface JobQueue {
 async function attempt<T>(
   run: () => Promise<RunOutcome<T>>,
   finalAttempt: boolean,
+  model: string,
 ): Promise<RunOutcome<T>> {
   try {
     return await run();
   } catch (error) {
     if (error instanceof AiRetryableError) {
-      if (finalAttempt) return { status: 'failed', reason: 'provider_unavailable' };
+      if (finalAttempt) {
+        return { status: 'failed', reason: 'provider_unavailable', model, escalated: false };
+      }
       throw error; // BullMQ retries with backoff
     }
     return {
       status: 'failed',
       reason: error instanceof AiFatalError ? fatalReason(error) : 'error',
+      model,
+      escalated: false,
     };
   }
 }
@@ -137,7 +150,8 @@ export class AiJobs {
   constructor(
     private readonly store: AiStore & HelpStore,
     private readonly runner: AiRunner,
-    private readonly model: string,
+    /** The routed model of each task: stored on a row whose call never reached an answer. */
+    private readonly models: Readonly<Record<AiTask, string>>,
     private readonly mail: WeeklyMailPlanner,
     private readonly queue: JobQueue,
   ) {}
@@ -157,12 +171,14 @@ export class AiJobs {
           `diagnose-${job.alarmId}`,
         ),
       finalAttempt,
+      this.models.diagnosis,
     );
     const created = await this.store.saveDiagnosis(job.tenantId, job.alarmId, {
       status: outcome.status,
       failureReason: 'reason' in outcome ? outcome.reason : null,
       output: outcome.status === 'ok' ? outcome.output : null,
-      model: outcome.status === 'ok' ? outcome.model : this.model,
+      model: 'model' in outcome ? outcome.model : this.models.diagnosis,
+      escalated: 'escalated' in outcome ? outcome.escalated : false,
     });
     return created ? outcome.status : 'exists';
   }
@@ -186,6 +202,7 @@ export class AiJobs {
           `question-${job.questionId}`,
         ),
       finalAttempt,
+      this.models.question,
     );
     if (outcome.status === 'ok') {
       await this.store.finishQuestion(job.tenantId, q.id, 'answered', outcome.output, null, now);
@@ -219,6 +236,7 @@ export class AiJobs {
           `help-${job.helpId}`,
         ),
       finalAttempt,
+      this.models.help,
     );
     if (outcome.status === 'ok') {
       await this.store.finishHelp(job.tenantId, q.id, 'answered', outcome.output, null, now);
@@ -259,12 +277,14 @@ export class AiJobs {
           `weekly-${job.siteId}-${job.weekStart}`,
         ),
       finalAttempt,
+      this.models.weekly_report,
     );
     if (outcome.status !== 'ok') {
       await this.store.saveWeeklyReport(job.tenantId, job.siteId, job.weekStart, {
         status: outcome.status,
         failureReason: 'reason' in outcome ? outcome.reason : outcome.status,
-        model: this.model,
+        model: 'model' in outcome ? outcome.model : this.models.weekly_report,
+        escalated: 'escalated' in outcome ? outcome.escalated : false,
       });
       return outcome.status;
     }
@@ -272,6 +292,7 @@ export class AiJobs {
       status: 'ok',
       output: outcome.output,
       model: outcome.model,
+      escalated: outcome.escalated,
     });
     if (!id) return 'exists';
     await this.mail.plan(job.tenantId, job.siteId, id);

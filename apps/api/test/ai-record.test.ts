@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AiFixture } from '../src/ai/fixture-client.js';
 import { loadCases } from '../scripts/ai-cases.js';
 import { runRecord } from '../scripts/ai-record.js';
+import { DEFAULT_TASK_MODELS } from '../src/ai/routing.js';
 import { okResult, ScriptedClient } from './ai-fakes.js';
 
 const cases = loadCases().filter((c) => c.fixtureCase);
@@ -18,7 +19,7 @@ describe('ai:record gate', () => {
     const written: string[] = [];
     const ran = await runRecord(
       client,
-      'claude-opus-5-5',
+      DEFAULT_TASK_MODELS,
       cases,
       false,
       (file) => written.push(file),
@@ -40,7 +41,7 @@ describe('ai:record gate', () => {
     const written: { file: string; fixture: AiFixture }[] = [];
     const ran = await runRecord(
       client,
-      'claude-opus-5-5',
+      DEFAULT_TASK_MODELS,
       cases,
       true,
       (file, fixture) => written.push({ file, fixture }),

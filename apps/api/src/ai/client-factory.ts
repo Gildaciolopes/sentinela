@@ -9,8 +9,8 @@ export const AI_CLIENT = Symbol('AI_CLIENT');
  * and e2e: never a network call), `off` has no client. The default mode, chosen in the config,
  * is `off`: a key alone never means `live`.
  */
-export function createAiClient(mode: AiMode, model: string): AiClient | null {
-  if (mode === 'live') return new AnthropicAiClient(model);
+export function createAiClient(mode: AiMode): AiClient | null {
+  if (mode === 'live') return new AnthropicAiClient();
   if (mode === 'fixture') return new FixtureAiClient();
   return null;
 }

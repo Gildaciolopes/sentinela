@@ -601,7 +601,10 @@ model AiDiagnosis {
   recommendedAction String?
   confidence        Float?
   evidence          String[]
+  /// The model that produced the final answer (the last one called when there is none).
   model             String
+  /// True when that was the second call, on the next model up after the first was unusable.
+  escalated         Boolean  @default(false)
   createdAt         DateTime @default(now())
 
   alarm Alarm @relation(fields: [tenantId, alarmId], references: [tenantId, id], onDelete: Cascade)
@@ -626,7 +629,10 @@ model WeeklyReport {
   risks         Json
   actions       Json
   equipment     Json
+  /// The model that produced the final answer (the last one called when there is none).
   model         String
+  /// True when that was the second call, on the next model up after the first was unusable.
+  escalated     Boolean  @default(false)
   createdAt     DateTime @default(now())
 
   site          Site           @relation(fields: [tenantId, siteId], references: [tenantId, id], onDelete: Cascade)
@@ -668,6 +674,8 @@ model AiUsage {
   cacheReadTokens  Int
   cacheWriteTokens Int
   costUsd          Decimal  @db.Decimal(12, 6)
+  /// True for the second call of a task (made on the next model up after the first was unusable).
+  escalated        Boolean  @default(false)
   /// BullMQ job id of the call: a retry after a recorded call cannot record it twice (NULL: manual runs).
   jobKey           String?  @unique
   createdAt        DateTime @default(now())

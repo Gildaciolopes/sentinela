@@ -223,6 +223,7 @@ export class PrismaAiStore implements AiStore, HelpStore, UsageStore {
           confidence: o?.confidence ?? null,
           evidence: o?.evidence ?? [],
           model: r.model,
+          escalated: r.escalated,
         },
       ],
       skipDuplicates: true, // one diagnosis per alarm: the unique key is the dedupe
@@ -271,6 +272,7 @@ export class PrismaAiStore implements AiStore, HelpStore, UsageStore {
           actions: o?.actions ?? [],
           equipment: o?.equipment ?? [],
           model: r.model,
+          escalated: r.escalated,
         },
       ],
       skipDuplicates: true,
@@ -374,6 +376,7 @@ export class PrismaAiStore implements AiStore, HelpStore, UsageStore {
           cacheReadTokens: row.cacheReadTokens,
           cacheWriteTokens: row.cacheWriteTokens,
           costUsd: new Prisma.Decimal(row.costUsd.toFixed(6)),
+          escalated: row.escalated,
           jobKey: row.jobKey ?? null,
         },
       ],

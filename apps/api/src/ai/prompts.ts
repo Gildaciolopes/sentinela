@@ -1,5 +1,12 @@
 import type { AiTask } from './client.js';
 import { HELP_PRODUCT_FACTS_PT } from './help-facts.js';
+import {
+  DIAGNOSIS_EXAMPLES,
+  HELP_EXAMPLES,
+  QUESTION_EXAMPLES,
+  WEEKLY_EXAMPLES,
+  type Example,
+} from './prompt-examples.js';
 
 /**
  * The STABLE instructions of every task. They are the system prompt and carry the cache
@@ -64,4 +71,25 @@ Você ajuda o proprietário de um negócio a entender o Sentinela e a escolher q
 ${HELP_PRODUCT_FACTS_PT}`,
 };
 
-export const systemPrompt = (task: AiTask): string => `${BASE}\n\n${TASK_SECTION[task]}`;
+const EXAMPLES_INTRO =
+  'EXEMPLOS (sintéticos: mostram só o formato e o nível de detalhe esperados. Nunca copie nomes, valores ou horários deles para uma resposta real; a resposta usa apenas os dados da mensagem do usuário.)';
+
+/** Worked examples of a task, rendered byte-stable (no dates, ids or randomness). */
+function renderExamples<O>(examples: readonly Example<O>[]): string {
+  return [
+    EXAMPLES_INTRO,
+    ...examples.map(
+      (e, i) => `Exemplo ${i + 1}\nDados: ${e.facts}\nSaída:\n${JSON.stringify(e.output, null, 2)}`,
+    ),
+  ].join('\n\n');
+}
+
+const TASK_EXAMPLES: Record<AiTask, string> = {
+  diagnosis: renderExamples(DIAGNOSIS_EXAMPLES),
+  weekly_report: renderExamples(WEEKLY_EXAMPLES),
+  question: renderExamples(QUESTION_EXAMPLES),
+  help: renderExamples(HELP_EXAMPLES),
+};
+
+export const systemPrompt = (task: AiTask): string =>
+  `${BASE}\n\n${TASK_SECTION[task]}\n\n${TASK_EXAMPLES[task]}`;

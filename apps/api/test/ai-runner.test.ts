@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { AiFatalError, AiRetryableError, type AiRequest } from '../src/ai/client.js';
+import {
+  AiFatalError,
+  AiRetryableError,
+  TASK_INPUT_BUDGET,
+  type AiRequest,
+} from '../src/ai/client.js';
 import { estimateCostUsd, estimateRunCostUsd, PRICES } from '../src/ai/prices.js';
 import { AiRunner } from '../src/ai/runner.js';
 import { MemoryUsage, okResult, ScriptedClient, usage } from './ai-fakes.js';
@@ -26,6 +31,21 @@ describe('price table and cost math', () => {
       cacheWriteTokens: 1_000_000,
     });
     expect(cost).toBeCloseTo(4 + 20 + 0.2 + 5, 9);
+  });
+
+  it('prices each model per its own card, cache reads at 0.1x input on haiku', () => {
+    expect(PRICES['claude-haiku-5-5']).toMatchObject({ input: 0.1, output: 0.5, cacheRead: 0.01 });
+    expect(PRICES['claude-sonnet-5-5']).toMatchObject({ input: 2, output: 10, cacheRead: 0.2 });
+    const cacheRead = usage({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 1_000_000 });
+    expect(estimateCostUsd('claude-haiku-5-5', cacheRead)).toBeCloseTo(0.01, 9);
+    expect(estimateCostUsd('claude-sonnet-5-5', cacheRead)).toBeCloseTo(0.2, 9);
+    expect(estimateCostUsd('claude-opus-5-5', cacheRead)).toBeCloseTo(0.2, 9);
+  });
+
+  it('haiku base rate applies: every task budget is far below its 100K-token surcharge line', () => {
+    // Haiku 5.5 is $0.50/$2.50 above 100K-token prompts; the table holds the base rate only.
+    for (const limit of Object.values(TASK_INPUT_BUDGET)) expect(limit).toBeLessThanOrEqual(12_000);
+    expect(Math.max(...Object.values(TASK_INPUT_BUDGET))).toBeLessThan(100_000);
   });
 
   it('prices sonnet and haiku; only the fixture replay is free', () => {
@@ -137,7 +157,14 @@ describe('AiRunner', () => {
     const client = new ScriptedClient();
     client.results = [okResult({ answer: 'x' })];
     const store = new MemoryUsage();
-    store.rows.push({ tenantId: 't2', task: 'question', model: 'm', ...usage(), costUsd: 100 });
+    store.rows.push({
+      tenantId: 't2',
+      task: 'question',
+      model: 'm',
+      ...usage(),
+      costUsd: 100,
+      escalated: false,
+    });
     expect(
       (await new AiRunner(client, store, 5, quiet).run('t1', 'question', factory(1), NOW)).status,
     ).toBe('ok');
@@ -168,6 +195,8 @@ describe('AiRunner', () => {
     expect(await runner.run('t1', 'question', factory(1), NOW)).toEqual({
       status: 'failed',
       reason: 'context_too_large',
+      model: 'claude-haiku-5-5',
+      escalated: false,
     });
   });
 
@@ -180,7 +209,12 @@ describe('AiRunner', () => {
       factory(3),
       NOW,
     );
-    expect(r).toEqual({ status: 'failed', reason: 'context_too_large' });
+    expect(r).toEqual({
+      status: 'failed',
+      reason: 'context_too_large',
+      model: 'claude-haiku-5-5',
+      escalated: false,
+    });
     expect(client.calls).toHaveLength(0);
   });
 
@@ -192,18 +226,28 @@ describe('AiRunner', () => {
     expect(await runner.run('t1', 'diagnosis', factory(1), NOW)).toEqual({
       status: 'refused',
       reason: 'model_refused',
+      model: 'claude-opus-5-5',
+      escalated: false,
     });
-    client.results = [okResult(null, { stopReason: 'max_tokens' })];
+    // a cut-off or unparseable answer is retried once on the next model; here that fails too
+    client.results = [
+      okResult(null, { stopReason: 'max_tokens' }),
+      okResult(null, { stopReason: 'max_tokens' }),
+    ];
     expect(await runner.run('t1', 'diagnosis', factory(1), NOW)).toEqual({
       status: 'failed',
       reason: 'max_tokens',
+      model: 'claude-opus-5-5',
+      escalated: true,
     });
-    client.results = [okResult(null)];
+    client.results = [okResult(null), okResult(null)];
     expect(await runner.run('t1', 'diagnosis', factory(1), NOW)).toEqual({
       status: 'failed',
       reason: 'unparseable_output',
+      model: 'claude-opus-5-5',
+      escalated: true,
     });
-    expect(store.rows).toHaveLength(3);
+    expect(store.rows).toHaveLength(5); // every call is recorded
   });
 
   it('lets provider errors through so the queue can classify and retry', async () => {

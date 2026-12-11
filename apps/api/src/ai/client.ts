@@ -54,12 +54,15 @@ export interface AiResult<T> {
   fixtureFallback?: boolean;
 }
 
+/**
+ * The model is chosen per call by the runner (routing and escalation), not by the client. The
+ * tokenizers differ between models, so the token count is always asked for the model that will run.
+ */
 export interface AiClient {
   readonly mode: AiMode;
-  readonly model: string;
-  /** Input tokens the request would use (count_tokens). */
-  countTokens(request: AiRequest<unknown>): Promise<number>;
-  parseStructured<T>(task: AiTask, request: AiRequest<T>): Promise<AiResult<T>>;
+  /** Input tokens the request would use on `model` (count_tokens). */
+  countTokens(request: AiRequest<unknown>, model: string): Promise<number>;
+  parseStructured<T>(task: AiTask, request: AiRequest<T>, model: string): Promise<AiResult<T>>;
 }
 
 /** A failure worth retrying with backoff (rate limit, connection, 5xx). */

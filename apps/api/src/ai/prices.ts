@@ -16,7 +16,10 @@ export interface ModelPrice {
 export const PRICES: Readonly<Record<string, ModelPrice>> = {
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWriteFactor: 1.25 },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.2, cacheWriteFactor: 1.25 },
-  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.1, cacheWriteFactor: 1.25 },
+  // Haiku 5.5: cache read is 0.1x input ($0.01). $0.10/$0.50 holds for prompts of 100K tokens or
+  // fewer; above that it is $0.50/$2.50. Our task budgets are at most 12K (TASK_INPUT_BUDGET), so
+  // the base rate always applies (asserted in test/ai-runner.test.ts).
+  'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWriteFactor: 1.25 },
 };
 
 /** Models that cost nothing by definition: the fixture replay never reaches a provider. */

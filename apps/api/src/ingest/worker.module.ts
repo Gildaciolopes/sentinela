@@ -85,7 +85,7 @@ class WorkerConfigModule {}
     {
       provide: AI_CLIENT,
       inject: [CONFIG],
-      useFactory: (config: WorkerConfig) => createAiClient(config.aiMode, config.aiModel),
+      useFactory: (config: WorkerConfig) => createAiClient(config.aiMode),
     },
     AiRuntime,
     // Billing (F10): applies stored payment events, turns cycles

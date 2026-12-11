@@ -9,7 +9,7 @@ import { Worker } from 'bullmq';
 import { redisConnection } from '../common/redis-connection.js';
 import { CONFIG, type WorkerConfig } from '../config.js';
 import { AI_CLIENT } from './client-factory.js';
-import type { AiClient } from './client.js';
+import type { AiClient, AiTask } from './client.js';
 import { AiJobs } from './jobs.js';
 import { PrismaAiStore } from './prisma-ai-store.js';
 import {
@@ -21,7 +21,20 @@ import {
   type WeeklySiteJob,
 } from './queue.js';
 import { AiRunner } from './runner.js';
+import type { ModelRouting } from './routing.js';
 import { PrismaWeeklyMail } from './weekly-mail.js';
+
+const FIXTURE_MODELS: Record<AiTask, string> = {
+  diagnosis: 'fixture',
+  question: 'fixture',
+  help: 'fixture',
+  weekly_report: 'fixture',
+};
+
+const describeRouting = (r: ModelRouting): string =>
+  `models ${Object.entries(r.models)
+    .map(([task, model]) => `${task}=${model}`)
+    .join(' ')}, escalation ${r.escalation ? 'on' : 'off'}`;
 
 /**
  * The only place the model is called from: a BullMQ consumer of the `ai` queue in the worker
@@ -43,11 +56,22 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
 
   async onApplicationBootstrap(): Promise<void> {
     const client = this.client;
+    // Fixture replay is not routed: it answers as `fixture` and never escalates.
+    const routing: ModelRouting =
+      client?.mode === 'fixture'
+        ? { models: FIXTURE_MODELS, escalation: false }
+        : { models: this.config.aiModels, escalation: this.config.aiEscalation };
     const jobs = client
       ? new AiJobs(
           this.store,
-          new AiRunner(client, this.store, this.config.aiTenantMonthlyBudgetUsd, this.logger),
-          client.model,
+          new AiRunner(
+            client,
+            this.store,
+            this.config.aiTenantMonthlyBudgetUsd,
+            this.logger,
+            routing,
+          ),
+          routing.models,
           this.weeklyMail,
           this.producer,
         )
@@ -119,7 +143,7 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
       ),
     );
     this.logger.log(
-      `ai: mode ${this.config.aiMode}${client ? `, model ${client.model}` : ''}, tenant budget $${this.config.aiTenantMonthlyBudgetUsd}/month`,
+      `ai: mode ${this.config.aiMode}${client ? `, ${describeRouting(routing)}` : ''}, tenant budget $${this.config.aiTenantMonthlyBudgetUsd}/month`,
     );
   }
 

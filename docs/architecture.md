@@ -504,14 +504,41 @@ model through the `AiClient` port and stores the result:
   job that finds its report already stored plans the e-mails again (idempotent), so a failure
   between saving and queueing loses nothing.
 - `AiUsage` per call (tenant, task, model, input, output, cache read and write tokens, estimated
-  cost, and a unique `jobKey`, the queue job id, so a retry after a recorded call records nothing
-  twice). `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM) aggregates it per tenant and task.
+  cost, `escalated`, and a unique `jobKey`, the queue job id, so a retry after a recorded call
+  records nothing twice; the escalated call of a job uses `<jobKey>:escalated`).
+  `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM) aggregates it per tenant and task
+  (`rows`, with `escalatedCalls`), per model (`byModel`) and the month's `escalations`.
+  `AiDiagnosis` and `WeeklyReport` rows carry the `model` that produced the final answer and
+  `escalated`.
+
+**Model routing and escalation.** Each task runs on the smallest model that fits, set per task:
+
+| Task | Variable | Default | Effort |
+|---|---|---|---|
+| diagnosis | `AI_MODEL_DIAGNOSIS` | `claude-haiku-5-5` | medium |
+| question | `AI_MODEL_QUESTION` | `claude-haiku-5-5` | low |
+| help | `AI_MODEL_HELP` | `claude-haiku-5-5` | low |
+| weekly report | `AI_MODEL_WEEKLY_REPORT` | `claude-sonnet-5-5` | medium |
+
+`AI_MODEL` (one model for everything) no longer exists; if it is still set the worker logs one
+warning and ignores it. Every configured model must be in the price table or the worker refuses to
+start, so an unpriced model never passes the budget. Escalation (`AI_ESCALATION`, default `on`,
+`off` disables it) happens at most once per call, one step up: haiku-5-5 to sonnet-5-5, sonnet-5-5 to
+opus-5-5; opus has no next step. It is triggered by an output that fails schema parsing, by
+`stop_reason: max_tokens`, or by a 5xx (overloaded included) that persists after the client's own
+retry. It is never triggered by a `refusal` (stored as `refused`: Haiku 5.5 has no server-side
+fallback, and only `claude-opus-5-*` sends the fallback beta) nor by `budget_exceeded`. The
+escalated call re-runs `count_tokens` for the bigger model (the tokenizers differ) and the budget
+gate again, and sends the same request; both calls are recorded with their own model, tokens and
+cost. There are no checks beyond the schema: a well-formed but wrong answer is not escalated.
 
 **Budget.** `AI_TENANT_MONTHLY_BUDGET_USD` (default 5): before each call the worker sums the
 tenant's `AiUsage.costUsd` of the calendar month (UTC); at or over the budget the result is stored as
 `budget_exceeded` and no call is made. Cost comes from one price table (`src/ai/prices.ts`, kept in
 sync with `docs/feasibility.md`): Opus 5.5 4/20 USD per MTok, cache read 0.20, cache write 1.25x
-input; Sonnet 5.5 2/10; Haiku 5.5 0.10/0.50. It is an estimate from the usage the API reports, not an
+input; Sonnet 5.5 2/10, cache read 0.20; Haiku 5.5 0.10/0.50, cache read 0.01 (Haiku 5.5 costs
+0.50/2.50 above 100K-token prompts; the task budgets are at most 12K tokens, so the base rate always
+applies, asserted by a test). It is an estimate from the usage the API reports, not an
 invoice, and a refused attempt on the fallback chain is billed by the API but not counted. A model
 missing from the table (a new release) is estimated at the most expensive entry and logged as a
 warning, so it can never slip past the budget; a dated alias (`claude-opus-5-5-2026...`) matches its
@@ -528,19 +555,22 @@ the triggering event; weekly reports use the week's data of every device of the 
 over it the oldest aggregates, events and alarms are dropped level by level and recounted, and a
 context that never fits is stored as `failed` (`context_too_large`). The system prompt is the
 stable instruction block (domain knowledge of refrigeration failures, output rules, pt-BR style,
-confidence and urgency guide) with `cache_control`; every date, name, id and number of a device goes
-in the user message, after it. No cache saving is claimed: it counts only once an eval run shows
-cache reads above zero (a prompt under the model's minimum cacheable size is never cached). Names of
+confidence and urgency guide, and two or three short hand-authored synthetic worked examples per task,
+validated against the task's schema in a test) with `cache_control`; every date, name, id and number
+of a device goes in the user message, after it. The block is byte-stable (a test builds it twice) and
+at least 512 tokens per task, the cache minimum of Haiku 5.5, Sonnet 5.5 and Opus 5.5. No cache
+saving is claimed: it counts only once an eval run shows cache reads above zero. Names of
 sites and equipment and the question are user-controlled: before they enter a prompt, control
 characters and newlines become spaces, double quotes become single quotes, and a name is cut at 80
 characters (`src/ai/sanitize.ts`).
 
-**Model call.** `AnthropicAiClient` calls `client.beta.messages.parse` with
+**Model call.** `AnthropicAiClient` takes the model per call (the runner decides it) and calls
+`client.beta.messages.parse` with
 `output_config: { effort, format: zodOutputFormat(schema) }` (effort `medium` for diagnoses and weekly
 reports, `low` for questions), `max_tokens` 16000, no `thinking`, sampling parameters, tools or
 prefill, and, on `claude-opus-5-*`, `betas: ['server-side-fallback-2026-07-01']` with
 `fallbacks: 'default'`. `stop_reason` `refusal` or `max_tokens`, or a null `parsed_output`, becomes a
-stored failure. SDK errors are classified most specific first: rate limit, connection and 5xx are
+stored failure (after the one escalation described above, except `refusal`). SDK errors are classified most specific first: rate limit, connection and 5xx are
 retried by BullMQ (3 attempts, exponential backoff), bad request and authentication fail at once.
 
 **Fixtures and CI.** `AI_MODE=live|fixture|off`, default `off`: a key alone never turns the paid API
@@ -552,7 +582,7 @@ unless it is `fixture`.
 task plus a hash of a small id-free summary of the context; a context without its own fixture gets the
 task's generic one, flagged in the result. The fixtures are marked `"recorded": false` while
 hand-authored; `pnpm --filter @sentinela/api ai:record` (owner, needs a key) rewrites them with
-`"recorded": true`, the model and the measured usage; like `ai:eval` it first prints the token count
+`"recorded": true`, the model (each case on the model routed to its task, no escalation) and the measured usage; like `ai:eval` it first prints the token count
 and estimated cost per case and in total and exits, and only `--yes` makes the calls. CI never
 calls the API.
 
@@ -560,8 +590,11 @@ calls the API.
 (`apps/api/eval/cases`), counts tokens, prints the estimated cost per case and in total, and stops;
 with `--yes` it runs them live, checks structure and a rubric (urgency fits the severity, the action
 names the equipment or probe, confidence in range, pt-BR), prints the measured cost and writes
-`apps/api/eval/results/<date>.md`. Neither script runs in CI. `docs/feasibility.md` is updated only
-from a measured run the owner approves.
+`apps/api/eval/results/<date>.md`. `--task <name>` keeps one task's cases; `--models haiku,sonnet,opus`
+(aliases or priced ids) runs the same cases on several models and prints a comparison table (pass or
+fail per case, tokens, cost, latency) to choose a task's model from measurements; without it each case
+runs once on its task's routed model. The estimate and the `--yes` gate always apply. Neither script
+runs in CI. `docs/feasibility.md` is updated only from a measured run the owner approves.
 
 ## Billing
 

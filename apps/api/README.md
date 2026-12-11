@@ -262,6 +262,8 @@ results and enqueues questions. Design, budget and flow: `docs/architecture.md`.
     total, then exits; `ai:record --yes` re-records the fixtures (`"recorded": true`).
   - `pnpm --filter @sentinela/api ai:eval`: prints the token and cost estimate per case and exits;
     `ai:eval --yes` runs the eight cases live, checks them and writes `eval/results/<date>.md`.
+    `--task <name>` keeps one task; `--models haiku,sonnet,opus` runs the same cases on several
+    models and prints a comparison table (pass/fail, tokens, cost, latency).
 - Tests are unit tests with a mocked SDK and fixtures; no test calls the API.
 
 ## Billing (sandbox only)
@@ -352,7 +354,9 @@ reais (`value: 49.9`) at the edge only.
 | `MAIL_DAILY_CAP`     | `450`                                     | worker: e-mails per UTC day (reminders/digests stop at 90%) |
 | `AI_MODE`            | `off`                                     | worker: `live` (explicit, needs the key), `fixture` (CI, `make e2e`) or `off` |
 | `ANTHROPIC_API_KEY`  | none                                      | worker only, never committed; never reaches the API process |
-| `AI_MODEL`           | `claude-opus-5-5`                         | worker: model of every AI task                         |
+| `AI_MODEL_DIAGNOSIS` / `AI_MODEL_QUESTION` / `AI_MODEL_HELP` | `claude-haiku-5-5` | worker: model of each task (must be in `src/ai/prices.ts`) |
+| `AI_MODEL_WEEKLY_REPORT` | `claude-sonnet-5-5`                   | worker: model of the weekly report                     |
+| `AI_ESCALATION`      | `on`                                      | worker: `on` retries an unusable answer once on the next model up (haiku, sonnet, opus); `off` never does. `AI_MODEL` is ignored (warned) |
 | `AI_TENANT_MONTHLY_BUDGET_USD` | `5`                             | worker: per-tenant monthly AI budget (estimated cost)  |
 | `BILLING_PROVIDER`   | `fake`                                    | `fake` or `asaas` (explicit; refused: fake in production) |
 | `ASAAS_API_KEY`      | none                                      | sandbox key, only in `.env`, never logged or committed |

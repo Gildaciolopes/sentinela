@@ -15,7 +15,7 @@ import { WorkerModule } from './ingest/worker.module.js';
 async function bootstrap(): Promise<void> {
   const logger = new Logger('Worker');
   try {
-    loadWorkerConfig(); // fail fast before anything connects
+    loadWorkerConfig(process.env, (message) => logger.warn(message)); // fail fast before anything connects
   } catch (error) {
     logger.error(error instanceof Error ? error.message : 'Invalid configuration');
     process.exit(1);

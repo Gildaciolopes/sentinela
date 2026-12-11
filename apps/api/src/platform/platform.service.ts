@@ -26,13 +26,32 @@ export function aiUsageSql(from: Date, to: Date): Prisma.Sql {
            sum(u."outputTokens")::float8 AS "outputTokens",
            sum(u."cacheReadTokens")::float8 AS "cacheReadTokens",
            sum(u."cacheWriteTokens")::float8 AS "cacheWriteTokens",
-           sum(u."costUsd")::float8 AS "estimatedCostUsd"
+           sum(u."costUsd")::float8 AS "estimatedCostUsd",
+           (count(*) FILTER (WHERE u."escalated"))::int AS "escalatedCalls"
     FROM "AiUsage" u
     JOIN "Tenant" t ON t."id" = u."tenantId"
     WHERE u."createdAt" >= ${from.toISOString()}::timestamp
       AND u."createdAt" < ${to.toISOString()}::timestamp
     GROUP BY u."tenantId", t."name", u."task"
     ORDER BY t."name", u."task"`;
+}
+
+/** Cross-tenant by design (PLATFORM): totals per model, no tenant in the result. */
+export function aiUsageByModelSql(from: Date, to: Date): Prisma.Sql {
+  return Prisma.sql`
+    SELECT u."model" AS "model",
+           count(*)::int AS "calls",
+           sum(u."inputTokens")::float8 AS "inputTokens",
+           sum(u."outputTokens")::float8 AS "outputTokens",
+           sum(u."cacheReadTokens")::float8 AS "cacheReadTokens",
+           sum(u."cacheWriteTokens")::float8 AS "cacheWriteTokens",
+           sum(u."costUsd")::float8 AS "estimatedCostUsd",
+           (count(*) FILTER (WHERE u."escalated"))::int AS "escalatedCalls"
+    FROM "AiUsage" u
+    WHERE u."createdAt" >= ${from.toISOString()}::timestamp
+      AND u."createdAt" < ${to.toISOString()}::timestamp
+    GROUP BY u."model"
+    ORDER BY u."model"`;
 }
 
 interface TenantRow {
@@ -90,8 +109,8 @@ export class PlatformService {
   }
 
   /**
-   * AI usage per tenant and task for one calendar month (UTC): calls, tokens and the estimated
-   * cost from the price table. Aggregates only; no content of any diagnosis or question.
+   * AI usage per tenant and task for one calendar month (UTC), plus totals per model and the
+   * escalation count: calls, tokens and the estimated cost from the price table. Aggregates only; no content of any diagnosis or question.
    */
   async aiUsage(actor: Actor, month: string): Promise<AiUsageReport> {
     const db = this.system.client;
@@ -109,8 +128,10 @@ export class PlatformService {
         cacheReadTokens: number;
         cacheWriteTokens: number;
         estimatedCostUsd: number;
+        escalatedCalls: number;
       }[]
     >(aiUsageSql(from, to));
+    const byModel = await db.$queryRaw<AiUsageReport['byModel']>(aiUsageByModelSql(from, to));
     await writeAudit(
       db,
       auditAs(actor, {
@@ -120,7 +141,11 @@ export class PlatformService {
         data: { month },
       }),
     );
-    return { rows: rows.map((r) => ({ ...r, month })) };
+    return {
+      rows: rows.map((r) => ({ ...r, month })),
+      byModel,
+      escalations: byModel.reduce((n, m) => n + m.escalatedCalls, 0),
+    };
   }
 
   async create(actor: Actor, input: CreateTenant): Promise<TenantSummary> {

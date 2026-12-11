@@ -29,19 +29,21 @@ export const usage = (over: Partial<AiTokenUsage> = {}): AiTokenUsage => ({
 /** A scripted client: counts tokens from a function, answers from a queue of results or errors. */
 export class ScriptedClient implements AiClient {
   readonly mode = 'live' as const;
-  readonly model = 'claude-opus-5-5';
-  readonly calls: { task: AiTask; request: AiRequest<unknown> }[] = [];
+  readonly calls: { task: AiTask; request: AiRequest<unknown>; model: string }[] = [];
   readonly counted: AiRequest<unknown>[] = [];
+  /** The model each count_tokens call was made for. */
+  readonly countedModels: string[] = [];
   results: (AiResult<unknown> | Error)[] = [];
   tokens: (r: AiRequest<unknown>) => number = () => 1000;
 
-  countTokens(request: AiRequest<unknown>): Promise<number> {
+  countTokens(request: AiRequest<unknown>, model: string): Promise<number> {
     this.counted.push(request);
+    this.countedModels.push(model);
     return Promise.resolve(this.tokens(request));
   }
 
-  parseStructured<T>(task: AiTask, request: AiRequest<T>): Promise<AiResult<T>> {
-    this.calls.push({ task, request: request as AiRequest<unknown> });
+  parseStructured<T>(task: AiTask, request: AiRequest<T>, model: string): Promise<AiResult<T>> {
+    this.calls.push({ task, request: request as AiRequest<unknown>, model });
     const next = this.results.shift();
     if (!next) throw new Error('no scripted result');
     if (next instanceof Error) return Promise.reject(next);

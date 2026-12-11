@@ -49,6 +49,7 @@ export const estimateTokens = (text: string): number => Math.ceil(text.length / 
  */
 export class FixtureAiClient implements AiClient {
   readonly mode: AiMode = 'fixture';
+  /** What fixture results report as their model (priced at zero). */
   readonly model = 'fixture';
   private readonly byKey = new Map<string, AiFixture>();
   private readonly generic = new Map<AiTask, AiFixture>();
@@ -60,11 +61,13 @@ export class FixtureAiClient implements AiClient {
     }
   }
 
-  countTokens(request: AiRequest<unknown>): Promise<number> {
+  countTokens(request: AiRequest<unknown>, model?: string): Promise<number> {
+    void model; // fixtures answer the same whatever the routed model
     return Promise.resolve(estimateTokens(request.system) + estimateTokens(request.user));
   }
 
-  parseStructured<T>(task: AiTask, request: AiRequest<T>): Promise<AiResult<T>> {
+  parseStructured<T>(task: AiTask, request: AiRequest<T>, model?: string): Promise<AiResult<T>> {
+    void model;
     const exact = this.byKey.get(fixtureKey(task, request.contextSummary));
     const fixture = exact ?? this.generic.get(task);
     if (!fixture) {
