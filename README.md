@@ -47,7 +47,10 @@ diagnoses written by a language model.
 - [x] Anomaly detector in the core (per-machine baseline), synthetic faults evaluated in CI, public
       machine-sound recordings evaluated on demand with published results. First run (DCASE 2020 pump,
       2026-12-10): ROC AUC 0.71, precision 0.86, recall 0.09 at the device threshold; see
-      [ml/results](ml/results/2026-12-10-dcase2020-pump.md). Recall needs work before relying on it.
+      [ml/results](ml/results/2026-12-10-dcase2020-pump.md). A threshold sweep chosen on normal
+      validation clips only (2026-12-11, [results](ml/results/2026-12-11-dcase2020-pump.md)) keeps
+      false alarms under 5% at k = 3 and lifts recall only to 0.15, so the limit is the features, not
+      the threshold; the device default stays k = 4. Recall needs work before relying on it.
 
 **Phase 3: AI diagnosis**
 - [x] Diagnosis per anomaly event, weekly report, questions about a machine (Claude, in a worker);
