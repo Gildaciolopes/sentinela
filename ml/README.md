@@ -36,6 +36,8 @@ cd ml && uv run ruff check . && uv run pytest
 
 ## Results
 
-Latest: [results/2026-12-10-dcase2020-pump.md](results/2026-12-10-dcase2020-pump.md) (the
+Latest: [results/2026-12-11-dcase2020-pump.md](results/2026-12-11-dcase2020-pump.md), with the
+threshold sweep on normal validation clips; first run:
+[results/2026-12-10-dcase2020-pump.md](results/2026-12-10-dcase2020-pump.md) (the
 JSON next to it has the same numbers). Results are lab recordings of one machine type, not a real
 cold room; the file says what they do and do not mean.

@@ -134,7 +134,7 @@ code the device runs; `ml/` drives it.
 
 ```
 sentinela-anomaly --channel sound|vibration --learn LEARN_LIST --score SCORE_LIST
-                  [--rate N] [--learn-windows L] [--json]
+                  [--rate N] [--learn-windows L] [--k K] [--json]
 ```
 
 - `LEARN_LIST` and `SCORE_LIST` are text files with one WAV path per line (blank lines and `#`
@@ -148,6 +148,9 @@ sentinela-anomaly --channel sound|vibration --learn LEARN_LIST --score SCORE_LIS
   rest is unused. With fewer, all windows learn and the last third also calibrates (scored against
   a baseline that contains them, so the threshold is somewhat low); fewer than 2 windows is an
   error.
+- `--k K` sets the threshold multiplier (threshold = max(T_min, mean + K * std) of the calibration
+  scores). Range 0.5 to 10; default 4, the device default, which this flag does not change. It
+  exists so `ml/` can choose K on normal validation clips.
 - For each score file it prints a summary of the window scores against the frozen baseline;
   `anomaly_windows` counts windows with `score > threshold` (no hysteresis; the clip score is
   `max_score`). The last line is the baseline summary.

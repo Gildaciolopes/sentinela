@@ -233,3 +233,54 @@ TEST(AnomalyCli, TooLittleLearningDataExitsWithThree) {
   EXPECT_EQ(r.code, kExitNoData);
   EXPECT_NE(r.err.find("at least 2"), std::string::npos) << r.err;
 }
+
+namespace {
+// The value of "threshold" in the summary line of a --json run.
+double threshold_of(const std::string& out) {
+  const std::size_t at = out.rfind("{\"threshold\":");
+  return at == std::string::npos ? -1.0 : std::strtod(out.c_str() + at + 13, nullptr);
+}
+}  // namespace
+
+TEST(AnomalyCli, KFlagChangesTheThresholdAndTheDefaultIsFour) {
+  Fixture fx;
+  const std::vector<std::string> base = {"--channel", "vibration", "--learn", fx.learn_list, "--score",
+                                         fx.score_list, "--learn-windows", "30", "--json"};
+  auto with_k = [&](const std::string& k) {
+    std::vector<std::string> a = base;
+    if (!k.empty()) {
+      a.push_back("--k");
+      a.push_back(k);
+    }
+    const Result r = run(a);
+    EXPECT_EQ(r.code, kExitOk) << r.err;
+    return threshold_of(r.out);
+  };
+  const double t_default = with_k("");
+  const double t4 = with_k("4");
+  const double t1 = with_k("1");
+  const double t8 = with_k("8");
+  EXPECT_DOUBLE_EQ(t_default, t4);
+  EXPECT_LE(t1, t4);
+  EXPECT_LE(t4, t8);
+  EXPECT_LT(t1, t8);
+}
+
+TEST(AnomalyCli, KFlagRejectsOutOfRangeAndGarbage) {
+  Fixture fx;
+  for (const char* bad : {"0.4", "10.5", "-1", "abc", "", "nan", "inf", "2x"}) {
+    const Result r = run({"--channel", "vibration", "--learn", fx.learn_list, "--score", fx.score_list,
+                          "--k", bad});
+    EXPECT_EQ(r.code, kExitUsage) << bad;
+    EXPECT_NE(r.err.find("--k"), std::string::npos) << bad;
+  }
+  EXPECT_EQ(run({"--channel", "vibration", "--learn", fx.learn_list, "--score", fx.score_list, "--k"}).code,
+            kExitUsage);
+  for (const char* ok : {"0.5", "10", "2.5"}) {
+    EXPECT_EQ(run({"--channel", "vibration", "--learn", fx.learn_list, "--score", fx.score_list,
+                   "--learn-windows", "30", "--k", ok})
+                  .code,
+              kExitOk)
+        << ok;
+  }
+}

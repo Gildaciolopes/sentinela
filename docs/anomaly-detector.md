@@ -58,7 +58,8 @@ own threshold. The report gives, per machine type and ID, the ROC AUC of the cli
 precision and recall at the device threshold, plus the same on synthetic faults (bearing tone,
 broadband noise rise, imbalance at the rotation frequency) generated with fixed seeds in CI.
 
-Results: [ml/results/2026-12-10-dcase2020-pump.md](../ml/results/2026-12-10-dcase2020-pump.md)
+Results: first run [ml/results/2026-12-10-dcase2020-pump.md](../ml/results/2026-12-10-dcase2020-pump.md);
+threshold sweep on normal validation clips [ml/results/2026-12-11-dcase2020-pump.md](../ml/results/2026-12-11-dcase2020-pump.md)
 (method, dataset, date and limits are in the file; see also [ml/README.md](../ml/README.md)).
 
 ## Implementation notes
