@@ -186,6 +186,7 @@ describe('checkTenantScope: other cases', () => {
     expect([...TENANT_MODELS].sort()).toEqual(
       [
         'AckToken',
+        'AiBatchItem',
         'AiDiagnosis',
         'AiQuestion',
         'AiUsage',

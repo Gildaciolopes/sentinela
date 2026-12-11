@@ -8,6 +8,7 @@ import {
   type AiTask,
   type AiTokenUsage,
 } from './client.js';
+import { FACT_CHECK_REASON, type FactCheck } from './fact-checks.js';
 import { estimateCostUsd } from './prices.js';
 import { DEFAULT_ROUTING, escalationOf, type ModelRouting } from './routing.js';
 
@@ -18,6 +19,8 @@ export interface UsageRecord extends AiTokenUsage {
   costUsd: number;
   /** True for the second call of a task, made on the next model up after the first was unusable. */
   escalated: boolean;
+  /** True for a call made through the Message Batches API (billed at 50%; `costUsd` is discounted). */
+  batch?: boolean;
   /** The queue job's id: recording the same job twice stores one row. Absent for manual runs. */
   jobKey?: string;
 }
@@ -44,13 +47,18 @@ export type RunOutcome<T> =
 export type RequestFactory<T> = (level: number) => AiRequest<T> | null;
 
 type CallResult<T> =
-  | { kind: 'result'; result: AiResult<T> }
+  | { kind: 'result'; result: AiResult<T>; factFailure: string | null }
   | { kind: 'provider_error'; error: AiRetryableError }
   | { kind: 'too_large' };
 
-/** An answer worth a second, bigger model: cut off or not parseable. A refusal is final. */
-const unusable = <T>(r: AiResult<T>): boolean =>
-  r.stopReason === 'max_tokens' || (r.stopReason !== 'refusal' && r.output === null);
+/**
+ * An answer worth a second, bigger model: cut off, not parseable, or contradicting the facts it
+ * was given (`factFailure`). A refusal is final.
+ */
+const unusable = <T>(r: AiResult<T>, factFailure: string | null): boolean =>
+  r.stopReason === 'max_tokens' ||
+  (r.stopReason !== 'refusal' && r.output === null) ||
+  factFailure !== null;
 
 /** A provider failure that persisted after the client's retries and that another model may avoid. */
 const isServerError = (e: AiRetryableError): boolean => e.status !== undefined && e.status >= 500;
@@ -84,18 +92,21 @@ export class AiRunner {
     factory: RequestFactory<T>,
     now: Date = new Date(),
     jobKey?: string,
+    check?: FactCheck<T>,
   ): Promise<RunOutcome<T>> {
     if (await this.overBudget(tenantId, now)) return { status: 'budget_exceeded' };
 
     const primary = this.routing.models[task];
-    const first = await this.call(tenantId, task, factory, primary, false, jobKey);
+    const first = await this.call(tenantId, task, factory, primary, false, jobKey, check);
     if (first.kind === 'too_large') {
       return { status: 'failed', reason: 'context_too_large', model: primary, escalated: false };
     }
 
     const next = this.routing.escalation ? escalationOf(primary) : null;
     const wantsMore =
-      first.kind === 'provider_error' ? isServerError(first.error) : unusable(first.result);
+      first.kind === 'provider_error'
+        ? isServerError(first.error)
+        : unusable(first.result, first.factFailure);
     if (!next || !wantsMore) return this.finish(first, false);
 
     // The second call: its own budget gate and its own token count (the tokenizers differ).
@@ -105,11 +116,11 @@ export class AiRunner {
     this.log.warn(
       `${task}: ${primary} ${
         first.kind === 'result'
-          ? `gave an unusable answer (stop=${first.result.stopReason})`
+          ? `gave an unusable answer (stop=${first.result.stopReason}${first.factFailure ? `, fact check: ${first.factFailure}` : ''})`
           : `failed (${first.error.message})`
       }; escalating once to ${next}`,
     );
-    const second = await this.call(tenantId, task, factory, next, true, jobKey);
+    const second = await this.call(tenantId, task, factory, next, true, jobKey, check);
     // No room for the request on the bigger model: report what the first call gave.
     if (second.kind === 'too_large') return this.finish(first, false);
     return this.finish(second, true);
@@ -130,6 +141,7 @@ export class AiRunner {
     model: string,
     escalated: boolean,
     jobKey: string | undefined,
+    check: FactCheck<T> | undefined,
   ): Promise<CallResult<T>> {
     const request = await this.fit(task, factory, model);
     if (!request) return { kind: 'too_large' };
@@ -159,7 +171,32 @@ export class AiRunner {
         `cache_read=${result.usage.cacheReadTokens} cache_write=${result.usage.cacheWriteTokens} ` +
         `cost~$${costUsd.toFixed(4)} stop=${result.stopReason}`,
     );
-    return { kind: 'result', result };
+    const factFailure =
+      check && result.stopReason === 'end_turn' && result.output !== null
+        ? check(result.output)
+        : null;
+    if (factFailure) this.log.warn(`${task}: fact check failed (${factFailure})`);
+    return { kind: 'result', result, factFailure };
+  }
+
+  /**
+   * The first half of a call, for a request that will be sent later (a Message Batch): the budget
+   * gate and the token budget on the task's routed model. The batch caller records the usage.
+   */
+  async prepare<T>(
+    tenantId: string,
+    task: AiTask,
+    factory: RequestFactory<T>,
+    now: Date = new Date(),
+  ): Promise<
+    | { status: 'ready'; request: AiRequest<T>; model: string }
+    | { status: 'budget_exceeded' }
+    | { status: 'too_large'; model: string }
+  > {
+    if (await this.overBudget(tenantId, now)) return { status: 'budget_exceeded' };
+    const model = this.routing.models[task];
+    const request = await this.fit(task, factory, model);
+    return request ? { status: 'ready', request, model } : { status: 'too_large', model };
   }
 
   private finish<T>(call: CallResult<T>, escalated: boolean): RunOutcome<T> {
@@ -167,6 +204,7 @@ export class AiRunner {
     if (call.kind === 'too_large') throw new Error('unreachable: too_large is handled by run()');
     const result = call.result;
     const base = { model: result.model, escalated };
+    if (call.factFailure) return { status: 'failed', reason: FACT_CHECK_REASON, ...base };
     if (result.stopReason === 'refusal') {
       return { status: 'refused', reason: 'model_refused', ...base };
     }

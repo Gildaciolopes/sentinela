@@ -182,6 +182,11 @@ const WorkerConfigSchema = z.object({
   ANTHROPIC_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   /** Per-task models and escalation (`AI_MODEL_DIAGNOSIS`, ... `AI_ESCALATION`): see ai/routing.ts. */
   ...AI_ROUTING_ENV_SHAPE,
+  /** `on` (default): weekly reports go through the Message Batches API (50% price); `off`: one normal call per site. */
+  AI_WEEKLY_BATCH: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.enum(['on', 'off']).default('on'),
+  ),
   /** Per-tenant monthly AI budget in USD; over it, new calls are refused (alarms are unaffected). */
   AI_TENANT_MONTHLY_BUDGET_USD: z.coerce.number().min(0).max(100_000).default(5),
   NODE_ENV: z.string().optional(),
@@ -208,6 +213,8 @@ export interface WorkerConfig extends DbConfig, MailConfig {
   readonly aiModels: ModelRouting['models'];
   /** False: an unusable answer is never retried on a bigger model. */
   readonly aiEscalation: boolean;
+  /** False: weekly reports are one normal call per site (no Message Batch). Live mode only. */
+  readonly aiWeeklyBatch: boolean;
   readonly aiTenantMonthlyBudgetUsd: number;
   readonly billing: BillingConfig;
 }
@@ -257,6 +264,7 @@ export function loadWorkerConfig(
     aiMode,
     aiModels: routing.models,
     aiEscalation: routing.escalation,
+    aiWeeklyBatch: d.AI_WEEKLY_BATCH === 'on',
     aiTenantMonthlyBudgetUsd: d.AI_TENANT_MONTHLY_BUDGET_USD,
     billing: loadBillingConfig(env),
   };

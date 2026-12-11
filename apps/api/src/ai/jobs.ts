@@ -18,8 +18,10 @@ import {
   type QuestionJob,
   type WeeklySiteJob,
 } from './queue.js';
+import { checkDiagnosis, checkHelp, checkQuestion, checkWeekly } from './fact-checks.js';
 import { fatalReason, type AiRunner, type RunOutcome } from './runner.js';
 import { weekWindow } from './week.js';
+import type { WeeklyBatch } from './weekly-batch.js';
 
 export type AiRowStatus = 'ok' | 'failed' | 'refused' | 'budget_exceeded';
 
@@ -145,6 +147,15 @@ async function attempt<T>(
   }
 }
 
+export interface AiJobsOptions {
+  /** Run the deterministic fact checks (fact-checks.ts) on parsed answers. Live mode only. */
+  factChecks?: boolean;
+  /** The batch flow: polled every 10 minutes, and used by the weekly sweep unless `batchSubmit` is false. */
+  batch?: WeeklyBatch;
+  /** `AI_WEEKLY_BATCH=off`: the sweep queues one normal job per site; in-flight batches are still polled. */
+  batchSubmit?: boolean;
+}
+
 /** The handlers of the `ai` queue. Pure over their ports, so the tests need no Redis or database. */
 export class AiJobs {
   constructor(
@@ -154,6 +165,7 @@ export class AiJobs {
     private readonly models: Readonly<Record<AiTask, string>>,
     private readonly mail: WeeklyMailPlanner,
     private readonly queue: JobQueue,
+    private readonly options: AiJobsOptions = {},
   ) {}
 
   /** Diagnosis of one alarm. Returns what happened, for logs and tests. */
@@ -169,6 +181,7 @@ export class AiJobs {
           (level) => diagnosisRequest(ctx.site, ctx.device, ctx.trigger, level),
           new Date(),
           `diagnose-${job.alarmId}`,
+          this.options.factChecks ? (o) => checkDiagnosis(o, ctx.trigger, ctx.device) : undefined,
         ),
       finalAttempt,
       this.models.diagnosis,
@@ -200,6 +213,7 @@ export class AiJobs {
           (level) => questionRequest(ctx.site, ctx.device, q.question, now, level),
           now,
           `question-${job.questionId}`,
+          this.options.factChecks ? (o) => checkQuestion(o, ctx.site, ctx.device) : undefined,
         ),
       finalAttempt,
       this.models.question,
@@ -225,15 +239,16 @@ export class AiJobs {
     const q = await this.store.helpRequest(job.tenantId, job.helpId);
     if (!q || q.status !== 'pending') return 'noop';
     const pricing = await this.store.helpPricing();
-    const ctx: HelpCtx = { ...pricing, quote: q.quote };
+    const helpCtx: HelpCtx = { ...pricing, quote: q.quote };
     const outcome = await attempt(
       () =>
         this.runner.run(
           job.tenantId,
           'help',
-          (level) => (level === 0 ? helpRequest(ctx, q.question) : null),
+          (level) => (level === 0 ? helpRequest(helpCtx, q.question) : null),
           now,
           `help-${job.helpId}`,
+          this.options.factChecks ? (o) => checkHelp(o, helpCtx) : undefined,
         ),
       finalAttempt,
       this.models.help,
@@ -275,6 +290,7 @@ export class AiJobs {
           (level) => weeklyRequest(ctx, level),
           new Date(),
           `weekly-${job.siteId}-${job.weekStart}`,
+          this.options.factChecks ? (o) => checkWeekly(o, ctx) : undefined,
         ),
       finalAttempt,
       this.models.weekly_report,
@@ -299,13 +315,21 @@ export class AiJobs {
     return 'ok';
   }
 
-  /** Hourly: queue a report job for every site that is inside its Monday window and has none yet. */
+  /**
+   * Hourly: for every site that is inside its Monday window and has no report yet, queue a report
+   * job, or (batch mode) submit them all as one Message Batch. Returns how many were handed on.
+   */
   async weeklySweep(now: Date): Promise<number> {
     let queued = 0;
+    const due: { site: SiteRef; weekStart: string }[] = [];
     for (const site of await this.store.allSites()) {
       const w = weekWindow(now, site.timezone);
       if (!w.eligible) continue;
       if (await this.store.weeklyReportExists(site.tenantId, site.id, w.weekStart)) continue;
+      if (this.options.batch && this.options.batchSubmit !== false) {
+        due.push({ site, weekStart: w.weekStart });
+        continue;
+      }
       await this.queue.enqueueWeekly({
         tenantId: site.tenantId,
         siteId: site.id,
@@ -313,6 +337,14 @@ export class AiJobs {
       });
       queued += 1;
     }
+    if (this.options.batch && this.options.batchSubmit !== false && due.length > 0) {
+      queued = await this.options.batch.submit(due, now);
+    }
     return queued;
+  }
+
+  /** Every 10 minutes: store the results of ended batches (and give up on stale ones). */
+  async pollBatches(now: Date): Promise<number> {
+    return this.options.batch ? this.options.batch.poll(now) : 0;
   }
 }

@@ -8,6 +8,7 @@ import { ConfiguratorRequestSchema } from '@sentinela/schemas';
 import type { DeviceCtx, HelpCtx, SiteCtx, WeeklyCtx } from './context.js';
 import { queryDailyAggregates } from './context.sql.js';
 import type { AiStore, DiagnosisRecord, HelpStore, SiteRef, WeeklyRecord } from './jobs.js';
+import type { BatchItemState, BatchItemStore } from './weekly-batch.js';
 import type { UsageRecord, UsageStore } from './runner.js';
 import { weekRange } from './week.js';
 
@@ -28,7 +29,7 @@ const startOfUtcMonth = (now: Date): Date =>
  * sweep, through the SweepDirectory (it returns ids and zones only).
  */
 @Injectable()
-export class PrismaAiStore implements AiStore, HelpStore, UsageStore {
+export class PrismaAiStore implements AiStore, HelpStore, UsageStore, BatchItemStore {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(SweepDirectory) private readonly directory: SweepDirectory,
@@ -281,6 +282,42 @@ export class PrismaAiStore implements AiStore, HelpStore, UsageStore {
     return rows[0]?.id ?? null;
   }
 
+  // --- Batch items (tenant-owned) ----------------------------------------------------------------
+
+  async batchItemExists(tenantId: string, siteId: string, weekStart: string): Promise<boolean> {
+    const n = await this.prisma.client.aiBatchItem.count({
+      where: { tenantId, siteId, weekStart: new Date(`${weekStart}T00:00:00Z`) },
+    });
+    return n > 0;
+  }
+
+  async addBatchItems(
+    tenantId: string,
+    batchId: string,
+    rows: { siteId: string; weekStart: string }[],
+  ): Promise<{ id: string; siteId: string; weekStart: string }[]> {
+    const created = await this.prisma.client.aiBatchItem.createManyAndReturn({
+      data: rows.map((r) => ({
+        tenantId,
+        batchId,
+        siteId: r.siteId,
+        weekStart: new Date(`${r.weekStart}T00:00:00Z`),
+      })),
+      skipDuplicates: true,
+      select: { id: true, siteId: true },
+    });
+    const week = new Map(rows.map((r) => [r.siteId, r.weekStart]));
+    return created.map((c) => ({
+      id: c.id,
+      siteId: c.siteId,
+      weekStart: week.get(c.siteId) ?? '',
+    }));
+  }
+
+  async setBatchItemState(tenantId: string, id: string, state: BatchItemState): Promise<void> {
+    await this.prisma.client.aiBatchItem.updateMany({ where: { id, tenantId }, data: { state } });
+  }
+
   // --- Questions -------------------------------------------------------------------------------
 
   async question(tenantId: string, id: string) {
@@ -377,6 +414,7 @@ export class PrismaAiStore implements AiStore, HelpStore, UsageStore {
           cacheWriteTokens: row.cacheWriteTokens,
           costUsd: new Prisma.Decimal(row.costUsd.toFixed(6)),
           escalated: row.escalated,
+          batch: row.batch === true,
           jobKey: row.jobKey ?? null,
         },
       ],

@@ -1,6 +1,12 @@
 import { Global, Module } from '@nestjs/common';
 import { AiRuntime } from '../ai/ai.runtime.js';
-import { AI_CLIENT, createAiClient } from '../ai/client-factory.js';
+import { AiBatchDirectory } from '../ai/ai-batch-directory.js';
+import {
+  AI_BATCH_CLIENT,
+  AI_CLIENT,
+  createAiBatchClient,
+  createAiClient,
+} from '../ai/client-factory.js';
 import { PrismaAiStore } from '../ai/prisma-ai-store.js';
 import { AiQueueProducer } from '../ai/queue.js';
 import { PrismaWeeklyMail } from '../ai/weekly-mail.js';
@@ -86,6 +92,12 @@ class WorkerConfigModule {}
       provide: AI_CLIENT,
       inject: [CONFIG],
       useFactory: (config: WorkerConfig) => createAiClient(config.aiMode),
+    },
+    AiBatchDirectory,
+    {
+      provide: AI_BATCH_CLIENT,
+      inject: [CONFIG],
+      useFactory: (config: WorkerConfig) => createAiBatchClient(config.aiMode),
     },
     AiRuntime,
     // Billing (F10): applies stored payment events, turns cycles

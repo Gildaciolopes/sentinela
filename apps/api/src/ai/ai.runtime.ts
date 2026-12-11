@@ -8,8 +8,9 @@ import {
 import { Worker } from 'bullmq';
 import { redisConnection } from '../common/redis-connection.js';
 import { CONFIG, type WorkerConfig } from '../config.js';
-import { AI_CLIENT } from './client-factory.js';
-import type { AiClient, AiTask } from './client.js';
+import { AiBatchDirectory } from './ai-batch-directory.js';
+import { AI_BATCH_CLIENT, AI_CLIENT } from './client-factory.js';
+import type { AiBatchClient, AiClient, AiTask } from './client.js';
 import { AiJobs } from './jobs.js';
 import { PrismaAiStore } from './prisma-ai-store.js';
 import {
@@ -23,6 +24,7 @@ import {
 import { AiRunner } from './runner.js';
 import type { ModelRouting } from './routing.js';
 import { PrismaWeeklyMail } from './weekly-mail.js';
+import { WeeklyBatch } from './weekly-batch.js';
 
 const FIXTURE_MODELS: Record<AiTask, string> = {
   diagnosis: 'fixture',
@@ -52,6 +54,8 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(PrismaAiStore) private readonly store: PrismaAiStore,
     @Inject(PrismaWeeklyMail) private readonly weeklyMail: PrismaWeeklyMail,
     @Inject(AiQueueProducer) private readonly producer: AiQueueProducer,
+    @Inject(AiBatchDirectory) private readonly batchDirectory: AiBatchDirectory,
+    @Inject(AI_BATCH_CLIENT) private readonly batchClient: AiBatchClient | null,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -61,21 +65,34 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
       client?.mode === 'fixture'
         ? { models: FIXTURE_MODELS, escalation: false }
         : { models: this.config.aiModels, escalation: this.config.aiEscalation };
-    const jobs = client
-      ? new AiJobs(
-          this.store,
-          new AiRunner(
-            client,
-            this.store,
-            this.config.aiTenantMonthlyBudgetUsd,
-            this.logger,
-            routing,
-          ),
-          routing.models,
-          this.weeklyMail,
-          this.producer,
-        )
+    const runner = client
+      ? new AiRunner(client, this.store, this.config.aiTenantMonthlyBudgetUsd, this.logger, routing)
       : null;
+    // Live only: fixture replay never batches (CI and e2e keep the per-site path), and the checks
+    // compare against live facts, which recorded answers were not written for.
+    const live = client?.mode === 'live';
+    const batch =
+      runner && live && this.batchClient
+        ? new WeeklyBatch(
+            this.store,
+            this.store,
+            this.batchDirectory,
+            this.batchClient,
+            runner,
+            this.store,
+            this.weeklyMail,
+            this.producer,
+            routing.models.weekly_report,
+            { factChecks: true, log: this.logger },
+          )
+        : undefined;
+    const jobs =
+      client && runner
+        ? new AiJobs(this.store, runner, routing.models, this.weeklyMail, this.producer, {
+            factChecks: live,
+            ...(batch ? { batch, batchSubmit: this.config.aiWeeklyBatch } : {}),
+          })
+        : null;
 
     try {
       await this.producer.publishMode(this.config.aiMode);
@@ -88,6 +105,14 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
       { pattern: '5 * * * *' },
       { name: 'weekly-sweep', opts: { removeOnComplete: true, removeOnFail: 20 } },
     );
+
+    if (batch) {
+      await this.producer.queue.upsertJobScheduler(
+        'batch-poll',
+        { pattern: '*/10 * * * *' },
+        { name: 'batch-poll', opts: { removeOnComplete: true, removeOnFail: 20 } },
+      );
+    }
 
     this.worker = new Worker(
       AI_QUEUE,
@@ -132,6 +157,9 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
         } else if (job.name === 'weekly-sweep') {
           const queued = await jobs.weeklySweep(new Date());
           if (queued > 0) this.logger.log(`queued ${queued} weekly report(s)`);
+        } else if (job.name === 'batch-poll') {
+          const done = await jobs.pollBatches(new Date());
+          if (done > 0) this.logger.log(`weekly batch: finished ${done} batch(es)`);
         }
       },
       { connection: redisConnection(this.config.redisUrl), concurrency: 2 },
@@ -143,7 +171,7 @@ export class AiRuntime implements OnApplicationBootstrap, OnModuleDestroy {
       ),
     );
     this.logger.log(
-      `ai: mode ${this.config.aiMode}${client ? `, ${describeRouting(routing)}` : ''}, tenant budget $${this.config.aiTenantMonthlyBudgetUsd}/month`,
+      `ai: mode ${this.config.aiMode}${client ? `, ${describeRouting(routing)}` : ''}, tenant budget $${this.config.aiTenantMonthlyBudgetUsd}/month${batch ? `, weekly batch ${this.config.aiWeeklyBatch ? 'on' : 'off'}` : ''}`,
     );
   }
 

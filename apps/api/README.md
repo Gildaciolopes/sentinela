@@ -357,6 +357,7 @@ reais (`value: 49.9`) at the edge only.
 | `AI_MODEL_DIAGNOSIS` / `AI_MODEL_QUESTION` / `AI_MODEL_HELP` | `claude-haiku-5-5` | worker: model of each task (must be in `src/ai/prices.ts`) |
 | `AI_MODEL_WEEKLY_REPORT` | `claude-sonnet-5-5`                   | worker: model of the weekly report                     |
 | `AI_ESCALATION`      | `on`                                      | worker: `on` retries an unusable answer once on the next model up (haiku, sonnet, opus); `off` never does. `AI_MODEL` is ignored (warned) |
+| `AI_WEEKLY_BATCH`    | `on`                                      | worker, live mode only: `on` sends the weekly reports as one Message Batch (50% of the price, up to 24 h, then per-site fallback); `off` makes one normal call per site |
 | `AI_TENANT_MONTHLY_BUDGET_USD` | `5`                             | worker: per-tenant monthly AI budget (estimated cost)  |
 | `BILLING_PROVIDER`   | `fake`                                    | `fake` or `asaas` (explicit; refused: fake in production) |
 | `ASAAS_API_KEY`      | none                                      | sandbox key, only in `.env`, never logged or committed |

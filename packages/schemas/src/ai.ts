@@ -138,6 +138,8 @@ export const AiUsageRowSchema = z.object({
   estimatedCostUsd: z.number(),
   /** Calls that were the second, escalated call of a task (a bigger model after an unusable answer). */
   escalatedCalls: z.number().int().default(0),
+  /** Calls made through the Message Batches API (billed at 50%; the cost above is discounted). */
+  batchCalls: z.number().int().default(0),
 });
 /** Totals of one model over the month, across tenants. */
 export const AiUsageModelSchema = z.object({
@@ -149,6 +151,7 @@ export const AiUsageModelSchema = z.object({
   cacheWriteTokens: z.number().int(),
   estimatedCostUsd: z.number(),
   escalatedCalls: z.number().int(),
+  batchCalls: z.number().int().default(0),
 });
 export const AiUsageReportSchema = z.object({
   rows: z.array(AiUsageRowSchema),
@@ -156,5 +159,7 @@ export const AiUsageReportSchema = z.object({
   byModel: z.array(AiUsageModelSchema).default([]),
   /** Escalated calls of the month (all tenants). */
   escalations: z.number().int().default(0),
+  /** Batch calls of the month (all tenants). */
+  batchCalls: z.number().int().default(0),
 });
 export type AiUsageReport = z.infer<typeof AiUsageReportSchema>;

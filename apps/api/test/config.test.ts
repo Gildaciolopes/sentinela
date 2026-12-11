@@ -155,6 +155,7 @@ describe('loadWorkerConfig', () => {
         weekly_report: 'claude-sonnet-5-5',
       },
       aiEscalation: true,
+      aiWeeklyBatch: true,
       aiTenantMonthlyBudgetUsd: 5,
       billing: { provider: 'fake', asaasBaseUrl: SANDBOX, production: false },
     });
@@ -198,6 +199,11 @@ describe('loadWorkerConfig', () => {
     });
     expect(loadWorkerConfig({ ...worker, AI_ESCALATION: '' }).aiEscalation).toBe(true);
     expect(() => loadWorkerConfig({ ...worker, AI_ESCALATION: 'maybe' })).toThrow(/AI_ESCALATION/);
+    expect(loadWorkerConfig({ ...worker, AI_WEEKLY_BATCH: 'off' }).aiWeeklyBatch).toBe(false);
+    expect(loadWorkerConfig({ ...worker, AI_WEEKLY_BATCH: '' }).aiWeeklyBatch).toBe(true);
+    expect(() => loadWorkerConfig({ ...worker, AI_WEEKLY_BATCH: 'maybe' })).toThrow(
+      /AI_WEEKLY_BATCH/,
+    );
     // an unpriced model could never be held to the budget: the config refuses it
     expect(() => loadWorkerConfig({ ...worker, AI_MODEL_HELP: 'claude-mystery-9' })).toThrow(
       /AI_MODEL_HELP.*price table/,

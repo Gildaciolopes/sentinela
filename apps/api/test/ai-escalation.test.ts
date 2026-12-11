@@ -230,7 +230,7 @@ describe('escalation in the runner', () => {
 describe('usage report schema', () => {
   it('adds per-model totals and the escalation count without breaking the old shape', () => {
     const old = AiUsageReportSchema.parse({ rows: [] });
-    expect(old).toEqual({ rows: [], byModel: [], escalations: 0 });
+    expect(old).toEqual({ rows: [], byModel: [], escalations: 0, batchCalls: 0 });
     const next = AiUsageReportSchema.parse({
       rows: [],
       byModel: [

@@ -27,7 +27,8 @@ export function aiUsageSql(from: Date, to: Date): Prisma.Sql {
            sum(u."cacheReadTokens")::float8 AS "cacheReadTokens",
            sum(u."cacheWriteTokens")::float8 AS "cacheWriteTokens",
            sum(u."costUsd")::float8 AS "estimatedCostUsd",
-           (count(*) FILTER (WHERE u."escalated"))::int AS "escalatedCalls"
+           (count(*) FILTER (WHERE u."escalated"))::int AS "escalatedCalls",
+           (count(*) FILTER (WHERE u."batch"))::int AS "batchCalls"
     FROM "AiUsage" u
     JOIN "Tenant" t ON t."id" = u."tenantId"
     WHERE u."createdAt" >= ${from.toISOString()}::timestamp
@@ -46,7 +47,8 @@ export function aiUsageByModelSql(from: Date, to: Date): Prisma.Sql {
            sum(u."cacheReadTokens")::float8 AS "cacheReadTokens",
            sum(u."cacheWriteTokens")::float8 AS "cacheWriteTokens",
            sum(u."costUsd")::float8 AS "estimatedCostUsd",
-           (count(*) FILTER (WHERE u."escalated"))::int AS "escalatedCalls"
+           (count(*) FILTER (WHERE u."escalated"))::int AS "escalatedCalls",
+           (count(*) FILTER (WHERE u."batch"))::int AS "batchCalls"
     FROM "AiUsage" u
     WHERE u."createdAt" >= ${from.toISOString()}::timestamp
       AND u."createdAt" < ${to.toISOString()}::timestamp
@@ -129,6 +131,7 @@ export class PlatformService {
         cacheWriteTokens: number;
         estimatedCostUsd: number;
         escalatedCalls: number;
+        batchCalls: number;
       }[]
     >(aiUsageSql(from, to));
     const byModel = await db.$queryRaw<AiUsageReport['byModel']>(aiUsageByModelSql(from, to));
@@ -145,6 +148,7 @@ export class PlatformService {
       rows: rows.map((r) => ({ ...r, month })),
       byModel,
       escalations: byModel.reduce((n, m) => n + m.escalatedCalls, 0),
+      batchCalls: byModel.reduce((n, m) => n + m.batchCalls, 0),
     };
   }
 

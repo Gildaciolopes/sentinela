@@ -40,7 +40,9 @@ export interface ParsedLike {
   };
 }
 
-const systemBlocks = (text: string): { type: 'text'; text: string; cache_control: object }[] => [
+export const systemBlocks = (
+  text: string,
+): { type: 'text'; text: string; cache_control: object }[] => [
   { type: 'text', text, cache_control: { type: 'ephemeral' } },
 ];
 
@@ -85,7 +87,7 @@ export function classifyAiError(error: unknown): AiRetryableError | AiFatalError
   return new AiFatalError(message);
 }
 
-function usageOf(u: ParsedLike['usage']): AiTokenUsage {
+export function usageOf(u: ParsedLike['usage']): AiTokenUsage {
   return {
     inputTokens: u.input_tokens,
     outputTokens: u.output_tokens,
@@ -94,7 +96,7 @@ function usageOf(u: ParsedLike['usage']): AiTokenUsage {
   };
 }
 
-const stopOf = (reason: string | null): AiStopReason =>
+export const stopOf = (reason: string | null): AiStopReason =>
   reason === 'end_turn' || reason === 'max_tokens' || reason === 'refusal' ? reason : 'other';
 
 function defaultSdk(): SdkLike {

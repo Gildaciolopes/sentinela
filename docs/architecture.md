@@ -494,7 +494,8 @@ model through the `AiClient` port and stores the result:
   minute 5) queues a `weekly-site` job for every site whose local time is Monday 08:00 to 11:59 and
   that has no report for the previous Monday-to-Sunday week; the unique key and the job id dedupe.
   The report is e-mailed (notification kind `WEEKLY`, DIGEST priority and soft cap) to the owners and
-  the admins assigned to the site; employees get no weekly report.
+  the admins assigned to the site; employees get no weekly report. In live mode the sweep does not
+  queue a job per site: see "Weekly reports through Message Batches" below.
 - `AiQuestion`: `POST /api/devices/:id/questions` (`device:read` plus device scope, 10 per hour per
   user and 60 per hour per tenant) stores it `pending` and answers 202 `{ id }`; the API only
   enqueues. `GET /api/questions/:id` is for the asker or the tenant's OWNER; the other tenant is 404.
@@ -504,10 +505,11 @@ model through the `AiClient` port and stores the result:
   job that finds its report already stored plans the e-mails again (idempotent), so a failure
   between saving and queueing loses nothing.
 - `AiUsage` per call (tenant, task, model, input, output, cache read and write tokens, estimated
-  cost, `escalated`, and a unique `jobKey`, the queue job id, so a retry after a recorded call
+  cost, `escalated`, `batch`, and a unique `jobKey`, the queue job id, so a retry after a recorded call
   records nothing twice; the escalated call of a job uses `<jobKey>:escalated`).
   `GET /api/platform/ai-usage?month=YYYY-MM` (PLATFORM) aggregates it per tenant and task
-  (`rows`, with `escalatedCalls`), per model (`byModel`) and the month's `escalations`.
+  (`rows`, with `escalatedCalls` and `batchCalls`), per model (`byModel`) and the month's
+  `escalations` and `batchCalls`.
   `AiDiagnosis` and `WeeklyReport` rows carry the `model` that produced the final answer and
   `escalated`.
 
@@ -530,7 +532,44 @@ retry. It is never triggered by a `refusal` (stored as `refused`: Haiku 5.5 has 
 fallback, and only `claude-opus-5-*` sends the fallback beta) nor by `budget_exceeded`. The
 escalated call re-runs `count_tokens` for the bigger model (the tokenizers differ) and the budget
 gate again, and sends the same request; both calls are recorded with their own model, tokens and
-cost. There are no checks beyond the schema: a well-formed but wrong answer is not escalated.
+cost. A parsed answer that contradicts the facts it was given is unusable too (next paragraph).
+
+**Fact checks.** In live mode every parsed answer goes through a deterministic validator
+(`src/ai/fact-checks.ts`) against the context the model was given. The checks only read structured
+output fields, never the free text, and are conservative: the diagnosis urgency cannot be `low`
+while a temperature or power-loss alarm of the same probe is still open; in a weekly report every
+equipment line and every risk names a device of the site (case, accent and spacing insensitive), a
+device appears once, there are no more lines than devices, and a `high` or `critical` risk needs a
+fact behind it (an alarm in the week, or a daily reading beyond the limits in force); a question
+or help answer lists `usedData` only when the context had data. A failing check makes the answer
+unusable: the runner escalates once (same path as a schema failure); when the escalated answer fails
+too, the row is stored `failed` with reason `fact_check`. The schema has no structured field for
+temperatures, durations, prices or ids, so those are not checked (that would mean parsing free text).
+Fixture replay never runs them, and a failed check is never an alarm input: alarms do not depend on
+the AI.
+
+**Weekly reports through Message Batches.** With `AI_WEEKLY_BATCH=on` (default, live mode only) the
+hourly sweep builds each due site's request exactly as a normal call would (same prompt, schema,
+model and effort, the `count_tokens` shrink, the per-tenant budget gate; a tenant over budget gets
+its `budget_exceeded` row and no request) and submits them as ONE Message Batch per reported week
+through `messages.batches.create`. The request params are the normal ones without the server-side
+fallback parameter (not accepted on batches) and with the plain JSON-schema output format. `custom_id`
+is the id of an `AiBatchItem` row, never a name. `AiBatch` is platform-level (id, `providerBatchId`
+unique, task, week, status, submittedAt, endedAt, requestCount, error; reached only through the system
+client, see `ai/ai-batch-directory.ts`); `AiBatchItem` is tenant-owned (site, week, state
+`submitted`, `stored` or `fallback`). A repeatable job (`batch-poll`, every 10 minutes) retrieves the
+open batches. When one has `ended` its results are streamed: a `succeeded` result is parsed with the
+schema and the fact checks, stored and e-mailed (once per site and week: the report row is unique and
+the notification rows are idempotent). An `errored`, `expired` or `canceled` result, a missing result,
+unparseable or refused or cut-off text, or a failed fact check hands that site to the normal
+`weekly-site` job instead: ONE ordinary call through the runner, with its escalation. A batch not
+ended 24 hours after its submission is cancelled (best effort) and every site falls back the same
+way; so does a batch whose submission failed or never got a provider id. `AI_WEEKLY_BATCH=off`
+restores one normal call per site (batches already in flight are still collected). Batch calls are
+billed by the provider at 50% of the standard price on every token kind (input, output, cache write
+and cache read), so `prices.ts` halves them and `AiUsage.batch` marks them; the budget gate counts
+the discounted cost. Batches finish within 24 hours (most within an hour), so a report can arrive
+later than the per-site path would deliver it. Cache hits inside a concurrent batch are best effort.
 
 **Budget.** `AI_TENANT_MONTHLY_BUDGET_USD` (default 5): before each call the worker sums the
 tenant's `AiUsage.costUsd` of the calendar month (UTC); at or over the budget the result is stored as
