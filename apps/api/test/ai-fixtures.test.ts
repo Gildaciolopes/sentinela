@@ -33,10 +33,15 @@ const request = (task: AiTask, summary: string): AiRequest<unknown> => ({
 });
 
 describe('fixture files', () => {
-  it('are hand-authored and clearly marked until ai:record runs', () => {
+  it('say whether they were recorded: generic fallbacks are hand-authored, recorded ones name a real model and usage', () => {
     expect(fixtures.length).toBeGreaterThanOrEqual(9);
     for (const f of fixtures) {
-      expect(f.recorded, `${f.task}-${f.case}`).toBe(false);
+      const name = `${f.task}-${f.case}`;
+      if (f.generic) expect(f.recorded, name).toBe(false);
+      if (f.recorded) {
+        expect(f.model, name).toMatch(/^claude-/);
+        expect(f.usage?.outputTokens, name).toBeGreaterThan(0);
+      }
     }
   });
 
@@ -99,7 +104,8 @@ describe('FixtureAiClient', () => {
       request('diagnosis', 'code=ANOMALY;channel=1'),
     );
     expect(a).toEqual(b);
-    expect(a.output).toMatchObject({ causeCategory: 'fan_or_bearing' });
+    const file = fixtures.find((f) => f.task === 'diagnosis' && f.case === 'anomaly-bearing')!;
+    expect(a.output).toEqual(file.response);
     expect(a.model).toBe('fixture');
     expect(a.stopReason).toBe('end_turn');
     expect(a.fixtureFallback).toBeUndefined();
@@ -125,7 +131,8 @@ describe('FixtureAiClient', () => {
       request('question', 'question=por que o freezer alarmou tanto ontem?'),
     );
     expect(r.fixtureFallback).toBeUndefined();
-    expect(r.output).toMatchObject({ confidence: 0.6 });
+    const file = fixtures.find((f) => f.task === 'question' && f.case === 'alarms-yesterday')!;
+    expect(r.output).toEqual(file.response);
   });
 
   it('the key depends on the task and on the summary', () => {

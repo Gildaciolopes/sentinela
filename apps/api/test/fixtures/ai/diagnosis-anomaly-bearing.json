@@ -1,26 +1,26 @@
 {
-  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones.",
-  "recorded": false,
+  "recorded": true,
   "task": "diagnosis",
   "case": "anomaly-bearing",
   "contextSummary": "code=ANOMALY;channel=1",
-  "model": "claude-opus-5-5",
+  "model": "claude-haiku-5-5",
   "usage": {
-    "inputTokens": 3100,
-    "outputTokens": 2400,
+    "inputTokens": 1351,
+    "outputTokens": 1015,
     "cacheReadTokens": 0,
-    "cacheWriteTokens": 2900
+    "cacheWriteTokens": 4181
   },
   "response": {
-    "causeCategory": "fan_or_bearing",
-    "likelyCause": "A vibração do compressor mudou em relação ao padrão aprendido para esta máquina, o que costuma indicar desgaste de rolamento ou fixação solta. A temperatura ainda está dentro da faixa.",
+    "causeCategory": "refrigerant_or_compressor",
+    "likelyCause": "O padrão de vibração do compressor do Freezer 2 mudou bastante em relação ao normal aprendido, o que pode indicar desgaste de rolamento ou fixação solta do compressor. A temperatura ainda está dentro da faixa, então o problema parece estar em fase inicial. Os agregados diários idênticos por 31 dias também são estranhos e podem indicar sonda com valor fixo.",
     "urgency": "medium",
-    "recommendedAction": "Peça a um técnico de refrigeração para inspecionar o compressor e as fixações nos próximos dias, antes que a vibração evolua para falha. Enquanto isso, mantenha o equipamento ligado e acompanhe a temperatura da Sonda 1.",
-    "confidence": 0.62,
+    "recommendedAction": "1. Agende uma visita de técnico de refrigeração nos próximos dias para verificar o compressor do Freezer 2. 2. Até a visita, observe se há ruído ou vibração novos e registre o horário em que ocorrem. 3. Confira se a Sonda 1 do Freezer 2 está presa, solta ou com leitura fixa, pois os valores diários idênticos sugerem isso. 4. Mantenha a porta fechada e não deixe o freezer superlotado. 5. Se a temperatura da Sonda 1 subir acima de -15 °C, chame o técnico com urgência e avalie os produtos congelados. Não abra a parte elétrica nem mexa no gás.",
+    "confidence": 0.5,
     "evidence": [
-      "Alarme de comportamento anormal (vibração) com pontuação acima do limite",
-      "Sem alarme de temperatura aberto no mesmo período",
-      "Agregados diários da Sonda 1 dentro dos limites configurados"
+      "Alarme de comportamento anormal (vibração) em 10/12/2026 às 11:20, com pontuação 7.40 contra limite 4.00.",
+      "Temperatura da Sonda 1 dentro da faixa: mínima -20.7, média -19.5 e máxima -18.3 °C.",
+      "Nenhum alarme de temperatura nem de porta nos registros recentes.",
+      "Agregados diários da Sonda 1 idênticos em todos os 31 dias analisados, o que é atípico."
     ]
   }
 }

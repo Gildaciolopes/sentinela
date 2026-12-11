@@ -1,19 +1,22 @@
 {
-  "_comment": "HAND-AUTHORED until `pnpm --filter @sentinela/api ai:record` runs with a real ANTHROPIC_API_KEY; then `recorded` becomes true and model/usage are the measured ones.",
-  "recorded": false,
+  "recorded": true,
   "task": "question",
   "case": "alarms-yesterday",
   "contextSummary": "question=por que o freezer alarmou tanto ontem?",
-  "model": "claude-opus-5-5",
+  "model": "claude-haiku-5-5",
   "usage": {
-    "inputTokens": 2600,
-    "outputTokens": 1100,
-    "cacheReadTokens": 2900,
-    "cacheWriteTokens": 0
+    "inputTokens": 829,
+    "outputTokens": 430,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 2526
   },
   "response": {
-    "answer": "Ontem o equipamento teve vários alarmes de temperatura alta em sequência. O padrão (subidas rápidas que voltam sozinhas) é típico de porta aberta ou mal fechada em horário de movimento. Vale conferir a vedação e evitar deixar a porta aberta durante a reposição.",
-    "confidence": 0.6,
-    "usedData": ["alarmes dos últimos 14 dias", "agregados diários dos últimos 7 dias"]
+    "answer": "Ontem (09/12) o Freezer 2 teve dois picos de temperatura alta na Sonda 1: às 08:00, chegando a -13,1 °C, e às 10:30, chegando a -12,8 °C. Os dois ficaram acima do limite de -15 °C, mas voltaram ao normal em cerca de 20 minutos cada. Esse padrão, com subidas curtas que se normalizam sozinhas, costuma indicar porta aberta ou mal fechada, por exemplo por muitas idas e vindas ou carga de produto novo. Os dias anteriores ficaram estáveis, com máxima de -17,8 °C, o que sugere que o equipamento está funcionando bem. Como a média de ontem continuou em -19,0 °C, não há sinal de dano ao congelado. Vale verificar a vedação da porta e se houve reposição de produto nesses horários. Se os picos se repetirem, chame um técnico de refrigeração.",
+    "confidence": 0.75,
+    "usedData": [
+      "agregados diários da Sonda 1 de 03/12 a 09/12/2026",
+      "alarmes de temperatura alta de 09/12/2026 (08:00 e 10:30)",
+      "eventos brutos de 09/12/2026"
+    ]
   }
 }
